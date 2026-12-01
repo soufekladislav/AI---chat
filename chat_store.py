@@ -104,7 +104,7 @@ def new_conversation(user_id, persona):
 def get_messages(user_id, conversation_id):
     if not owned_conversation(user_id,conversation_id):
         return None
-    rows=fetchall('''SELECT role,content,metadata_json,created_at FROM chat_messages
+    rows=fetchall('''SELECT id,role,content,metadata_json,created_at FROM chat_messages
                      WHERE conversation_id=%s ORDER BY id DESC LIMIT 300''',(conversation_id,))
     rows.reverse()  # show the latest messages in chronological order
     for row in rows:
