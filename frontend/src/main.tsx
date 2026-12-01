@@ -104,7 +104,7 @@ function App(){
   </div>;
 }
 function RuntimeThread({messages,busy,loading,send,error}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string}){
-  const runtime=useExternalStoreRuntime({messages,isRunning:busy,isDisabled:loading,onNew:send});
+  const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
   return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} error={error}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);
