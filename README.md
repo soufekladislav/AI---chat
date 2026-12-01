@@ -1,3 +1,18 @@
-# Fresh AI Chat 0.3.2 – kompletní instalační balíček
+# Fresh Chat
 
-Aktualizace z 0.3.1: předání serverově ověřené identity uživatele pro interní statistiky Enginu 0.5.3; zabezpečený interní adresář aktivních účtů pro provozní admin. Soukromé zprávy a paměť se neposkytují. Nemění se osobnosti, vzhled, PWA ani platební chování. Nasazení: `NASAZENI-0.3.2.md`. Produkční soubory `.env` a `.htaccess` nejsou součástí archivu.
+Samostatný AI chat Fresh Crackers a plánovaný společný chatovací frontend pro Fresh aplikace. AI odpovědi a routing zajišťuje Fresh AI Engine. Stávající kód je **0.3.2** (Flask, MariaDB, Jinja/JS), nový Assistant UI frontend zatím není implementován.
+
+## Vývoj
+- [Architektura, audit a roadmapa](docs/fresh-chat-architecture.md)
+- [Zastřešující issue #1](https://github.com/soufekladislav/AI---chat/issues/1)
+- [Backlog](https://github.com/soufekladislav/AI---chat/issues)
+- [Závislost v AI Engine](https://github.com/soufekladislav/AI-engine/issues/1)
+
+## Stávající nasazení 0.3.2
+Aktualizace z 0.3.1 předává serverově ověřenou identitu uživatele pro interní statistiky Enginu 0.5.3 a poskytuje zabezpečený interní adresář aktivních účtů. Soukromé zprávy a paměť se neposkytují. Nemění se osobnosti, vzhled, PWA ani platební chování.
+
+- [Nasazení 0.3.2](nasazeni-0.3.2.md)
+- [Nasazení 0.3.1](nasazeni-0.3.1.md)
+- [Nasazení 0.3.0](nasazeni-0.3.0.md)
+
+Při nasazení zachovat produkční `.env`, `.htaccess`, Passenger konfiguraci a databázi. Tyto lokální soubory nesmí být součástí nového distribučního balíčku. Historické návody nemazat. Nová verze bude vydána až po ověření stagingu a rollbacku.
