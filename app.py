@@ -161,8 +161,13 @@ def index():
     persona=personas.public(store.get_persona(g.user["id"]))
     if persona is None:
         return redirect(url_for("personality_settings"))
+    # Assistant UI is bundled locally; no external chat service. Legacy is the safe default.
+    preference = request.args.get("ui", "")
+    wants_assistant = preference == "assistant" or (preference != "legacy" and os.getenv("FRESH_CHAT_UI", "legacy") == "assistant")
+    assets = BASE_DIR / "static" / "fresh-chat-ui"
+    use_assistant = wants_assistant and all((assets / name).is_file() for name in ("entry.js", "style.css"))
     return render_template(
-        "index.html",
+        "assistant.html" if use_assistant else "index.html",
         version=APP_VERSION,
         show_model_meta=SHOW_MODEL_META,
         csrf=token(), current_user=g.user, persona=persona,
@@ -316,7 +321,7 @@ def conversation_detail(conversation_id):
     if rows is None: return jsonify(ok=False,error="Konverzace neexistuje."),404
     snapshot=store.conversation_persona(g.user["id"],ident)
     persona=personas.public(snapshot) if snapshot else personas.validate({})
-    return jsonify(ok=True,id=ident,persona=persona,messages=[dict(role=r['role'],content=r['content'],
+    return jsonify(ok=True,id=ident,persona=persona,messages=[dict(id=str(r['id']),role=r['role'],content=r['content'],
                  meta=r['meta'],created_at=r['created_at'].isoformat()) for r in rows])
 
 
