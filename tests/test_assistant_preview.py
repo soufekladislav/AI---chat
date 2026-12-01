@@ -4,6 +4,8 @@ from unittest.mock import patch
 from pathlib import Path
 import tempfile
 from datetime import datetime
+import os
+os.environ.setdefault("CHAT_SESSION_SECRET", "test-only-secret-do-not-use-in-production")
 import app as chat
 
 PERSONA={"assistant_name":"Fresh","avatar_key":"partak","greeting":"Ahoj"}
