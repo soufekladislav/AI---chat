@@ -9,7 +9,7 @@ npm install --no-audit --no-fund
 npm run build
 cd ..
 ```
-The build outputs static/fresh-chat-ui/entry.js, style.css and hashed chunks. The first dependency lockfile must be generated and committed after a successful installation; direct dependency versions are pinned. CI uploads the lockfile and deployment overlay. Do not copy node_modules to EXON.
+The build outputs static/fresh-chat-ui/entry.js, style.css and hashed chunks. CI builds and tests the source, uploads the deployment overlay and on a successful main build commits only the verified static frontend and package-lock.json into main. PR runs cannot write to main. Do not deploy until the publication job succeeds and static/fresh-chat-ui/entry.js and style.css are present in main. Do not copy node_modules to EXON.
 On a backed-up staging copy, overlay app.py, chat_store.py, templates/assistant.html and static/fresh-chat-ui/ (all files); preserve .env, .htaccess, database, old templates/static assets and Passenger configuration. No SQL migration. Restart Passenger. Sign in and open /?ui=assistant. If build files are absent, legacy remains active. /?ui=legacy always selects legacy; default is legacy unless FRESH_CHAT_UI=assistant in server .env. Set only after successful acceptance. No version bump of existing production backend until actual release.
 Rollback: FRESH_CHAT_UI=legacy and restart; legacy files unchanged. Never deploy from a branch to live without testing.
 

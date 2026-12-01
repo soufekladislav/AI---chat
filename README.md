@@ -16,3 +16,6 @@ Aktualizace z 0.3.1 předává serverově ověřenou identitu uživatele pro int
 - [Nasazení 0.3.0](nasazeni-0.3.0.md)
 
 Při nasazení zachovat produkční `.env`, `.htaccess`, Passenger konfiguraci a databázi. Tyto lokální soubory nesmí být součástí nového distribučního balíčku. Historické návody nemazat. Nová verze bude vydána až po ověření stagingu a rollbacku.
+
+## Assistant UI preview 0.4
+Nové rozhraní je volitelný test. Po úspěšném CI sestavení hlavní větve a publikaci statických souborů stačí nasadit změny z `main` včetně `static/fresh-chat-ui/` na stávající EXON. Zachovat lokální produkční konfiguraci, databázi a staré UI. Test: `/?ui=assistant`; návrat: `/?ui=legacy`. [Návod](docs/assistant-ui-preview.md).

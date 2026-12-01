@@ -8,6 +8,15 @@ on:
       - 'chat_store.py'
       - 'tests/**'
       - '.github/workflows/assistant-ui-preview.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'templates/assistant.html'
+      - 'app.py'
+      - 'chat_store.py'
+      - 'tests/**'
+      - '.github/workflows/assistant-ui-preview.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,3 +55,34 @@ jobs:
           name: fresh-chat-assistant-ui-preview
           path: preview/
           if-no-files-found: error
+
+  publish-main-assets:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: fresh-chat-assistant-ui-preview
+          path: /tmp/fresh-chat-preview
+      - name: Commit only validated static build and dependency lock
+        run: |
+          set -eu
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
+          rm -rf static/fresh-chat-ui
+          unzip -q /tmp/fresh-chat-preview/fresh-chat-0.4-preview.zip 'static/fresh-chat-ui/*'
+          cp /tmp/fresh-chat-preview/package-lock.json frontend/package-lock.json
+          test -s static/fresh-chat-ui/entry.js
+          test -s static/fresh-chat-ui/style.css
+          git add -f -- static/fresh-chat-ui frontend/package-lock.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: publish verified Fresh Chat frontend for EXON"
+          git push origin HEAD:main
