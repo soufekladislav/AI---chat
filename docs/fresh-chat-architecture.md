@@ -1,3 +1,5 @@
+> **Aktualizace 1.12.2026:** Cílový distribuovaný UI balíček byl nahrazen centrálním Fresh Chatem s embed Connector. Normativní standard: [Fresh Chat Connectivity v1](fresh-chat-connectivity-v1.md). Aktuální [backlog](fresh-chat-backlog.md). Tento dokument zachovává původní audit a návrh základního UI; protichůdné části o distribuci již neplatí.
+
 # Fresh Chat — architektura a realizační plán (návrh, 2026-12-01)
 
 ## Produktové zadání
