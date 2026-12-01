@@ -1,0 +1,48 @@
+name: Assistant UI preview
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'templates/assistant.html'
+      - 'app.py'
+      - 'chat_store.py'
+      - 'tests/**'
+      - '.github/workflows/assistant-ui-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python syntax and tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m py_compile app.py chat_store.py chat_auth.py
+          python -m unittest discover -s tests -v
+      - name: Package staging overlay (no hosting config or secrets)
+        run: |
+          test -s static/fresh-chat-ui/entry.js
+          test -s static/fresh-chat-ui/style.css
+          mkdir -p preview
+          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py templates/assistant.html static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md
+          cp frontend/package-lock.json preview/package-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-chat-assistant-ui-preview
+          path: preview/
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,User,Brain,ChevronDown,X} from "lucide-react";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,User,Brain,X} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread} from "./api";
 import {ChatThread} from "./Thread";
 import "./theme.css";
@@ -93,7 +93,7 @@ function App(){
     <main className="fc-main">
       <header className="fc-header">
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
-        <span className="fc-heading">{config.persona.assistant_name}<ChevronDown size={15}/></span>
+        <span className="fc-heading">{config.persona.assistant_name}</span>
         <span className="fc-status"><i data-status={status}/>{status==="online"?"Engine online":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
