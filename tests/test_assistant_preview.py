@@ -50,6 +50,30 @@ class PreviewTests(unittest.TestCase):
                 result=self.client.post("/api/chat",json=data,headers={"X-CSRF-Token":"test-csrf"})
             self.assertEqual(result.status_code,409)
             engine.assert_not_called()
+    def test_user_message_claimed_before_engine_and_finished(self):
+        with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
+        data={"message":"test","conversation_id":"12345678-1234-1234-1234-123456789abc","request_id":"12345678-1234-1234-1234-123456789abd"}
+        order=[]
+        def claim(*args,**kwargs):
+            order.append("claim")
+            return {"state":"claimed","history":[]}
+        def run(*args,**kwargs):
+            self.assertEqual(order,["claim"])
+            order.append("engine")
+            return {"output":"test reply","provider":"mock","model":"test"}
+        def finish(*args,**kwargs):order.append("finish")
+        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",side_effect=claim),patch("chat_store.relevant_notes",return_value=[]),patch("personality.system_instruction",return_value="test"),patch.object(chat,"_engine_request",side_effect=run),patch("chat_store.finish_turn",side_effect=finish):
+            result=self.client.post("/api/chat",json=data,headers={"X-CSRF-Token":"test-csrf"})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["reply"],"test reply")
+        self.assertEqual(order,["claim","engine","finish"])
+    def test_failed_call_records_unknown(self):
+        with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
+        data={"message":"test","conversation_id":"12345678-1234-1234-1234-123456789abc","request_id":"12345678-1234-1234-1234-123456789abd"}
+        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",return_value={"state":"claimed","history":[]}),patch("chat_store.relevant_notes",return_value=[]),patch("personality.system_instruction",return_value="test"),patch.object(chat,"_engine_request",side_effect=TimeoutError),patch("chat_store.mark_turn_unknown") as unknown:
+            result=self.client.post("/api/chat",json=data,headers={"X-CSRF-Token":"test-csrf"})
+        self.assertEqual(result.status_code,502)
+        unknown.assert_called_once_with(1,data["conversation_id"],data["request_id"])
     def test_detail_message_has_stable_id(self):
         row={"id":42,"role":"user","content":"hello","meta":None,"created_at":datetime(2026,1,1)}
         with patch("chat_store.get_messages",return_value=[row]),patch("chat_store.conversation_persona",return_value=PERSONA):

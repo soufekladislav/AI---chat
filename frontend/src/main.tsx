@@ -65,11 +65,11 @@ function App(){
     locked.current=true;setBusy(true);setError("");setUnsent("");
     let threadId=active.current;
     try{
-      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
+      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,sessionStorage.getItem('fc:draft:'+config.draftNamespace+':new')||text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
       const uid=crypto.randomUUID();
       setMessages(prev=>[...prev,{id:uid,role:"user",content:text}]);
       const result=await api.send(threadId,text,uid);
-      try{sessionStorage.removeItem("fc:draft:"+config.draftNamespace+":"+threadId);}catch{}
+      try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
       setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:result.reply}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}

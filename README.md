@@ -18,7 +18,7 @@ Aktualizace z 0.3.1 předává serverově ověřenou identitu uživatele pro int
 Při nasazení zachovat produkční `.env`, `.htaccess`, Passenger konfiguraci a databázi. Tyto lokální soubory nesmí být součástí nového distribučního balíčku. Historické návody nemazat. Nová verze bude vydána až po ověření stagingu a rollbacku.
 
 ## Assistant UI preview 0.4
-Nové rozhraní je volitelný test. Po úspěšném CI sestavení hlavní větve a publikaci statických souborů stačí nasadit změny z `main` včetně `static/fresh-chat-ui/` na stávající EXON. Zachovat lokální produkční konfiguraci, databázi a staré UI. Test: `/?ui=assistant`; návrat: `/?ui=legacy`. [Návod](docs/assistant-ui-preview.md).
+Nové rozhraní je volitelný test. Po úspěšném CI sestavení hlavní větve a publikaci statických souborů stačí nasadit změny z `main` včetně `static/fresh-chat-ui/` na stávající EXON. Zachovat lokální produkční konfiguraci, databázi a staré UI. Od 0.4.1 jediný frontend na `/`; rollback celého předchozího vydání. [Návod](docs/assistant-ui-preview.md).
 
 ## Centrální Fresh Chat
 Aktuální architektura: [Connectivity Standard v1](docs/fresh-chat-connectivity-v1.md) a [realizační backlog](docs/fresh-chat-backlog.md). Starší návrh distribuované knihovny nahrazen centrálně načítaným embedem.

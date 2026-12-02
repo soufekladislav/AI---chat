@@ -23,11 +23,11 @@ function AssistantMessage(){
     <MessagePrimitive.Parts>{({part})=>part.type==="text"?<MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=><a href={href} target="_blank" rel="noopener noreferrer">{children}</a>}}/>:null}</MessagePrimitive.Parts>
     </div><CopyAction/></MessagePrimitive.Root>;
 }
-function Composer({draftKey}:{draftKey:string}){
+function Composer({draftKey,busy}:{draftKey:string;busy:boolean}){
   const aui=useAui();
   const text=useAuiState(s=>s.composer.text);
   useEffect(()=>{
-    try {const saved=sessionStorage.getItem("fc:draft:"+draftKey);if(saved&&!text)aui.composer.setText(saved);} catch {}
+    try {const saved=sessionStorage.getItem("fc:draft:"+draftKey);if(saved&&!text&&!busy)aui.composer.setText(saved);} catch {}
     // Restore only when the conversation key changes, never during typing.
   },[draftKey]);
   return <ComposerPrimitive.Root className="fc-composer">
@@ -47,7 +47,7 @@ export function ChatThread({persona,error,busy,draftKey}:{persona:Persona;error:
       {error&&<div role="alert" className="fc-error">{error}</div>}
       <ThreadPrimitive.ViewportFooter className="fc-footer">
         <ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>
-        <Composer draftKey={draftKey}/>
+        <Composer draftKey={draftKey} busy={busy}/>
         <p>Fresh AI může chybovat. Ověřuj důležité informace.</p>
       </ThreadPrimitive.ViewportFooter>
     </ThreadPrimitive.Viewport>

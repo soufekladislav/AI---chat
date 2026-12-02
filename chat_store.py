@@ -154,8 +154,8 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
         cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
                     (conversation_id,'user',prompt,json.dumps({'request_id':request_id})))
         mid=cur.lastrowid
-        cur.execute("""INSERT INTO chat_requests (user_id,request_id,conversation_id,input_hash,user_message_id,state)
-                       VALUES (%s,%s,%s,%s,%s,'pending')""",(user_id,request_id,conversation_id,digest,mid))
+        cur.execute("""INSERT INTO chat_requests (user_id,request_id,conversation_id,input_hash,user_message_id,state,created_at,updated_at)
+                       VALUES (%s,%s,%s,%s,%s,'pending',UTC_TIMESTAMP(),UTC_TIMESTAMP())""",(user_id,request_id,conversation_id,digest,mid))
         if convo['title']=='Nový chat':
             cur.execute('UPDATE chat_conversations SET title=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s',
                         (prompt[:90].replace('\n',' '),conversation_id))

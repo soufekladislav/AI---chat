@@ -443,6 +443,11 @@ def api_chat():
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
         return jsonify(response)
+    except connector.ConnectorError:
+        if claimed:
+            try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
+            except Exception: app.logger.exception('Could not record request state')
+        raise
     except Exception:
         if claimed:
             try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
