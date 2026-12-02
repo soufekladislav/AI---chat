@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,User,Brain,X,Archive,ArchiveRestore,Pencil} from "lucide-react";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Download,X,Archive,ArchiveRestore,Pencil} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment} from "./api";
 import {ChatThread} from "./Thread";
 import "./theme.css";
@@ -48,7 +48,7 @@ function App(){
     let live=true;
     api.list().then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;void select(new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
     api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
-    if(!embedded&&!localPanel&&"serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
+    // PWA registration and update lifecycle are owned by the shared top-level helper.
     return()=>{live=false;};
   },[select]);
   useEffect(()=>{const timer=window.setTimeout(()=>{void refresh().catch(e=>setError(String(e)));},250);return()=>window.clearTimeout(timer);},[refresh]);
@@ -120,11 +120,12 @@ function App(){
   return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
-      <div className="fc-brand"><img src="/static/fresh-crackers.svg" alt="" width={28} height={28}/><strong>{embedded?config.persona.assistant_name.toUpperCase():"FRESH CHAT"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
+      <div className="fc-brand"><img className="fc-brand-logo" src="/static/brand/fresh-crackers-logo.png" alt="Fresh Crackers"/><strong>{embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
+      {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button><a className="fc-user-name" href="/account/profile">{config.displayName}</a></div>}
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>setArchived(v=>!v)}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id,!!t.archived)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
-      {!embedded&&!localPanel&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>}
+      {!embedded&&!localPanel&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a></nav>}
     </aside>
     <main className="fc-main">
       <header className="fc-header">

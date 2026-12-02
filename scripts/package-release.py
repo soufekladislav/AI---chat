@@ -8,10 +8,10 @@ def build(out):
     names=["app.py","chat_store.py","chat_auth.py","chat_connector.py","chat_attachments.py","chat_pdf_worker.py",
            "personality.py","passenger_wsgi.py","chat_migrations.py","deploy_check.py","deploy.py","requirements.txt",
            "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql",".env.example","README.md",
-           "docs/deployment.md","frontend/THIRD_PARTY_NOTICES.md"]
+           "docs/deployment.md","docs/pwa.md","frontend/THIRD_PARTY_NOTICES.md"]
     for folder in ("templates","static"):
         names.extend(str(p.relative_to(ROOT)) for p in (ROOT/folder).rglob("*") if p.is_file())
-    for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css"):
+    for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest"):
         if name not in names or not (ROOT/name).stat().st_size:raise RuntimeError("Frontend not built")
     manifest={"version":version,"files":{name:sha(ROOT/name) for name in sorted(set(names))}}
     out.mkdir(parents=True,exist_ok=True)
@@ -20,5 +20,5 @@ def build(out):
         for name in manifest["files"]:z.write(ROOT/name,name)
         z.writestr("release-manifest.json",json.dumps(manifest,indent=2))
     (out/"fresh-chat.sha256").write_text(sha(path)+"  fresh-chat.zip\n")
-    (out/"manifest.json").write_text(json.dumps({"version":version,"archive":"fresh-chat.zip","sha256":sha(path)},indent=2)+"\n")
+    (out/"manifest.json").write_text(json.dumps({"version":version,"archive":"fresh-chat.zip","sha256":sha(path),"pwa":{"manifest":"/app.webmanifest","service_worker":"/service-worker.js","version":version}},indent=2)+"\n")
 if __name__=="__main__":build(Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"download")

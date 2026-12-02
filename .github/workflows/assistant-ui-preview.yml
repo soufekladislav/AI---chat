@@ -5,6 +5,12 @@ on:
       - 'frontend/**'
       - 'templates/**'
       - 'static/account-drawer.js'
+      - 'static/pwa.js'
+      - 'static/service-worker.js'
+      - 'static/manifest.webmanifest'
+      - 'static/brand/**'
+      - 'scripts/build-brand.py'
+      - 'docs/pwa.md'
       - 'app.py'
       - 'deploy.py'
       - 'deploy_check.py'
@@ -32,6 +38,12 @@ on:
       - 'frontend/**'
       - 'templates/**'
       - 'static/account-drawer.js'
+      - 'static/pwa.js'
+      - 'static/service-worker.js'
+      - 'static/manifest.webmanifest'
+      - 'static/brand/**'
+      - 'scripts/build-brand.py'
+      - 'docs/pwa.md'
       - 'app.py'
       - 'deploy.py'
       - 'deploy_check.py'
@@ -99,6 +111,9 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_attachments.py chat_pdf_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
+          python scripts/build-brand.py
+          node --check static/pwa.js
+          node --check static/service-worker.js
           python -m unittest discover -s tests -v
           python chat_migrations.py --apply
           python deploy_check.py
@@ -131,7 +146,7 @@ jobs:
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
           mkdir -p preview
-          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py chat_attachments.py chat_pdf_worker.py requirements.txt upgrade-0.4.1.sql upgrade-0.4.2.sql schema.sql templates/assistant.html templates/auth_base.html templates/panel-unavailable.html templates/embed.html static/account-drawer.js static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
+          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py chat_attachments.py chat_pdf_worker.py requirements.txt upgrade-0.4.1.sql upgrade-0.4.2.sql schema.sql templates/assistant.html templates/auth_base.html templates/panel-unavailable.html templates/embed.html static/account-drawer.js static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui static/brand frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
           cp frontend/package-lock.json preview/package-lock.json
       - uses: actions/upload-artifact@v4
         with:
@@ -159,13 +174,13 @@ jobs:
           git fetch origin main
           test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
           rm -rf static/fresh-chat-ui
-          unzip -q /tmp/fresh-chat-preview/fresh-chat-0.4-preview.zip 'static/fresh-chat-ui/*'
+          unzip -q /tmp/fresh-chat-preview/fresh-chat-0.4-preview.zip 'static/fresh-chat-ui/*' 'static/brand/*'
           cp /tmp/fresh-chat-preview/package-lock.json frontend/package-lock.json
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
           mkdir -p download
           cp /tmp/fresh-chat-preview/release/fresh-chat.zip /tmp/fresh-chat-preview/release/fresh-chat.sha256 /tmp/fresh-chat-preview/release/manifest.json download/
-          git add -f -- static/fresh-chat-ui frontend/package-lock.json download/fresh-chat.zip download/fresh-chat.sha256 download/manifest.json
+          git add -f -- static/fresh-chat-ui static/brand frontend/package-lock.json download/fresh-chat.zip download/fresh-chat.sha256 download/manifest.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
