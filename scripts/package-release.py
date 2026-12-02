@@ -1,0 +1,24 @@
+"""Create one full install/update archive from built, tested repository files."""
+from pathlib import Path
+import hashlib,json,re,zipfile,sys
+ROOT=Path(__file__).resolve().parents[1]
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def build(out):
+    version=re.search(r'^APP_VERSION = "([^"]+)"', (ROOT/"app.py").read_text(),re.M).group(1)
+    names=["app.py","chat_store.py","chat_auth.py","chat_connector.py","chat_attachments.py","chat_pdf_worker.py",
+           "personality.py","passenger_wsgi.py","chat_migrations.py","deploy_check.py","deploy.py","requirements.txt",
+           "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql",".env.example","README.md",
+           "docs/deployment.md","frontend/THIRD_PARTY_NOTICES.md"]
+    for folder in ("templates","static"):
+        names.extend(str(p.relative_to(ROOT)) for p in (ROOT/folder).rglob("*") if p.is_file())
+    for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css"):
+        if name not in names or not (ROOT/name).stat().st_size:raise RuntimeError("Frontend not built")
+    manifest={"version":version,"files":{name:sha(ROOT/name) for name in sorted(set(names))}}
+    out.mkdir(parents=True,exist_ok=True)
+    path=out/"fresh-chat.zip"
+    with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        for name in manifest["files"]:z.write(ROOT/name,name)
+        z.writestr("release-manifest.json",json.dumps(manifest,indent=2))
+    (out/"fresh-chat.sha256").write_text(sha(path)+"  fresh-chat.zip\n")
+    (out/"manifest.json").write_text(json.dumps({"version":version,"archive":"fresh-chat.zip","sha256":sha(path)},indent=2)+"\n")
+if __name__=="__main__":build(Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"download")

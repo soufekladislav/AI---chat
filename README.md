@@ -35,3 +35,6 @@ Před nasazením aplikovat `upgrade-0.4.2.sql` po 0.4.1 a instalovat nové requi
 - [Kompletní matice funkcionalit](docs/fresh-chat-feature-matrix.md)
 - [Přehled převzetí řešení](docs/fresh-chat-reuse-audit.md)
 - [Synchronizace GitHub Project 17](docs/github-project-17-sync.md)
+
+## 0.4.3 – bezpečné nasazení
+Použij jednotný balíček v `download/` a [návod nasazení](docs/deployment.md). Závislosti, záloha, migrace, lokální readiness a restart v jednom explicitním aktualizačním příkazu. Produkční konfigurace zůstává zachována.

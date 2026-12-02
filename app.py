@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -300,6 +300,21 @@ def fresh_manifest():
 @app.get("/health")
 def health():
     return jsonify({"ok": True, "service": "fresh-ai-chat", "version": APP_VERSION})
+
+
+@app.get("/ready")
+def readiness():
+    # Public status contains no database details or secrets; no AI request.
+    try:
+        import chat_migrations
+        chat_migrations.check()
+        for name in ("entry.js","style.css"):
+            path=BASE_DIR/"static"/"fresh-chat-ui"/name
+            if not path.is_file() or not path.stat().st_size:raise RuntimeError("Frontend missing")
+        return jsonify(ok=True,service="fresh-ai-chat",version=APP_VERSION)
+    except Exception:
+        app.logger.warning("Fresh Chat readiness check failed")
+        return jsonify(ok=False,service="fresh-ai-chat",version=APP_VERSION),503
 
 
 @app.get("/api/status")

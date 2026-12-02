@@ -5,6 +5,13 @@ on:
       - 'frontend/**'
       - 'templates/assistant.html'
       - 'app.py'
+      - 'deploy.py'
+      - 'deploy_check.py'
+      - 'chat_migrations.py'
+      - 'scripts/package-release.py'
+      - 'passenger_wsgi.py'
+      - 'upgrade-*.sql'
+      - 'docs/deployment.md'
       - 'chat_connector.py'
       - 'static/embed-bootstrap.js'
       - 'static/fresh-chat-connector.js'
@@ -24,6 +31,13 @@ on:
       - 'frontend/**'
       - 'templates/assistant.html'
       - 'app.py'
+      - 'deploy.py'
+      - 'deploy_check.py'
+      - 'chat_migrations.py'
+      - 'scripts/package-release.py'
+      - 'passenger_wsgi.py'
+      - 'upgrade-*.sql'
+      - 'docs/deployment.md'
       - 'chat_connector.py'
       - 'static/embed-bootstrap.js'
       - 'static/fresh-chat-connector.js'
@@ -59,6 +73,7 @@ jobs:
           --health-retries 20
     env:
       CHAT_TEST_MARIADB: '1'
+      CHAT_SESSION_SECRET: 'test-only-secret-do-not-use-in-production'
       CHAT_DB_HOST: '127.0.0.1'
       CHAT_DB_USER: fresh_test
       CHAT_DB_PASSWORD: fresh-test-password
@@ -83,6 +98,12 @@ jobs:
           python -m pip install -r requirements.txt
           python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_attachments.py chat_pdf_worker.py
           python -m unittest discover -s tests -v
+          python chat_migrations.py --apply
+          python deploy_check.py
+          python scripts/package-release.py preview/release
+          unzip -q preview/release/fresh-chat.zip -d /tmp/fresh-chat-release
+          cd /tmp/fresh-chat-release
+          python deploy_check.py
       - name: Package staging overlay (no hosting config or secrets)
         run: |
           test -s static/fresh-chat-ui/entry.js
@@ -120,7 +141,9 @@ jobs:
           cp /tmp/fresh-chat-preview/package-lock.json frontend/package-lock.json
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
-          git add -f -- static/fresh-chat-ui frontend/package-lock.json
+          mkdir -p download
+          cp /tmp/fresh-chat-preview/release/fresh-chat.zip /tmp/fresh-chat-preview/release/fresh-chat.sha256 /tmp/fresh-chat-preview/release/manifest.json download/
+          git add -f -- static/fresh-chat-ui frontend/package-lock.json download/fresh-chat.zip download/fresh-chat.sha256 download/manifest.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
