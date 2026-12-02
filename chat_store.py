@@ -146,10 +146,12 @@ def history_for_engine(user_id, conversation_id, scope=''):
     return list(reversed(rows))
 
 
-def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachments=None):
+def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachments=None, page_context_key=None):
     """Atomically persist one user message and claim a request before any external call."""
     attachments=attachments or []
     digest = hashlib.sha256((prompt+('\n'+json.dumps([(a['name'],a['sha256']) for a in attachments],ensure_ascii=False) if attachments else '')).encode('utf-8')).hexdigest()
+    if page_context_key:
+        digest=hashlib.sha256(json.dumps([digest,page_context_key],ensure_ascii=False).encode("utf-8")).hexdigest()
     with transaction() as cur:
         # Serialize requests for this user, including different browser tabs.
         cur.execute('SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
@@ -180,7 +182,7 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
         cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
-                    (conversation_id,'user',prompt,json.dumps({'request_id':request_id,'attachments':[attachments_module.public(a) for a in attachments]},ensure_ascii=False)))
+                    (conversation_id,'user',prompt,json.dumps({'request_id':request_id,'attachments':[attachments_module.public(a) for a in attachments],**({'page_context':page_context_key} if page_context_key else {})},ensure_ascii=False)))
         mid=cur.lastrowid
         for a in attachments:
             cur.execute('''INSERT INTO chat_attachments(id,message_id,original_name,mime_type,size_bytes,sha256,status,extracted_text,content) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(a['id'],mid,a['name'],a['mime_type'],a['size_bytes'],a['sha256'],a['status'],a['text'],a['content']))

@@ -23,22 +23,29 @@ window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="em
   return {destroy(){live=false;window.removeEventListener("message",ready);iframe.remove();}};
 },
 // Optional shared drawer shell. Host may instead use its own container with mount().
-mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",parent=document.body}){
+mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",parent=document.body,localPage=null}){
+  if(localPage!==null&&(origin!==location.origin||!['personality','profile','memory','admin'].includes(localPage)))throw Error('Invalid local page');
   let active=null,open=false,currentContext=context;
   const launcher=document.createElement("button"),panel=document.createElement("section"),bar=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
-  launcher.type="button";launcher.textContent=label;launcher.setAttribute("aria-expanded","false");
-  launcher.style.cssText="position:fixed;right:18px;bottom:18px;z-index:9999;background:#9EC415;color:#182400;border:0;border-radius:26px;padding:12px 20px;font:600 14px Poppins,system-ui,sans-serif;box-shadow:0 3px 14px #0003;cursor:pointer";
-  panel.hidden=true;panel.setAttribute("role","dialog");panel.setAttribute("aria-label",label);
-  panel.style.cssText="position:fixed;inset:auto 0 0 auto;width:min(100vw,460px);height:min(100dvh,850px);z-index:10000;background:#fff;box-shadow:-5px 0 24px #0003;border-radius:16px 0 0 0;overflow:hidden";
+  launcher.type="button";launcher.textContent="";const avatar=document.createElement("img");avatar.src=origin+"/static/fresh-crackers.svg";avatar.alt="";avatar.width=30;avatar.height=30;avatar.style.cssText="background:#fff;border-radius:50%;padding:4px";launcher.append(avatar,document.createTextNode(label));launcher.setAttribute("aria-expanded","false");launcher.setAttribute("aria-controls","fresh-chat-drawer");
+  launcher.style.cssText="position:fixed;right:18px;bottom:18px;z-index:9999;background:#17251a;color:#fff;border:1px solid #9EC415;border-radius:28px;padding:7px 17px 7px 7px;display:flex;align-items:center;gap:9px;font:600 14px Poppins,system-ui,sans-serif;box-shadow:0 3px 14px #0003;cursor:pointer";
+  panel.hidden=true;panel.id="fresh-chat-drawer";panel.setAttribute("role","dialog");panel.setAttribute("aria-label",label);
+  panel.style.cssText="position:fixed;inset:0 0 0 auto;width:min(100vw,460px);height:100vh;height:100dvh;z-index:10000;background:#fff;box-shadow:-5px 0 24px #0003;border-radius:16px 0 0 0;overflow:hidden";
   bar.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#17251a;color:#d2ed82;font:600 14px Poppins,system-ui,sans-serif;border-bottom:3px solid #9ec415";
   bar.append(document.createTextNode(label));close.type="button";close.textContent="×";close.setAttribute("aria-label","Zavřít chat");close.style.cssText="background:transparent;color:#fff;border:0;font-size:26px;cursor:pointer";bar.append(close);
-  body.style.cssText="min-height:0;flex:1";
+  body.style.cssText="min-height:0;flex:1;overflow:hidden";
   panel.append(bar,body);parent.append(launcher,panel);
-  function hide(){if(active){active.destroy();active=null;}open=false;panel.hidden=true;panel.style.display="none";launcher.setAttribute("aria-expanded","false");launcher.focus();}
-  function show(){if(open)return;open=true;panel.hidden=false;panel.style.display="flex";panel.style.flexDirection="column";launcher.setAttribute("aria-expanded","true");
-    active=window.FreshChatConnector.mount({container:body,appCode,grantUrl,context:currentContext,mode:"drawer",csrfHeaders});close.focus();}
+  function hide(){if(active&&!localPage){active.destroy();active=null;}open=false;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");launcher.focus();}
+  function show(){if(open)return;open=true;panel.hidden=false;panel.style.display="flex";panel.style.flexDirection="column";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");
+    if(!active&&localPage){
+      const iframe=document.createElement("iframe");iframe.title=label;iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.referrerPolicy="no-referrer";
+      iframe.src=origin+"/account/chat-panel?page="+encodeURIComponent(localPage);body.replaceChildren(iframe);
+      active={destroy(){iframe.remove();},iframe};
+    }else if(!active){active=window.FreshChatConnector.mount({container:body,appCode,grantUrl,context:currentContext,mode:"drawer",csrfHeaders});}
+    close.focus();}
   function escape(e){if(open&&e.key==="Escape")hide();}
-  launcher.addEventListener("click",show);close.addEventListener("click",hide);window.addEventListener("keydown",escape);
-  return {open:show,close:hide,setContext(next){currentContext=next;const wasOpen=open;if(wasOpen){hide();show();}},destroy(){if(active)active.destroy();window.removeEventListener("keydown",escape);launcher.remove();panel.remove();}};
+  function frameClose(e){if(open&&localPage&&e.origin===origin&&e.source===active?.iframe?.contentWindow&&e.data?.type==="fresh-chat:close")hide();}
+  launcher.addEventListener("click",show);close.addEventListener("click",hide);window.addEventListener("keydown",escape);window.addEventListener("message",frameClose);
+  return {open:show,close:hide,setContext(next){currentContext=next;const wasOpen=open;if(wasOpen){hide();show();}},destroy(){if(active)active.destroy();window.removeEventListener("keydown",escape);window.removeEventListener("message",frameClose);launcher.remove();panel.remove();}};
 }};
 })();

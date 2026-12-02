@@ -26,3 +26,6 @@ V cPanelu nejprve založ Python 3.11 app, samostatnou prázdnou MariaDB a uživa
 Před spuštěním migrací vždy záloha. Nikdy automatické pip/DDL při webovém requestu. Před nasazením ověř CI; živé EXON prostředí není součástí GitHub CI. Rollback celého předchozího vydání, ne staré UI. Změny schema.sql + nová neměnná migrační položka v chat_migrations.py; staré migrace neměnit.
 
 Cílový Python musí odpovídat PassengerPython v .htaccess. Apply vyžaduje potvrzené servisní okno. DB obsahující cizí tabulky se odmítne.
+
+## Pilot 044
+0.4.4 používá stejný updater a existující migrace. Ověřit `/health` a `/ready` s verzí aktuálního balíčku. Po přihlášení otevřít Osobnost, Profil, Paměť; v pravém dolním rohu Fresh Chat. Zeptat se na aktuální stránku a uložený styl, jméno nebo počet poznámek; změnit a uložit nastavení, znovu otevřít a ověřit čerstvá data. Rozpracované neuložené formuláře se nečtou. Ověřit pokračování stejného vlákna v hlavním chatu a panelu, zavření a otevření panelu, mobil 360px, přílohy a odhlášení. V administraci jen obecný kontext, žádná data cizích účtů. Nepřihlášený panel je zakázán; před prvním uložením osobnosti informuje uživatele. Panel je read-only vůči nastavení (výslovný příkaz k uložení poznámky nadále funguje jako běžná funkce chatu). Externí adapter Emy zatím nezměněn.

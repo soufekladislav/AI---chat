@@ -68,3 +68,6 @@ Revize 2.12.2026. Stav zdrojového kódu, nikoli provozní přejímka. Fresh Cha
 | Pilot Karel / Ema / ostatní | — | — | — | — | — | — | skutečné adaptery, migrace historie a ACL | #26/#27/#28 |
 
 Pozn.: sloupce pracovníků jsou inventář funkcí ve zdrojovém kódu, nikoli potvrzení produkčního stavu. Eda přijímá binární data, to nedokládá skutečnou vision odpověď. Linda generuje a analyzuje média mimo chat. Boban grafy mimo chat. Přejmenování/archivace jsou v Bobanovi projektově sdílené, Fresh Chat zachovává individuální scope. Karel omezené URL/GitHub retrieval není obecný web search. Není dovoleno interpretovat stav needs_vision jako přečtení obrázku. #2 bezpečné migrace/CI/deploy jsou podpůrná infrastruktura, ne chatová funkce; #1 epic.
+
+### 0.4.4 – first-party pilot #13/#5
+Plovoucí chat na stránkách účtu Fresh Chatu: společný runtime a historie; serverový read-only kontext aktuální stránky (uložená osobnost, profil, počet poznámek, obecná administrace), žádné DOM scraping, žádný cross-app nebo přístup k cizím účtům. Před publikací ověřit CI a následně EXON browser test. Ema adapter zatím nezměněn.

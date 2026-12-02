@@ -25,3 +25,5 @@
 .fc-request-state{color:#806000;font-size:11px}.fc-revoked{padding:24px;color:#8f0035;background:#fff1f4}.fc-status i[data-status=unverified]{background:#d19a14}
 
 .fc-files{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0}.fc-file{display:flex;align-items:center;gap:8px;max-width:100%;border:1px solid #d5e6ae;border-radius:9px;padding:7px 9px;background:#f6faee;color:#31460f;font:inherit;text-align:left;overflow-wrap:anywhere}.fc-file small{display:block;font-size:10px;color:#647062}.fc-message-time{font-size:10px;color:#647062}.fc-history-filter{border:0;background:transparent;color:#d2ed82;text-align:left;padding:7px;font:inherit;font-size:11px;cursor:pointer}
+
+.fc-context small{display:block;color:#647062;font-size:10px}.fc-drawer .fc-header{gap:4px;padding:8px}.fc-drawer .fc-heading{flex:1;min-width:0;display:block;font-size:13px}.fc-drawer .fc-status{margin-left:0}.fc-drawer .fc-icon{width:30px;height:32px}.fc-drawer .fc-footer{padding-left:6px;padding-right:6px}.fc-drawer .fc-recovery{flex-wrap:wrap}
