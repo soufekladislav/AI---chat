@@ -10,6 +10,11 @@ on:
       - 'static/fresh-chat-connector.js'
       - 'templates/embed.html'
       - 'upgrade-0.4.1.sql'
+      - 'upgrade-0.4.2.sql'
+      - 'chat_attachments.py'
+      - 'chat_pdf_worker.py'
+      - 'requirements.txt'
+      - 'schema.sql'
       - 'chat_store.py'
       - 'tests/**'
       - '.github/workflows/assistant-ui-preview.yml'
@@ -24,6 +29,11 @@ on:
       - 'static/fresh-chat-connector.js'
       - 'templates/embed.html'
       - 'upgrade-0.4.1.sql'
+      - 'upgrade-0.4.2.sql'
+      - 'chat_attachments.py'
+      - 'chat_pdf_worker.py'
+      - 'requirements.txt'
+      - 'schema.sql'
       - 'chat_store.py'
       - 'tests/**'
       - '.github/workflows/assistant-ui-preview.yml'
@@ -71,14 +81,14 @@ jobs:
       - name: Python syntax and tests
         run: |
           python -m pip install -r requirements.txt
-          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py
+          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_attachments.py chat_pdf_worker.py
           python -m unittest discover -s tests -v
       - name: Package staging overlay (no hosting config or secrets)
         run: |
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
           mkdir -p preview
-          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py upgrade-0.4.1.sql schema.sql templates/assistant.html templates/embed.html static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
+          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py chat_attachments.py chat_pdf_worker.py requirements.txt upgrade-0.4.1.sql upgrade-0.4.2.sql schema.sql templates/assistant.html templates/embed.html static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
           cp frontend/package-lock.json preview/package-lock.json
       - uses: actions/upload-artifact@v4
         with:

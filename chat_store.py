@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import hashlib
+import chat_attachments as attachments_module
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -16,7 +17,7 @@ def connection():
         user=os.getenv('CHAT_DB_USER',''),
         password=os.getenv('CHAT_DB_PASSWORD',''),
         database=os.getenv('CHAT_DB_NAME',''),
-        charset='utf8mb4', cursorclass=DictCursor,
+        charset='utf8mb4', cursorclass=DictCursor, binary_prefix=True,
         connect_timeout=8, read_timeout=15, write_timeout=15, autocommit=False,
     )
     if not all(params[k] for k in ('host','user','database')):
@@ -85,9 +86,31 @@ def update_identity(user_id, remote):
         cur.execute('UPDATE chat_users SET email=%s WHERE id=%s AND is_active=1',(email,user_id))
 
 
-def list_conversations(user_id, limit=80, scope=''):
-    return fetchall('''SELECT id,title,created_at,updated_at FROM chat_conversations
-                       WHERE user_id=%s AND scope_key=%s ORDER BY updated_at DESC LIMIT %s''',(user_id,scope,min(limit,100)))
+def list_conversations(user_id, limit=80, scope='', archived=False, search=''):
+    sql='SELECT id,title,created_at,updated_at,archived_at FROM chat_conversations WHERE user_id=%s AND scope_key=%s'
+    args=[user_id,scope]
+    sql+=' AND archived_at IS NOT NULL' if archived else ' AND archived_at IS NULL'
+    if search:
+        sql+=' AND LOCATE(%s,title)>0'
+        args.append(search[:180])
+    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,100)])))
+
+
+def change_conversation(user_id, conversation_id, scope, title=None, archived=None):
+    with transaction() as cur:
+        cur.execute('SELECT id FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',(conversation_id,user_id,scope))
+        if not cur.fetchone():return 'missing'
+        cur.execute("SELECT request_id FROM chat_requests WHERE conversation_id=%s AND state='pending' AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1",(conversation_id,))
+        if cur.fetchone():return 'busy'
+        if title is not None:cur.execute('UPDATE chat_conversations SET title=%s WHERE id=%s',(title,conversation_id))
+        if archived is not None:cur.execute('UPDATE chat_conversations SET archived_at='+('UTC_TIMESTAMP()' if archived else 'NULL')+' WHERE id=%s',(conversation_id,))
+        return 'ok'
+
+
+def attachment_for_user(user_id, attachment_id, scope=''):
+    return fetchone("""SELECT a.original_name,a.mime_type,a.content FROM chat_attachments a
+                       JOIN chat_messages m ON m.id=a.message_id JOIN chat_conversations c ON c.id=m.conversation_id
+                       WHERE a.id=%s AND c.user_id=%s AND c.scope_key=%s""",(attachment_id,user_id,scope))
 
 
 def owned_conversation(user_id, conversation_id, scope=''):
@@ -123,14 +146,15 @@ def history_for_engine(user_id, conversation_id, scope=''):
     return list(reversed(rows))
 
 
-def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
+def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachments=None):
     """Atomically persist one user message and claim a request before any external call."""
-    digest = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+    attachments=attachments or []
+    digest = hashlib.sha256((prompt+('\n'+json.dumps([(a['name'],a['sha256']) for a in attachments],ensure_ascii=False) if attachments else '')).encode('utf-8')).hexdigest()
     with transaction() as cur:
         # Serialize requests for this user, including different browser tabs.
         cur.execute('SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
         if not cur.fetchone(): return {'state':'missing'}
-        cur.execute('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
+        cur.execute('SELECT id,title,archived_at FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
                     (conversation_id,user_id,scope))
         convo=cur.fetchone()
         if not convo: return {'state':'missing'}
@@ -140,6 +164,10 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
         if old:
             if old['conversation_id']!=conversation_id or old['input_hash']!=digest: return {'state':'conflict'}
             return {'state':old['state'],'response':json.loads(old['response_json']) if old['response_json'] else None}
+        if convo['archived_at'] is not None:return {'state':'archived'}
+        if attachments:
+            cur.execute('''SELECT COALESCE(SUM(a.size_bytes),0) AS n FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id JOIN chat_conversations c ON c.id=m.conversation_id WHERE c.user_id=%s''',(user_id,))
+            if cur.fetchone()['n']+sum(a['size_bytes'] for a in attachments)>attachments_module.MAX_USER_BYTES:return {'state':'quota'}
         cur.execute("""SELECT request_id FROM chat_requests WHERE conversation_id=%s AND state='pending'
                        AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1""",(conversation_id,))
         if cur.fetchone(): return {'state':'busy'}
@@ -152,8 +180,10 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
         cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
         cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
-                    (conversation_id,'user',prompt,json.dumps({'request_id':request_id})))
+                    (conversation_id,'user',prompt,json.dumps({'request_id':request_id,'attachments':[attachments_module.public(a) for a in attachments]},ensure_ascii=False)))
         mid=cur.lastrowid
+        for a in attachments:
+            cur.execute('''INSERT INTO chat_attachments(id,message_id,original_name,mime_type,size_bytes,sha256,status,extracted_text,content) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(a['id'],mid,a['name'],a['mime_type'],a['size_bytes'],a['sha256'],a['status'],a['text'],a['content']))
         cur.execute("""INSERT INTO chat_requests (user_id,request_id,conversation_id,input_hash,user_message_id,state,created_at,updated_at)
                        VALUES (%s,%s,%s,%s,%s,'pending',UTC_TIMESTAMP(),UTC_TIMESTAMP())""",(user_id,request_id,conversation_id,digest,mid))
         if convo['title']=='Nový chat':

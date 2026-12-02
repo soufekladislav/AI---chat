@@ -27,3 +27,6 @@ Aktuální architektura: [Connectivity Standard v1](docs/fresh-chat-connectivity
 Před nasazením aplikovat `upgrade-0.4.1.sql` na existující databázi, potom nasadit ověřené main včetně statických souborů a restartovat Passenger. Pouze Assistant UI; rollback je celé předchozí vydání, ne URL parametr. Nové požadavky mají serverovou idempotenci a persist před voláním Engine. Žádné automatické opakování nejasného výsledku. Viz [konektivita](docs/fresh-chat-connectivity-v1.md).
 
 Host adapter: [v1 read-only integrační návod](docs/fresh-chat-host-adapter.md). Default žádný host není povolen. Host musí implementovat autorizaci a vlastní kontextový endpoint; Fresh Key cross-app resolver a tool execution zůstávají další etapy.
+
+## 0.4.2 – první reuse blok (vývoj)
+Před nasazením aplikovat `upgrade-0.4.2.sql` po 0.4.1 a instalovat nové requirements (pypdf, Pillow). Soukromé soubory v DB: 2 MB/soubor, 6 MB/zpráva, 100 MB/uživatel; PDF text/TXT/CSV/JSON/MD; obrázky pouze upload bez vision. PDF parser oddělený proces s limity Linux. Archivace/přejmenování a serverové hledání názvu. Aktuálně pouze vývojový PR do úspěšného CI. DOCX/XLSX, OCR/vision, opětovné načítání starých příloh a browser akceptace další práce.

@@ -1,7 +1,8 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
 export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;context?:{organization_label:string;project_label:string;module_label:string}};
-export type Thread = {id:string;title:string;updated_at:string};
-export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string}|null;request_state?:"pending"|"completed"|"unknown"|null};
+export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
+export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
+export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[]}|null;request_state?:"pending"|"completed"|"unknown"|null};
 export type Detail = {id:string;persona:Persona;messages:StoredMessage[]};
 export function getConfig():Config {
   const element=document.getElementById("fresh-chat-config");
@@ -17,7 +18,7 @@ export function makeApi(config:Config) {
     if(embedded) headers.set("Authorization","Bearer "+config.accessToken);
     else headers.set("X-CSRF-Token",config.csrf);
     headers.set("Accept","application/json");
-    if(init.body) headers.set("Content-Type","application/json");
+    if(init.body&&!(init.body instanceof FormData)) headers.set("Content-Type","application/json");
     const res=await fetch(embedded?path.replace("/api/","/api/embed/"):path,{...init,headers,credentials:embedded?"omit":"same-origin",cache:"no-store"});
     const body=await res.json().catch(()=>({}));
     if(embedded&&(res.status===401||res.status===403)) {revoked=true;config.accessToken=undefined;window.dispatchEvent(new Event('fc-embed-revoked'));}
@@ -26,11 +27,22 @@ export function makeApi(config:Config) {
     return body as T;
   }
   return {
-    list:()=>request<{conversations:Thread[]}>("/api/conversations"),
+    list:(archived=false,q="")=>request<{conversations:Thread[]}>("/api/conversations?"+new URLSearchParams({archived:archived?"1":"0",q})),
+    change:(id:string,data:{title?:string;archived?:boolean})=>request("/api/conversations/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(data)}),
     open:(id:string)=>request<Detail>("/api/conversations/"+encodeURIComponent(id)),
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
     remove:(id:string)=>request("/api/conversations/"+encodeURIComponent(id),{method:"DELETE"}),
-    send:(id:string,message:string,requestId:string)=>request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})}),
+    send:(id:string,message:string,requestId:string,files:File[]=[])=>{
+      const body=new FormData();body.set("conversation_id",id);body.set("message",message);body.set("request_id",requestId);files.forEach(file=>body.append("attachments",file));
+      return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
+    },
+    download:async(file:Attachment)=>{
+      if(revoked)throw Error("Relace vypršela.");
+      const res=await fetch((embedded?"/api/embed/attachments/":"/api/attachments/")+encodeURIComponent(file.id),{credentials:embedded?"omit":"same-origin",headers:embedded?{"Authorization":"Bearer "+config.accessToken}:{},cache:"no-store"});
+      if(embedded&&(res.status===401||res.status===403)){revoked=true;config.accessToken=undefined;window.dispatchEvent(new Event('fc-embed-revoked'));}
+      if(!res.ok)throw Error("Přílohu nelze stáhnout.");
+      const url=URL.createObjectURL(await res.blob());const link=document.createElement("a");link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
     status:()=>request<{engine_ok:boolean;authorization_verified:boolean;credits_verified:boolean}>("/api/status"),
     checkContext:()=>request("/api/context"),
   };

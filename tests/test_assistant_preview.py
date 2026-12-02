@@ -74,6 +74,15 @@ class PreviewTests(unittest.TestCase):
             result=self.client.post("/api/chat",json=data,headers={"X-CSRF-Token":"test-csrf"})
         self.assertEqual(result.status_code,502)
         unknown.assert_called_once_with(1,data["conversation_id"],data["request_id"])
+    def test_multipart_passes_real_text_as_data(self):
+        from io import BytesIO
+        with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
+        data={"message":"analyzuj","conversation_id":"12345678-1234-1234-1234-123456789abc","request_id":"12345678-1234-1234-1234-123456789abd","attachments":(BytesIO(b"Revenue 42"),"data.txt")}
+        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",return_value={"state":"claimed","history":[]}) as begin,patch("chat_store.relevant_notes",return_value=[]),patch("personality.system_instruction",return_value="test"),patch.object(chat,"_engine_request",return_value={"output":"test reply"}) as engine,patch("chat_store.finish_turn"):
+            result=self.client.post("/api/chat",data=data,headers={"X-CSRF-Token":"test-csrf"},content_type="multipart/form-data")
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(begin.call_args.kwargs['attachments'][0]['text'],'Revenue 42')
+        self.assertEqual(engine.call_args.kwargs['attachments'][0]['text'],'Revenue 42')
     def test_detail_message_has_stable_id(self):
         row={"id":42,"role":"user","content":"hello","meta":None,"created_at":datetime(2026,1,1)}
         with patch("chat_store.get_messages",return_value=[row]),patch("chat_store.conversation_persona",return_value=PERSONA):
