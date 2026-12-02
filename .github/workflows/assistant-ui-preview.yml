@@ -42,7 +42,11 @@ jobs:
           MARIADB_PASSWORD: fresh-test-password
           MARIADB_ROOT_PASSWORD: fresh-test-root
         ports: ['3306:3306']
-        options: --health-cmd='healthcheck.sh --connect --innodb_initialized' --health-interval=5s --health-timeout=5s --health-retries=20
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       CHAT_TEST_MARIADB: '1'
       CHAT_DB_HOST: '127.0.0.1'
