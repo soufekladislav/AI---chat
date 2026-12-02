@@ -1,6 +1,6 @@
 # Fresh Chat
 
-Samostatný AI chat Fresh Crackers a plánovaný společný chatovací frontend pro Fresh aplikace. AI odpovědi a routing zajišťuje Fresh AI Engine. Stávající kód je **0.3.2** (Flask, MariaDB, Jinja/JS), nový Assistant UI frontend zatím není implementován.
+Centrální AI chat Fresh Crackers s Assistant UI (React/TypeScript/Vite, Flask, MariaDB). AI odpovědi a routing zajišťuje Fresh AI Engine. Aktuální main je **0.4.2**; produkce 0.4.1 byla potvrzena uživatelem. 0.4.2 má ověřené CI, ještě čeká na produkční přejímku.
 
 ## Vývoj
 - [Architektura, audit a roadmapa](docs/fresh-chat-architecture.md)
@@ -17,8 +17,8 @@ Aktualizace z 0.3.1 předává serverově ověřenou identitu uživatele pro int
 
 Při nasazení zachovat produkční `.env`, `.htaccess`, Passenger konfiguraci a databázi. Tyto lokální soubory nesmí být součástí nového distribučního balíčku. Historické návody nemazat. Nová verze bude vydána až po ověření stagingu a rollbacku.
 
-## Assistant UI preview 0.4
-Nové rozhraní je volitelný test. Po úspěšném CI sestavení hlavní větve a publikaci statických souborů stačí nasadit změny z `main` včetně `static/fresh-chat-ui/` na stávající EXON. Zachovat lokální produkční konfiguraci, databázi a staré UI. Od 0.4.1 jediný frontend na `/`; rollback celého předchozího vydání. [Návod](docs/assistant-ui-preview.md).
+## Assistant UI – historické preview 0.4
+Od 0.4.1 je nové rozhraní jediné aktivní. Po úspěšném CI sestavení hlavní větve a publikaci statických souborů stačí nasadit změny z `main` včetně `static/fresh-chat-ui/` na stávající EXON. Zachovat lokální produkční konfiguraci, databázi a staré UI. Od 0.4.1 jediný frontend na `/`; rollback celého předchozího vydání. [Návod](docs/assistant-ui-preview.md).
 
 ## Centrální Fresh Chat
 Aktuální architektura: [Connectivity Standard v1](docs/fresh-chat-connectivity-v1.md) a [realizační backlog](docs/fresh-chat-backlog.md). Starší návrh distribuované knihovny nahrazen centrálně načítaným embedem.
@@ -28,5 +28,10 @@ Před nasazením aplikovat `upgrade-0.4.1.sql` na existující databázi, potom 
 
 Host adapter: [v1 read-only integrační návod](docs/fresh-chat-host-adapter.md). Default žádný host není povolen. Host musí implementovat autorizaci a vlastní kontextový endpoint; Fresh Key cross-app resolver a tool execution zůstávají další etapy.
 
-## 0.4.2 – první reuse blok (vývoj)
-Před nasazením aplikovat `upgrade-0.4.2.sql` po 0.4.1 a instalovat nové requirements (pypdf, Pillow). Soukromé soubory v DB: 2 MB/soubor, 6 MB/zpráva, 100 MB/uživatel; PDF text/TXT/CSV/JSON/MD; obrázky pouze upload bez vision. PDF parser oddělený proces s limity Linux. Archivace/přejmenování a serverové hledání názvu. Aktuálně pouze vývojový PR do úspěšného CI. DOCX/XLSX, OCR/vision, opětovné načítání starých příloh a browser akceptace další práce.
+## 0.4.2 – první reuse blok (main, CI ověřeno)
+Před nasazením aplikovat `upgrade-0.4.2.sql` po 0.4.1 a instalovat nové requirements (pypdf, Pillow). Soukromé soubory v DB: 2 MB/soubor, 6 MB/zpráva, 100 MB/uživatel; PDF text/TXT/CSV/JSON/MD; obrázky pouze upload bez vision. PDF parser oddělený proces s limity Linux. Archivace/přejmenování a serverové hledání názvu. PR #31 sloučen, CI main a publikace assets úspěšné; živá EXON akceptace zatím neověřena. DOCX/XLSX, OCR/vision, opětovné načítání starých příloh a browser akceptace další práce.
+
+## Řízení a inventář
+- [Kompletní matice funkcionalit](docs/fresh-chat-feature-matrix.md)
+- [Přehled převzetí řešení](docs/fresh-chat-reuse-audit.md)
+- [Synchronizace GitHub Project 17](docs/github-project-17-sync.md)
