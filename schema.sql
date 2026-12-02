@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS chat_conversations (
   user_id BIGINT UNSIGNED NOT NULL,
   title VARCHAR(180) NOT NULL DEFAULT 'Nový chat',
   scope_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  archived_at DATETIME NULL,
   persona_snapshot_json TEXT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -118,4 +119,19 @@ CREATE TABLE IF NOT EXISTS chat_embed_sessions (
   PRIMARY KEY(token_hash),
   KEY ix_embed_expiry (expires_at),
   CONSTRAINT fk_embed_session_user FOREIGN KEY(chat_user_id) REFERENCES chat_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_attachments (
+ id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ message_id BIGINT UNSIGNED NOT NULL,
+ original_name VARCHAR(255) NOT NULL,
+ mime_type VARCHAR(100) NOT NULL,
+ size_bytes INT UNSIGNED NOT NULL,
+ sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ status VARCHAR(32) NOT NULL,
+ extracted_text TEXT NULL,
+ content MEDIUMBLOB NOT NULL,
+ PRIMARY KEY(id),
+ KEY ix_chat_attachments_message(message_id),
+ CONSTRAINT fk_chat_attachment_message FOREIGN KEY(message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

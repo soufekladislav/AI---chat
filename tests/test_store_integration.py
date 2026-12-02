@@ -9,7 +9,7 @@ class StoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if os.getenv('CHAT_DB_NAME')!='fresh_chat_test': raise RuntimeError('Refusing to test non-test database')
-        for path in ('schema.sql','upgrade-0.4.1.sql','upgrade-0.4.1.sql'):
+        for path in ('schema.sql','upgrade-0.4.1.sql','upgrade-0.4.1.sql','upgrade-0.4.2.sql','upgrade-0.4.2.sql'):
             raw=Path(path).read_text()
             sql='\n'.join(x for x in raw.splitlines() if not x.lstrip().startswith('--'))
             with store.transaction() as cur:
@@ -73,3 +73,26 @@ class StoreTests(unittest.TestCase):
                 with self.assertRaises(connector.ConnectorError): connector.verify_row(row)
             self.assertNotEqual(connector.scope_key('ema',ctx,'r1'),connector.scope_key('ema',ctx,'r2'))
             self.assertNotEqual(connector.scope_key('ema',ctx,'r1'),connector.scope_key('karel',ctx,'r1'))
+
+    def test_attachment_archive_and_scope(self):
+        import chat_attachments as a
+        from werkzeug.datastructures import FileStorage
+        from io import BytesIO
+        scope='b'*64
+        cid=store.new_conversation(self.uid,self.persona,scope=scope)
+        files=a.prepare([FileStorage(stream=BytesIO(b'hello'),filename='test.txt')])
+        rid=str(uuid.uuid4())
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'File',scope=scope,attachments=files)['state'],'claimed')
+        self.assertIsNone(store.attachment_for_user(self.uid,files[0]['id']))
+        self.assertEqual(store.attachment_for_user(self.uid,files[0]['id'],scope)['content'],b'hello')
+        self.assertEqual(store.get_messages(self.uid,cid,scope)[0]['meta']['attachments'][0]['name'],'test.txt')
+        self.assertEqual(store.change_conversation(self.uid,cid,scope,archived=True),'busy')
+        store.finish_turn(self.uid,cid,rid,{'output':'ok'},{'ok':True},scope=scope)
+        self.assertEqual(store.change_conversation(self.uid,cid,'',title='wrong'),'missing')
+        self.assertEqual(store.change_conversation(self.uid,cid,scope,title='new title',archived=True),'ok')
+        self.assertEqual(store.list_conversations(self.uid,scope=scope),[])
+        self.assertEqual(store.list_conversations(self.uid,scope=scope,archived=True,search='new')[0]['title'],'new title')
+        self.assertEqual(store.begin_turn(self.uid,cid,str(uuid.uuid4()),'new',scope=scope)['state'],'archived')
+        self.assertEqual(store.change_conversation(self.uid,cid,scope,archived=False),'ok')
+        self.assertEqual(store.delete_conversation(self.uid,cid,scope),1)
+        self.assertIsNone(store.attachment_for_user(self.uid,files[0]['id'],scope))
