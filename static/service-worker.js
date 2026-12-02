@@ -1,5 +1,11 @@
-// Private messages and authenticated HTML must never enter Cache Storage.
-const CACHE_NAME="fresh-ai-chat-static-v0.3.2";
-self.addEventListener("install",event=>{self.skipWaiting();});
-self.addEventListener("activate",event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("fresh-ai-chat-")).map(k=>caches.delete(k)))));self.clients.claim();});
-self.addEventListener("fetch",event=>{ /* network-only: no response caching */ });
+/* FC_BUILD is injected by /service-worker.js; version changes trigger browser updates.
+   No private HTML, API data, attachments, or account information in Cache Storage. */
+self.addEventListener("install",event=>event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate",event=>event.waitUntil((async()=>{
+  for(const key of await caches.keys())if(key.startsWith("fresh-ai-chat-"))await caches.delete(key);
+  await self.clients.claim();
+})()));
+self.addEventListener("fetch",event=>{
+  if(event.request.method!=="GET"||event.request.mode!=="navigate"||new URL(event.request.url).origin!==self.location.origin)return;
+  event.respondWith(fetch(event.request).catch(()=>new Response('<!doctype html><html lang="cs"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fresh Chat – offline</title><body style="font:16px system-ui;padding:2rem;color:#31460f"><h1>Fresh Chat je offline</h1><p>Pro soukromé konverzace a AI odpovědi je nutné připojení k internetu.</p><a href="/">Zkusit znovu</a></body></html>',{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}})));
+});

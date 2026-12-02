@@ -19,3 +19,5 @@
 .share-panel{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .share-panel .share-link{display:inline-block;padding:8px 11px;border:1px solid #d3dfbd;border-radius:18px;background:#f7fbef;color:#26460f;text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
 .share-panel small{flex-basis:100%;color:#455b28}
+
+[data-fc-install][hidden]{display:none!important}

@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.4.4"
+APP_VERSION = "0.4.5"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -209,17 +209,17 @@ def page_allowed(page):
 def account_drawer_config():
     entry=ACCOUNT_CHAT_PAGES.get(request.endpoint)
     if not entry or not page_allowed(entry[0]):
-        return {"account_drawer":None}
-    return {"account_drawer":{"page":entry[0],"label":entry[1],"version":APP_VERSION}}
+        return {"account_drawer":None,"app_version":APP_VERSION}
+    return {"account_drawer":{"page":entry[0],"label":entry[1],"version":APP_VERSION},"app_version":APP_VERSION}
 
 def local_page_context(page, persona):
     if not page_allowed(page):
         raise ValueError("Nepovolený kontext stránky.")
     snapshot={}
     if page=="personality":
-        snapshot={"saved_personality":{k:persona.get(k) for k in ("preset","assistant_name","avatar_key","tone","greeting","mobile_quick_button")},
+        snapshot={"saved_personality":{k:persona.get(k) for k in ("preset","assistant_name","tone","greeting","mobile_quick_button")},
                   "available_presets":[{"key":k,"label":v["title"]} for k,v in personas.PRESETS.items()],
-                  "available_avatars":list(personas.AVATARS)}
+                  "branding":"Fresh Crackers logo; app icon is fixed for all personalities"}
     elif page=="profile":
         snapshot={"display_name":str(g.user.get("display_name") or "")[:160],
                   "editable_fields":["display_name"],"identity_managed_by":"Fresh Crackers"}
@@ -251,7 +251,8 @@ def account_chat_panel():
 
 @app.get("/service-worker.js")
 def service_worker():
-    response = send_from_directory(BASE_DIR / "static", "service-worker.js")
+    source=(BASE_DIR/"static"/"service-worker.js").read_text(encoding="utf-8")
+    response=app.response_class("const FC_BUILD = "+json.dumps(APP_VERSION)+";\n"+source)
     response.headers["Content-Type"] = "application/javascript; charset=utf-8"
     response.headers["Service-Worker-Allowed"] = "/"
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -290,14 +291,16 @@ def fresh_manifest():
             "background": "#FFFFFF",
             "font": "Poppins",
             "brand_url": "https://www.freshcrackers.cz/",
-            "favicon_url": "https://www.freshcrackers.cz/wp-content/uploads/2023/10/cropped-icon-FC.png",
+            "favicon_url": "/static/brand/icon-192.png",
+            "logo_url": "/static/brand/fresh-crackers-logo.png",
         },
         "features": {
             "chat": True,
             "local_history": False,
             "server_history": True,
             "pwa": True,
-            "install_banner": False,
+            "install_banner": True,
+            "pwa_update_check": True,
             "server_request_deduplication": True,
             "embed_protocol": "v1-readonly",
             "account_drawer": True,
@@ -309,7 +312,7 @@ def fresh_manifest():
             "share_app_links": True,
             "personality_per_message": True,
             "engine_selects_model": True,
-            "personalized_pwa_icon": True,
+            "personalized_pwa_icon": False,
             "native_homescreen_widget": False,
             "credits": False,
             "streaming": False,
@@ -601,7 +604,7 @@ def personality_settings():
             selected=personas.validate({
                 "preset": request.form.get("preset"),
                 "assistant_name": request.form.get("assistant_name"),
-                "avatar_key": request.form.get("avatar_key"),
+                "avatar_key": (current or {}).get("avatar_key","partak"),
                 "tone": request.form.get("tone"),
                 "greeting": request.form.get("greeting"),
                 "mobile_quick_button": request.form.get("mobile_quick_button") == "1",
@@ -652,22 +655,13 @@ def personality_generate():
 
 @app.get("/app.webmanifest")
 def personalized_manifest():
-    """PWA settings are scoped to the authenticated browser session; no private content."""
-    persona=(personas.public(store.get_persona(g.user["id"])) if g.user else None) or personas.validate({})
-    avatar=persona["avatar_key"]
-    name=persona["assistant_name"]
-    response=jsonify({"id":"/", "name":f"Fresh AI Chat · {name}","short_name":name[:12],
-                     "description":"Tvůj Fresh AI Chat", "lang":"cs", "start_url":"/",
-                     "scope":"/","display":"standalone", "background_color":"#FFFFFF",
-                     "theme_color":"#9EC415", "shortcuts":[{"name":"Nový chat",
-                        "short_name":"Nový chat","url":"/?new=1"}], "icons":[
-                         {"src":f"/static/avatars/{avatar}-192.png?v={APP_VERSION}","sizes":"192x192",
-                          "type":"image/png","purpose":"any"},
-                         {"src":f"/static/avatars/{avatar}-512.png?v={APP_VERSION}","sizes":"512x512",
-                          "type":"image/png","purpose":"any maskable"}]})
+    """Stable app identity, no user-specific name or avatar."""
+    data=json.loads((BASE_DIR/"static"/"manifest.webmanifest").read_text(encoding="utf-8"))
+    for icon in data["icons"]:
+        icon["src"] += "?v="+APP_VERSION
+    response=jsonify(data)
     response.headers["Content-Type"]="application/manifest+json"
-    response.headers["Cache-Control"]="private, no-store"
-    response.headers["Vary"]="Cookie"
+    response.headers["Cache-Control"]="no-store"
     return response
 
 @app.get('/account/memory')

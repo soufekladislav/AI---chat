@@ -41,3 +41,6 @@ Použij jednotný balíček v `download/` a [návod nasazení](docs/deployment.m
 
 ## 0.4.4 – pilot plovoucího Chatu
 Na přihlášených stránkách Osobnost, Profil, Paměť a Administrace je stejný Assistant UI v plovoucím panelu. Kontext je načítán ze serveru při dotazu; vlastní uložená nastavení, nikoli DOM, neuložené formuláře nebo cizí údaje. Historie zůstává stejná jako v hlavním Chatu. Administrace předává jen obecný kontext, nikoli data jiných uživatelů. Bez nové DB migrace a bez změn v Emě. [Testovací scénáře](docs/deployment.md#pilot-044).
+
+## 0.4.5 – jednotné logo a PWA
+[Dokumentace PWA](docs/pwa.md). Výrazné instalační tlačítko, pevná ikona a verze service workeru; PWA je součástí automatického release ZIPu. Bez databázové migrace.
