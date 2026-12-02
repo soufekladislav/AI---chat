@@ -9,7 +9,7 @@ const config=getConfig();
 const api=makeApi(config);
 const embedded=Boolean(config.accessToken);
 function toMessage(m:StoredMessage):ThreadMessageLike{
-  return {id:m.id,role:m.role,content:m.content,createdAt:new Date(m.created_at)};
+  return {id:m.id,role:m.role,content:m.content,createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null}}};
 }
 function App(){
   const [threads,setThreads]=useState<Thread[]>([]);
@@ -21,7 +21,8 @@ function App(){
   const [filter,setFilter]=useState("");
   const [mobileOpen,setMobileOpen]=useState(false);
   const [collapsed,setCollapsed]=useState(false);
-  const [status,setStatus]=useState<"checking"|"online"|"offline">("checking");
+  const [status,setStatus]=useState<"checking"|"online"|"offline"|"unverified">("checking");
+  const [revoked,setRevoked]=useState(false);
   const [epoch,setEpoch]=useState(0);
   const [unsent,setUnsent]=useState("");
   const active=useRef<string|null>(null);
@@ -40,10 +41,17 @@ function App(){
   useEffect(()=>{
     let live=true;
     refresh().then(items=>{if(live)void select(new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null);}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
-    api.status().then(s=>{if(live)setStatus(s.engine_ok?"online":"offline");}).catch(()=>{if(live)setStatus("offline");});
+    api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
     if(!embedded&&"serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
     return()=>{live=false;};
   },[refresh,select]);
+  useEffect(()=>{
+    if(!embedded)return;
+    const revoke=()=>{setRevoked(true);setMessages([]);setThreads([]);setUnsent("");try{for(let i=sessionStorage.length-1;i>=0;i--){const key=sessionStorage.key(i);if(key?.startsWith("fc:draft:"+config.draftNamespace+":"))sessionStorage.removeItem(key);}}catch{}};
+    window.addEventListener("fc-embed-revoked",revoke);
+    const interval=window.setInterval(()=>{void api.checkContext().catch(()=>{});},30000);
+    return()=>{window.removeEventListener("fc-embed-revoked",revoke);window.clearInterval(interval);};
+  },[]);
   useEffect(()=>{
     if(!mobileOpen)return;
     const close=(e:KeyboardEvent)=>{if(e.key==="Escape")setMobileOpen(false);};
@@ -57,11 +65,11 @@ function App(){
     locked.current=true;setBusy(true);setError("");setUnsent("");
     let threadId=active.current;
     try{
-      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);}
+      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
       const uid=crypto.randomUUID();
       setMessages(prev=>[...prev,{id:uid,role:"user",content:text}]);
       const result=await api.send(threadId,text,uid);
-      try{sessionStorage.removeItem("fc:draft:"+config.draftNamespace+":"+(id||"new"));}catch{}
+      try{sessionStorage.removeItem("fc:draft:"+config.draftNamespace+":"+threadId);}catch{}
       setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:result.reply}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
@@ -73,16 +81,17 @@ function App(){
       try{await refresh();}catch{/* list can be refreshed manually */}
       locked.current=false;setBusy(false);
     }
-  },[refresh,id]);
+  },[refresh]);
   const remove=useCallback(async()=>{
     const current=active.current;
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
     pending.current=true;setLoading(true);
-    try{await api.remove(current);active.current=null;setId(null);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
+    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;setId(null);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
     catch(e){setError(String(e));}
     finally{pending.current=false;setLoading(false);}
   },[refresh]);
   const shown=useMemo(()=>threads.filter(t=>t.title.toLocaleLowerCase("cs").includes(filter.toLocaleLowerCase("cs"))),[threads,filter]);
+  if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
   return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded fc-"+config.mode:"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
@@ -96,7 +105,7 @@ function App(){
       <header className="fc-header">
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
         <span className="fc-heading">{config.persona.assistant_name}</span>
-        <span className="fc-status"><i data-status={status}/>{status==="online"?"Engine online":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
+        <span className="fc-status"><i data-status={status}/>{status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
       {embedded&&config.context&&<div className="fc-context">{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}</div>}

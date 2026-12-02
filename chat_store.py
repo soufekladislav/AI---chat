@@ -105,7 +105,7 @@ def new_conversation(user_id, persona, scope=''):
 def get_messages(user_id, conversation_id, scope=''):
     if not owned_conversation(user_id,conversation_id,scope):
         return None
-    rows=fetchall('''SELECT m.id,m.role,m.content,m.metadata_json,m.created_at,r.state AS request_state FROM chat_messages m
+    rows=fetchall('''SELECT m.id,m.role,m.content,m.metadata_json,m.created_at,CASE WHEN r.state='pending' AND r.created_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE THEN 'unknown' ELSE r.state END AS request_state FROM chat_messages m
                      LEFT JOIN chat_requests r ON r.conversation_id=m.conversation_id AND r.user_message_id=m.id
                      WHERE m.conversation_id=%s ORDER BY m.id DESC LIMIT 300''',(conversation_id,))
     rows.reverse()  # show the latest messages in chronological order
@@ -165,7 +165,7 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
 
 
 def request_status(user_id, conversation_id, request_id, scope=''):
-    return fetchone("""SELECT r.state,r.response_json,r.created_at FROM chat_requests r
+    return fetchone("""SELECT CASE WHEN r.state='pending' AND r.created_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE THEN 'unknown' ELSE r.state END AS state,r.response_json,r.created_at FROM chat_requests r
                       JOIN chat_conversations c ON c.id=r.conversation_id
                       WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s AND c.scope_key=%s""",
                     (user_id,user_id,conversation_id,request_id,scope))
@@ -237,6 +237,10 @@ def recent_user_requests(user_id,minutes=10):
 
 def delete_conversation(user_id, conversation_id, scope=''):
     with transaction() as cur:
+        cur.execute('SELECT id FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',(conversation_id,user_id,scope))
+        if not cur.fetchone(): return 0
+        cur.execute("SELECT request_id FROM chat_requests WHERE conversation_id=%s AND state='pending' AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1",(conversation_id,))
+        if cur.fetchone(): return -1
         cur.execute('DELETE FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s',(conversation_id,user_id,scope))
         return cur.rowcount
 

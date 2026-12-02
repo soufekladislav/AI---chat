@@ -130,8 +130,7 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
         )
 
     if response.is_error:
-        detail = response.text[:1500]
-        raise RuntimeError(f"Fresh AI Engine {response.status_code}: {detail}")
+        raise RuntimeError(f"Fresh AI Engine HTTP {response.status_code}")
 
     data = response.json()
     if data.get("status") != "completed" or not data.get("output"):
@@ -308,7 +307,16 @@ def api_status():
         engine_ok = bool(ENGINE_API_KEY) and response.is_success and bool(response.json().get("ok"))
     except Exception:
         engine_ok = False
-    return jsonify({"ok": True, "engine_ok": engine_ok, "engine_key_configured":bool(ENGINE_API_KEY),"authorization_verified":False})
+    verified=False
+    if engine_ok:
+        try:
+            with httpx.Client(timeout=8.0,follow_redirects=False) as client:
+                check=client.get(f"{ENGINE_URL}/v1/media/capabilities",headers={"Authorization":f"Bearer {ENGINE_API_KEY}"})
+            verified=check.is_success
+        except Exception:
+            pass
+    return jsonify({"ok": True, "engine_ok": engine_ok, "engine_key_configured":bool(ENGINE_API_KEY),
+                    "authorization_verified":verified,"credits_verified":False})
 
 
 @app.get("/api/conversations")
@@ -347,6 +355,7 @@ def conversation_detail(conversation_id):
 @connector.access(write=True)
 def remove_conversation(conversation_id):
     count=store.delete_conversation(g.user['id'],str(conversation_id),scope=g.chat_scope)
+    if count==-1: return jsonify(ok=False,error='Konverzace má právě běžící požadavek.'),409
     if not count: return jsonify(ok=False,error="Konverzace neexistuje."),404
     return jsonify(ok=True)
 
@@ -356,6 +365,7 @@ def remove_conversation(conversation_id):
 @connector.access(write=True)
 def api_chat():
     data=request.get_json(silent=True) or {}
+    if not isinstance(data,dict): return jsonify(ok=False,error='Neplatný požadavek.'),400
     message=str(data.get('message','')).strip()
     conversation_id=str(data.get('conversation_id',''))
     if not message: return jsonify(ok=False,error="Napiš zprávu."),400
@@ -428,6 +438,9 @@ def api_chat():
             response['meta']={"provider":result.get("provider"),"model":result.get("model"),
                  "latency_ms":result.get("latency_ms",0),"job_id":result.get("job_id")}
         response['request_id']=request_id
+        if g.chat_scope:
+            # Recheck after a potentially long AI call, before publishing any result.
+            connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
         return jsonify(response)
     except Exception:

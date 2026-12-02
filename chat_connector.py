@@ -59,6 +59,7 @@ def clean_context(data):
     mode=data.get('mode','embedded')
     if not isinstance(nonce,str) or not NONCE_RE.fullmatch(nonce) or mode not in ('embedded','drawer'): fail(400,'Neplatná embed relace.')
     return {'external_user_id':ref(data.get('external_user_id'),True),
+            'host_session_ref':ref(data.get('host_session_ref'),True),
             'organization_id':ref(data.get('organization_id')),
             'project_id':ref(data.get('project_id')),
             'module':ref(data.get('module')),
@@ -68,14 +69,18 @@ def clean_context(data):
 def authorize_host(app_code,host,ctx):
     """Fixed HTTPS endpoint, no redirects; host must recheck local ACL on every request.
     Data is only an explicitly scope-wide read snapshot. No tool execution in v1 foundation."""
-    body={k:ctx.get(k) for k in ('external_user_id','organization_id','project_id','module','resource_id')}
+    body={k:ctx.get(k) for k in ('external_user_id','host_session_ref','organization_id','project_id','module','resource_id')}
     body['app_code']=app_code
     try:
         with httpx.Client(timeout=httpx.Timeout(8.0,connect=3.0),follow_redirects=False) as client:
-            response=client.post(host['origin']+'/v1/chat/context',json=body,headers={'Authorization':'Bearer '+host['secret'],'Accept':'application/json'})
-        if response.status_code in (401,403,404): fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
-        if response.status_code!=200 or len(response.content)>24000: fail(503,'Pracovní kontext není dostupný.')
-        result=response.json()
+            with client.stream('POST',host['origin']+'/v1/chat/context',json=body,headers={'Authorization':'Bearer '+host['secret'],'Accept':'application/json'}) as response:
+                if response.status_code in (401,403,404): fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
+                if response.status_code!=200: fail(503,'Pracovní kontext není dostupný.')
+                chunks=bytearray()
+                for chunk in response.iter_bytes():
+                    chunks.extend(chunk)
+                    if len(chunks)>24000: fail(503,'Pracovní kontext překročil limit.')
+                result=json.loads(chunks)
     except ConnectorError: raise
     except Exception: fail(503,'Pracovní kontext není dostupný.')
     if not isinstance(result,dict) or result.get('allowed') is not True: fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
@@ -121,14 +126,16 @@ def verify_row(row):
     host=registered(app_code)
     if not host: fail(403,'Aplikace není povolena.')
     ctx=json.loads(row['context_json'])
+    if ctx.get('host_origin')!=host['origin']: fail(403,'Registrace aplikace se změnila.')
     user=identity(app_code,ctx['external_user_id'])
     if not user or int(user['id'])!=int(row['chat_user_id']): fail(403,'Identita již není propojena.')
     revision,labels,snapshot=authorize_host(app_code,host,ctx)
     if revision!=ctx['authorization_revision']: fail(403,'Oprávnění se změnila. Otevři chat znovu.')
     return host,ctx,user,labels,snapshot
 
-def exchange(raw,nonce):
+def exchange(raw,nonce,app_code):
     row=session_row(raw,'bootstrap')
+    if row['app_code']!=app_code: fail(403,'Grant patří jiné aplikaci.')
     host,ctx,user,labels,snapshot=verify_row(row)
     if not isinstance(nonce,str) or not hmac.compare_digest(nonce,ctx['nonce']): fail(403,'Neplatná výzva embed relace.')
     new=secrets.token_urlsafe(48)
@@ -172,6 +179,7 @@ def register_routes(app):
     def bootstrap():
         try:
             data=request.get_json(silent=True) or {}
+            if not isinstance(data,dict): fail(400,'Neplatný požadavek.')
             app_code=data.get('app_code')
             host=registered(app_code)
             if not host or not hmac.compare_digest(bearer(),host['secret']): fail(401,'Aplikace není autorizována.')
@@ -181,6 +189,7 @@ def register_routes(app):
             if not user: fail(403,'Identita není propojena.')
             revision,_,_=authorize_host(app_code,host,ctx)
             ctx['authorization_revision']=revision
+            ctx['host_origin']=host['origin']
             return jsonify(ok=True,grant=create_grant(app_code,ctx,user['id']),expires_in=60),201
         except ConnectorError as exc: return jsonify(ok=False,error=str(exc)),exc.status
     @app.get('/embed')
@@ -194,10 +203,16 @@ def register_routes(app):
     def embed_exchange():
         try:
             data=request.get_json(silent=True) or {}
+            if not isinstance(data,dict): fail(400,'Neplatný požadavek.')
             grant=data.get('grant')
             if not isinstance(grant,str): fail(400,'Chybí grant.')
-            raw,host,ctx,user,labels,app_code=exchange(grant,data.get('nonce'))
+            raw,host,ctx,user,labels,app_code=exchange(grant,data.get('nonce'),data.get('app_code'))
             return jsonify(ok=True,accessToken=raw,mode=ctx['mode'],persona=worker_persona(host),
-                           displayName=user.get('display_name') or '',draftNamespace=scope_key(app_code,ctx,ctx['authorization_revision']),
+                           displayName=user.get('display_name') or '',draftNamespace=str(user['id'])+':'+scope_key(app_code,ctx,ctx['authorization_revision']),
                            context=labels,version=current_app.config['CHAT_VERSION'],csrf='',showModelMeta=False)
         except ConnectorError as exc: return jsonify(ok=False,error=str(exc)),exc.status
+
+    @app.get('/api/embed/context')
+    @access()
+    def embed_context():
+        return jsonify(ok=True,context={k:g.chat_context[k] for k in ('organization_label','project_label','module_label')})

@@ -15,7 +15,8 @@ function CopyAction(){
   </ActionBarPrimitive.Root>;
 }
 function UserMessage(){
-  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div><CopyAction/></MessagePrimitive.Root>;
+  const state=useAuiState(s=>s.message.metadata.custom?.requestState);
+  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':'Požadavek přijat, čeká na výsledek'}</small>}<CopyAction/></MessagePrimitive.Root>;
 }
 function AssistantMessage(){
   return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">
@@ -29,9 +30,8 @@ function Composer({draftKey}:{draftKey:string}){
     try {const saved=sessionStorage.getItem("fc:draft:"+draftKey);if(saved&&!text)aui.composer.setText(saved);} catch {}
     // Restore only when the conversation key changes, never during typing.
   },[draftKey]);
-  useEffect(()=>{try{if(text)sessionStorage.setItem("fc:draft:"+draftKey,text);}catch{}},[text,draftKey]);
   return <ComposerPrimitive.Root className="fc-composer">
-    <ComposerPrimitive.Input aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
+    <ComposerPrimitive.Input addAttachmentOnPaste={false} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
       <span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
       <ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>

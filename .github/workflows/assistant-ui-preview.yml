@@ -33,6 +33,22 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: fresh_chat_test
+          MARIADB_USER: fresh_test
+          MARIADB_PASSWORD: fresh-test-password
+          MARIADB_ROOT_PASSWORD: fresh-test-root
+        ports: ['3306:3306']
+        options: --health-cmd='healthcheck.sh --connect --innodb_initialized' --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      CHAT_TEST_MARIADB: '1'
+      CHAT_DB_HOST: '127.0.0.1'
+      CHAT_DB_USER: fresh_test
+      CHAT_DB_PASSWORD: fresh-test-password
+      CHAT_DB_NAME: fresh_chat_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,7 +74,7 @@ jobs:
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
           mkdir -p preview
-          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py upgrade-0.4.1.sql schema.sql templates/assistant.html templates/embed.html static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md
+          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py upgrade-0.4.1.sql schema.sql templates/assistant.html templates/embed.html static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
           cp frontend/package-lock.json preview/package-lock.json
       - uses: actions/upload-artifact@v4
         with:

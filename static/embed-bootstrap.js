@@ -10,7 +10,7 @@ else {
     exchanged=true;
     window.removeEventListener("message",receive);
     try {
-      const response=await fetch("/api/embed/exchange",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({grant:event.data.grant,nonce})});
+      const response=await fetch("/api/embed/exchange",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({grant:event.data.grant,nonce,app_code:cfg.appCode})});
       const data=await response.json();
       if(!response.ok||!data.ok)throw Error(data.error||"Přístup odepřen.");
       const config=document.createElement("script");config.type="application/json";config.id="fresh-chat-config";config.textContent=JSON.stringify(data);document.head.append(config);

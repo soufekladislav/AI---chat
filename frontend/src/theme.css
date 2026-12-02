@@ -21,3 +21,5 @@
 .fc-actions .fc-icon:hover{color:#ae0044;background:#fbe7ef}
 
 .fc-context{padding:7px 16px;background:#eff5e4;border-bottom:1px solid #dfe6d7;color:#415c15;font-size:12px;overflow-wrap:anywhere}.fc-drawer .fc-sidebar{width:205px}.fc-drawer .fc-message{font-size:13px}.fc-drawer .fc-viewport{padding:12px 10px 0}.fc-drawer .fc-welcome h1{font-size:18px}.fc-drawer .fc-composer-note{display:none}
+
+.fc-request-state{color:#806000;font-size:11px}.fc-revoked{padding:24px;color:#8f0035;background:#fff1f4}.fc-status i[data-status=unverified]{background:#d19a14}
