@@ -47,6 +47,18 @@ def verify(cur):
     if missing:raise RuntimeError("Chybí databázová struktura: "+", ".join(missing))
     return True
 
+def validate_target(cur):
+    existing=set(columns(cur))
+    unexpected=existing-(set(required_columns())|{LEDGER})
+    if unexpected or (existing and not CORE<=existing):raise RuntimeError("Neúplná nebo cizí databáze; migrace zastavena.")
+    return existing
+
+def preflight():
+    db=connect()
+    try:
+        with db.cursor() as cur:validate_target(cur)
+    finally:db.close()
+
 def check():
     db=connect()
     try:
@@ -61,7 +73,7 @@ def migrate():
             cur.execute("SELECT GET_LOCK(%s,30) AS acquired",(lock,))
             if cur.fetchone()["acquired"]!=1:raise RuntimeError("Migraci právě provádí jiný proces.")
             try:
-                existing=set(columns(cur))
+                existing=validate_target(cur)
                 if not existing:
                     for stmt in statements(ROOT/"schema.sql"):cur.execute(stmt)
                 elif not CORE<=existing:
@@ -93,7 +105,10 @@ if __name__=="__main__":
     from dotenv import load_dotenv
     load_dotenv(ROOT/".env",override=True)
     p=argparse.ArgumentParser()
-    p.add_argument("--apply",action="store_true")
+    group=p.add_mutually_exclusive_group()
+    group.add_argument("--apply",action="store_true")
+    group.add_argument("--preflight",action="store_true")
     args=p.parse_args()
     if args.apply:print("Migrace:",migrate())
+    elif args.preflight:preflight();print("Cíl DB OK")
     else:check();print("DB OK")

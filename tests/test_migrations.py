@@ -26,3 +26,18 @@ class MigrationIntegrationTests(unittest.TestCase):
                     self.assertEqual(c.fetchone()["n"],len(m.MIGRATIONS))
                 finally:c.execute("DELETE FROM chat_users WHERE fresh_user_id=%s",(uid,))
         finally:db.close()
+
+    def test_checksum_guard(self):
+        self.assertEqual(os.getenv("CHAT_DB_NAME"),"fresh_chat_test")
+        m.migrate()
+        db=m.connect()
+        try:
+            with db.cursor() as c:
+                name=m.MIGRATIONS[0]
+                c.execute("SELECT checksum FROM chat_schema_migrations WHERE version=%s",(name,))
+                original=c.fetchone()["checksum"]
+                c.execute("UPDATE chat_schema_migrations SET checksum=%s WHERE version=%s",("0"*64,name))
+                try:
+                    with self.assertRaisesRegex(RuntimeError,"Změněná"):m.migrate()
+                finally:c.execute("UPDATE chat_schema_migrations SET checksum=%s WHERE version=%s",(original,name))
+        finally:db.close()
