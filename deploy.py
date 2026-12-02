@@ -48,7 +48,12 @@ def backup_db(env,backup):
                 stream.write(key+"="+quote_option(env.get("CHAT_DB_"+source,"3306" if key=="port" else ""))+"\n")
         # No password on command line; dump stored outside document root.
         with (backup/"database.sql").open("xb") as out:
-            subprocess.run([dump,"--defaults-extra-file="+str(config),"--single-transaction","--quick","--skip-lock-tables","--no-tablespaces","--",env["CHAT_DB_NAME"]],stdout=out,check=True)
+            options=["--single-transaction","--quick","--skip-lock-tables","--no-tablespaces","--protocol=TCP","--default-character-set=utf8mb4","--hex-blob"]
+            # MySQL 8 clients may otherwise query unsupported MariaDB column statistics.
+            help_text=subprocess.check_output([dump,"--no-defaults","--help"],text=True,errors="replace")
+            if "--column-statistics" in help_text:options.append("--column-statistics=0")
+            if "--set-gtid-purged" in help_text:options.append("--set-gtid-purged=OFF")
+            subprocess.run([dump,"--defaults-extra-file="+str(config),*options,"--",env["CHAT_DB_NAME"]],stdout=out,check=True)
         if not (backup/"database.sql").stat().st_size:raise RuntimeError("Prázdná záloha DB.")
     finally:config.unlink(missing_ok=True)
 
