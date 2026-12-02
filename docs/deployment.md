@@ -1,0 +1,28 @@
+# Fresh Chat 0.4.3 – jednotné nasazení na EXON
+Balíček download/fresh-chat.zip (stejný pro instalaci i aktualizaci), SHA256 download/fresh-chat.sha256. Obsahuje kompletní runtime, schema a migrace, frontend, návody; neobsahuje produkční .env, .htaccess, zálohy ani přístupové klíče. Na EXON není nutný Node.js.
+
+## Z existujícího 0.4.2 / 0.4.1
+1. Použij ověřený ZIP z main. Nahraj do neveřejné složky mimo kořen aplikace, ověř SHA256 a rozbal. V cPanelu naplánuj krátké servisní okno, ukonči aktivní běhy a zastav aplikaci nebo jinak zabraň novým požadavkům. Skript neovládá cPanel API.
+2. V terminálu použij **přesný Python z konfigurace Passenger**:
+```bash
+PY=/home2/lauhannq/virtualenv/chat.freshcrackers.cz/3.11/bin/python
+APP=/home2/lauhannq/chat.freshcrackers.cz
+BACKUP=/home2/lauhannq/fresh-chat-backups
+# v rozbalené složce release
+"$PY" deploy.py --target "$APP" --backup-dir "$BACKUP"
+"$PY" deploy.py --target "$APP" --backup-dir "$BACKUP" --apply --maintenance-confirmed
+```
+Dry-run ověřuje obsah balíčku a cestu, nikoli DB. Apply vyžaduje funkční python-dotenv a PyMySQL v existujícím venv a mariadb-dump/mysqldump. Záloha souborů, pip freeze a databáze mimo webroot, poté pip install a pip check, import Passenger, verzované aditivní migrace (GET_LOCK, checksum, evidence chat_schema_migrations), kontrola schématu a lokální smoke, publikace souborů, lokální smoke v cíli, touch tmp/restart.txt. Při chybě během publikace se vrátí soubory, DB se automaticky NEobnovuje (DDL nelze spolehlivě vrátit), pip změny se automaticky nevracejí. Při chybě před publikací se soubory nemění. Migrace již manuálně provedené se bezpečně znovu ověří/zaevidují. Zálohy jsou citlivé, pravidelně promazávat ručně dle retence. Neobnovuj DB bez rozmyslu – přepsalo by to nová data. Pro rollback použij files a previous-files.json, předchozí requirements/pip freeze; pouze po servisním okně. 
+3. Pokud aplikace byla zastavena, spusť ji v cPanelu. Ověř přes HTTPS:
+```bash
+curl -fsS https://chat.freshcrackers.cz/health
+curl -fsS https://chat.freshcrackers.cz/ready
+```
+Očekáváno ok:true, version:0.4.3. /ready ověřuje skutečné schéma a frontend, ne Engine kredity ani placenou odpověď. Přihlášení, historie a textový dotaz ověř ručně. Pokud selže, zkontroluj log Passenger; nepublikuj logy obsahující tajné údaje.
+
+## Nová instalace
+V cPanelu nejprve založ Python 3.11 app, samostatnou prázdnou MariaDB a uživatele s oprávněními pro schema a migrace, vytvoř .env dle .env.example a zachovej cPanel .htaccess. Do venv nainstaluj bootstrap knihovny python-dotenv a PyMySQL, pak stejný postup. Prázdná DB se vytvoří ze schema.sql; neúplná/cizí DB se odmítne. Balíček nemění Fresh AI Engine. 
+## Zásady
+Před spuštěním migrací vždy záloha. Nikdy automatické pip/DDL při webovém requestu. Před nasazením ověř CI; živé EXON prostředí není součástí GitHub CI. Rollback celého předchozího vydání, ne staré UI. Změny schema.sql + nová neměnná migrační položka v chat_migrations.py; staré migrace neměnit.
+
+Cílový Python musí odpovídat PassengerPython v .htaccess. Apply vyžaduje potvrzené servisní okno. DB obsahující cizí tabulky se odmítne.

@@ -11,7 +11,6 @@ import sys
 import unicodedata
 import uuid
 from pathlib import Path
-from PIL import Image, UnidentifiedImageError
 
 MAX_FILE=2*1024*1024
 MAX_TOTAL=6*1024*1024
@@ -63,6 +62,8 @@ def prepare(files):
             if not raw.startswith(b'%PDF-'): raise AttachmentError('Neplatný PDF soubor.')
             status,text=extract_pdf(raw)
         elif ext in IMAGE_TYPES:
+            try: from PIL import Image
+            except ImportError as exc: raise AttachmentError('Zpracování obrázků není připravené. Kontaktuj správce.') from exc
             expected,mime=IMAGE_TYPES[ext]
             try:
                 with Image.open(io.BytesIO(raw)) as im:
