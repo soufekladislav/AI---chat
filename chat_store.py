@@ -17,7 +17,7 @@ def connection():
         user=os.getenv('CHAT_DB_USER',''),
         password=os.getenv('CHAT_DB_PASSWORD',''),
         database=os.getenv('CHAT_DB_NAME',''),
-        charset='utf8mb4', cursorclass=DictCursor,
+        charset='utf8mb4', cursorclass=DictCursor, binary_prefix=True,
         connect_timeout=8, read_timeout=15, write_timeout=15, autocommit=False,
     )
     if not all(params[k] for k in ('host','user','database')):
@@ -93,7 +93,7 @@ def list_conversations(user_id, limit=80, scope='', archived=False, search=''):
     if search:
         sql+=' AND LOCATE(%s,title)>0'
         args.append(search[:180])
-    return fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,100)]))
+    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,100)])))
 
 
 def change_conversation(user_id, conversation_id, scope, title=None, archived=None):
