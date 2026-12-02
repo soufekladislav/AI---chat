@@ -8,6 +8,8 @@ import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
 const embedded=Boolean(config.accessToken);
+const drawer=config.mode==="drawer";
+const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
   return {id:m.id,role:m.role,content:m.content,createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
 }
@@ -46,7 +48,7 @@ function App(){
     let live=true;
     api.list().then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;void select(new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
     api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
-    if(!embedded&&"serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
+    if(!embedded&&!localPanel&&"serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
     return()=>{live=false;};
   },[select]);
   useEffect(()=>{const timer=window.setTimeout(()=>{void refresh().catch(e=>setError(String(e)));},250);return()=>window.clearTimeout(timer);},[refresh]);
@@ -61,6 +63,11 @@ function App(){
     if(!mobileOpen)return;
     const close=(e:KeyboardEvent)=>{if(e.key==="Escape")setMobileOpen(false);};
     document.addEventListener("keydown",close);return()=>document.removeEventListener("keydown",close);
+  },[mobileOpen]);
+  useEffect(()=>{
+    if(!localPanel||window.parent===window)return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!mobileOpen){window.parent.postMessage({type:"fresh-chat:close"},location.origin);}};
+    document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape);
   },[mobileOpen]);
   const send=useCallback(async(message:AppendMessage)=>{
     if(locked.current||pending.current)return;
@@ -110,14 +117,14 @@ function App(){
   };
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
   if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
-  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded fc-"+config.mode:"")}>
+  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
       <div className="fc-brand"><img src="/static/fresh-crackers.svg" alt="" width={28} height={28}/><strong>{embedded?config.persona.assistant_name.toUpperCase():"FRESH CHAT"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>setArchived(v=>!v)}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id,!!t.archived)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
-      {!embedded&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>}
+      {!embedded&&!localPanel&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>}
     </aside>
     <main className="fc-main">
       <header className="fc-header">
@@ -128,7 +135,7 @@ function App(){
         <button className="fc-icon" aria-label={currentArchived?"Obnovit z archivu":"Archivovat"} title={currentArchived?"Obnovit z archivu":"Archivovat"} disabled={!id||busy||loading} onClick={()=>void editThread("archive")}>{currentArchived?<ArchiveRestore size={18}/>:<Archive size={18}/>}</button>
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
-      {embedded&&config.context&&<div className="fc-context">{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}</div>}
+      {(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}

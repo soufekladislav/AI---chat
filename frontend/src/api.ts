@@ -1,5 +1,5 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;context?:{organization_label:string;project_label:string;module_label:string}};
+export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
 export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[]}|null;request_state?:"pending"|"completed"|"unknown"|null};
@@ -18,6 +18,7 @@ export function makeApi(config:Config) {
     if(embedded) headers.set("Authorization","Bearer "+config.accessToken);
     else headers.set("X-CSRF-Token",config.csrf);
     headers.set("Accept","application/json");
+    if(!embedded&&config.localPage&&path==="/api/chat")headers.set("X-Fresh-Chat-Page",config.localPage);
     if(init.body&&!(init.body instanceof FormData)) headers.set("Content-Type","application/json");
     const res=await fetch(embedded?path.replace("/api/","/api/embed/"):path,{...init,headers,credentials:embedded?"omit":"same-origin",cache:"no-store"});
     const body=await res.json().catch(()=>({}));

@@ -38,3 +38,6 @@ Před nasazením aplikovat `upgrade-0.4.2.sql` po 0.4.1 a instalovat nové requi
 
 ## 0.4.3 – bezpečné nasazení
 Použij jednotný balíček v `download/` a [návod nasazení](docs/deployment.md). Závislosti, záloha, migrace, lokální readiness a restart v jednom explicitním aktualizačním příkazu. Produkční konfigurace zůstává zachována.
+
+## 0.4.4 – pilot plovoucího Chatu
+Na přihlášených stránkách Osobnost, Profil, Paměť a Administrace je stejný Assistant UI v plovoucím panelu. Kontext je načítán ze serveru při dotazu; vlastní uložená nastavení, nikoli DOM, neuložené formuláře nebo cizí údaje. Historie zůstává stejná jako v hlavním Chatu. Administrace předává jen obecný kontext, nikoli data jiných uživatelů. Bez nové DB migrace a bez změn v Emě. [Testovací scénáře](docs/deployment.md#pilot-044).

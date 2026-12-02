@@ -3,7 +3,8 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
-      - 'templates/assistant.html'
+      - 'templates/**'
+      - 'static/account-drawer.js'
       - 'app.py'
       - 'deploy.py'
       - 'deploy_check.py'
@@ -29,7 +30,8 @@ on:
     branches: [main]
     paths:
       - 'frontend/**'
-      - 'templates/assistant.html'
+      - 'templates/**'
+      - 'static/account-drawer.js'
       - 'app.py'
       - 'deploy.py'
       - 'deploy_check.py'
@@ -129,7 +131,7 @@ jobs:
           test -s static/fresh-chat-ui/entry.js
           test -s static/fresh-chat-ui/style.css
           mkdir -p preview
-          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py chat_attachments.py chat_pdf_worker.py requirements.txt upgrade-0.4.1.sql upgrade-0.4.2.sql schema.sql templates/assistant.html templates/embed.html static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
+          zip -r preview/fresh-chat-0.4-preview.zip app.py chat_store.py chat_connector.py chat_attachments.py chat_pdf_worker.py requirements.txt upgrade-0.4.1.sql upgrade-0.4.2.sql schema.sql templates/assistant.html templates/auth_base.html templates/panel-unavailable.html templates/embed.html static/account-drawer.js static/embed-bootstrap.js static/fresh-chat-connector.js static/fresh-chat-ui frontend/THIRD_PARTY_NOTICES.md docs/assistant-ui-preview.md docs/fresh-chat-host-adapter.md
           cp frontend/package-lock.json preview/package-lock.json
       - uses: actions/upload-artifact@v4
         with:
