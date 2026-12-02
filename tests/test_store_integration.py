@@ -1,0 +1,75 @@
+"""Real MariaDB tests run only in explicitly configured disposable CI database."""
+import json,os,uuid,unittest
+from pathlib import Path
+from unittest.mock import patch
+import chat_store as store
+
+@unittest.skipUnless(os.getenv('CHAT_TEST_MARIADB')=='1','CI disposable MariaDB only')
+class StoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.getenv('CHAT_DB_NAME')!='fresh_chat_test': raise RuntimeError('Refusing to test non-test database')
+        for path in ('schema.sql','upgrade-0.4.1.sql','upgrade-0.4.1.sql'):
+            raw=Path(path).read_text()
+            sql='\n'.join(x for x in raw.splitlines() if not x.lstrip().startswith('--'))
+            with store.transaction() as cur:
+                for stmt in sql.split(';'):
+                    if stmt.strip(): cur.execute(stmt)
+    def setUp(self):
+        with store.transaction() as cur:
+            fresh_id=uuid.uuid4().int % (2**62)
+            cur.execute("INSERT INTO chat_users(fresh_user_id,email,display_name,privacy_ack_at) VALUES(%s,%s,'Test',UTC_TIMESTAMP())",(fresh_id,'test-'+str(fresh_id)+'@example.test'))
+            self.uid=cur.lastrowid
+        self.addCleanup(self.cleanup_user)
+        self.persona={'preset':'partak','assistant_name':'Fresh','avatar_key':'partak','greeting':'Ahoj!','tone':'Komunikuj věcně.'}
+    def cleanup_user(self):
+        with store.transaction() as cur: cur.execute('DELETE FROM chat_users WHERE id=%s',(self.uid,))
+    def test_persist_dedup_and_scope(self):
+        scope='a'*64
+        cid=store.new_conversation(self.uid,self.persona,scope=scope)
+        standalone=store.new_conversation(self.uid,self.persona)
+        rid=str(uuid.uuid4())
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz',scope=scope)['state'],'claimed')
+        self.assertEqual(store.get_messages(self.uid,cid,scope=scope)[0]['content'],'Dotaz')
+        self.assertEqual(store.get_messages(self.uid,cid,scope=scope)[0]['request_state'],'pending')
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz',scope=scope)['state'],'pending')
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Jiný',scope=scope)['state'],'conflict')
+        self.assertEqual(store.begin_turn(self.uid,cid,str(uuid.uuid4()),'Další',scope=scope)['state'],'busy')
+        self.assertEqual(store.delete_conversation(self.uid,cid,scope=scope),-1)
+        self.assertIsNone(store.get_messages(self.uid,cid))
+        self.assertIsNone(store.request_status(self.uid,cid,rid))
+        self.assertEqual([x['id'] for x in store.list_conversations(self.uid)],[standalone])
+        self.assertEqual([x['id'] for x in store.list_conversations(self.uid,scope=scope)],[cid])
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz')['state'],'missing')
+        self.assertEqual(store.delete_conversation(self.uid,cid),0)
+        response={'ok':True,'reply':'Odpověď'}
+        store.finish_turn(self.uid,cid,rid,{'output':'Odpověď'},response,self.persona,scope=scope)
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz',scope=scope)['response'],response)
+        self.assertEqual(len(store.get_messages(self.uid,cid,scope=scope)),2)
+        self.assertEqual(store.request_status(self.uid,cid,rid,scope=scope)['state'],'completed')
+    def test_unknown_never_replays_same_id(self):
+        cid=store.new_conversation(self.uid,self.persona)
+        rid=str(uuid.uuid4())
+        store.begin_turn(self.uid,cid,rid,'Dotaz')
+        store.mark_turn_unknown(self.uid,cid,rid)
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz')['state'],'unknown')
+        self.assertEqual(len(store.get_messages(self.uid,cid)),1)
+        self.assertEqual(store.delete_conversation(self.uid,cid),1)
+    def test_embed_grant_single_use_acl_and_scope(self):
+        import chat_connector as connector
+        host={'origin':'https://ema.example.test','secret':'test-secret-'+'a'*32,'name':'Ema'}
+        ctx={'external_user_id':'local1','host_session_ref':'session1','organization_id':'org1','project_id':'project1','module':'tasks','resource_id':None,'nonce':'a'*32,'mode':'drawer','authorization_revision':'r1','host_origin':host['origin']}
+        with store.transaction() as cur: cur.execute("INSERT INTO chat_embed_identities(app_code,external_user_id,chat_user_id) VALUES('ema','local1',%s)",(self.uid,))
+        labels={'organization_label':'Org','project_label':'Project','module_label':'Tasks'}
+        with patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({'ema':host})}),patch.object(connector,'authorize_host',return_value=('r1',labels,{'tasks':[]})):
+            grant=connector.create_grant('ema',ctx,self.uid)
+            with self.assertRaises(connector.ConnectorError): connector.exchange(grant,'b'*32,'ema')
+            with self.assertRaises(connector.ConnectorError): connector.exchange(grant,ctx['nonce'],'karel')
+            token,*_=connector.exchange(grant,ctx['nonce'],'ema')
+            with self.assertRaises(connector.ConnectorError): connector.exchange(grant,ctx['nonce'],'ema')
+            row=connector.session_row(token,'session')
+            self.assertEqual(connector.verify_row(row)[2]['id'],self.uid)
+            with patch.object(connector,'authorize_host',return_value=('r2',labels,{})):
+                with self.assertRaises(connector.ConnectorError): connector.verify_row(row)
+            self.assertNotEqual(connector.scope_key('ema',ctx,'r1'),connector.scope_key('ema',ctx,'r2'))
+            self.assertNotEqual(connector.scope_key('ema',ctx,'r1'),connector.scope_key('karel',ctx,'r1'))
