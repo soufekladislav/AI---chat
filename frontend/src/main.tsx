@@ -6,7 +6,8 @@ import {getConfig,makeApi,type StoredMessage,type Thread} from "./api";
 import {ChatThread} from "./Thread";
 import "./theme.css";
 const config=getConfig();
-const api=makeApi(config.csrf);
+const api=makeApi(config);
+const embedded=Boolean(config.accessToken);
 function toMessage(m:StoredMessage):ThreadMessageLike{
   return {id:m.id,role:m.role,content:m.content,createdAt:new Date(m.created_at)};
 }
@@ -40,7 +41,7 @@ function App(){
     let live=true;
     refresh().then(items=>{if(live)void select(new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null);}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
     api.status().then(s=>{if(live)setStatus(s.engine_ok?"online":"offline");}).catch(()=>{if(live)setStatus("offline");});
-    if("serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
+    if(!embedded&&"serviceWorker"in navigator) navigator.serviceWorker.register("/service-worker.js",{scope:"/"}).catch(()=>undefined);
     return()=>{live=false;};
   },[refresh,select]);
   useEffect(()=>{
@@ -82,14 +83,14 @@ function App(){
     finally{pending.current=false;setLoading(false);}
   },[refresh]);
   const shown=useMemo(()=>threads.filter(t=>t.title.toLocaleLowerCase("cs").includes(filter.toLocaleLowerCase("cs"))),[threads,filter]);
-  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")}>
+  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded fc-"+config.mode:"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
-      <div className="fc-brand"><img src="/static/fresh-crackers.svg" alt="" width={28} height={28}/><strong>FRESH CHAT</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
+      <div className="fc-brand"><img src="/static/fresh-crackers.svg" alt="" width={28} height={28}/><strong>{embedded?config.persona.assistant_name.toUpperCase():"FRESH CHAT"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat v načtené historii" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><small>Konverzace</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
-      <nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>
+      {!embedded&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>}
     </aside>
     <main className="fc-main">
       <header className="fc-header">
@@ -98,6 +99,7 @@ function App(){
         <span className="fc-status"><i data-status={status}/>{status==="online"?"Engine online":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
+      {embedded&&config.context&&<div className="fc-context">{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}</div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading} send={send} error={error} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}

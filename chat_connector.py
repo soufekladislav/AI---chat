@@ -1,0 +1,203 @@
+"""Fresh Chat Connector v1: explicit host registry, one-time bootstrap, scoped read-only context.
+No automatic identity linking or cross-application data access. Host ACL is authoritative."""
+from __future__ import annotations
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+from functools import wraps
+from urllib.parse import urlsplit
+import httpx
+from flask import g, jsonify, request, render_template, current_app
+import chat_store as store
+import personality as personas
+from chat_auth import csrf_valid
+
+APP_RE=re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+NONCE_RE=re.compile(r"^[a-zA-Z0-9_-]{24,128}$")
+TOKEN_RE=re.compile(r"^[a-zA-Z0-9_-]{40,128}$")
+
+class ConnectorError(Exception):
+    def __init__(self,status,message):
+        super().__init__(message)
+        self.status=status
+
+def fail(status,message):
+    raise ConnectorError(status,message)
+
+def registered(app_code):
+    if not isinstance(app_code,str) or not APP_RE.fullmatch(app_code): return None
+    try:
+        hosts=json.loads(os.getenv('FRESH_CHAT_HOSTS_JSON','{}'))
+        host=hosts.get(app_code)
+        if not isinstance(host,dict): return None
+        origin=host.get('origin','')
+        parsed=urlsplit(origin)
+        if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment or origin!=f'https://{parsed.netloc}': return None
+        if not isinstance(host.get('secret'),str) or len(host['secret'])<32: return None
+        if not isinstance(host.get('name'),str) or not 2<=len(host['name'])<=36: return None
+        return host
+    except (ValueError,TypeError,AttributeError): return None
+
+def digest(value):
+    return hashlib.sha256(value.encode('utf-8')).hexdigest()
+
+def bearer():
+    h=request.headers.get('Authorization','')
+    return h[7:] if h.startswith('Bearer ') else ''
+
+def ref(value,required=False):
+    if value is None and not required: return None
+    if not isinstance(value,str) or not 1<=len(value)<=190 or any(ord(c)<32 for c in value): fail(400,'Neplatná reference kontextu.')
+    return value
+
+def clean_context(data):
+    if not isinstance(data,dict): fail(400,'Neplatný kontext.')
+    nonce=data.get('nonce','')
+    mode=data.get('mode','embedded')
+    if not isinstance(nonce,str) or not NONCE_RE.fullmatch(nonce) or mode not in ('embedded','drawer'): fail(400,'Neplatná embed relace.')
+    return {'external_user_id':ref(data.get('external_user_id'),True),
+            'organization_id':ref(data.get('organization_id')),
+            'project_id':ref(data.get('project_id')),
+            'module':ref(data.get('module')),
+            'resource_id':ref(data.get('resource_id')),
+            'nonce':nonce,'mode':mode}
+
+def authorize_host(app_code,host,ctx):
+    """Fixed HTTPS endpoint, no redirects; host must recheck local ACL on every request.
+    Data is only an explicitly scope-wide read snapshot. No tool execution in v1 foundation."""
+    body={k:ctx.get(k) for k in ('external_user_id','organization_id','project_id','module','resource_id')}
+    body['app_code']=app_code
+    try:
+        with httpx.Client(timeout=httpx.Timeout(8.0,connect=3.0),follow_redirects=False) as client:
+            response=client.post(host['origin']+'/v1/chat/context',json=body,headers={'Authorization':'Bearer '+host['secret'],'Accept':'application/json'})
+        if response.status_code in (401,403,404): fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
+        if response.status_code!=200 or len(response.content)>24000: fail(503,'Pracovní kontext není dostupný.')
+        result=response.json()
+    except ConnectorError: raise
+    except Exception: fail(503,'Pracovní kontext není dostupný.')
+    if not isinstance(result,dict) or result.get('allowed') is not True: fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
+    revision=result.get('authorization_revision')
+    if not isinstance(revision,str) or not 1<=len(revision)<=128: fail(503,'Aplikace neposkytla revizi oprávnění.')
+    # Never trust a browser-supplied label or raw resource body. Snapshot must be
+    # authorized for every member of this exact user/organization/project scope.
+    snapshot=result.get('scope_snapshot',{})
+    if not isinstance(snapshot,dict) or len(json.dumps(snapshot,ensure_ascii=False).encode())>16000: fail(503,'Pracovní data překročila limit.')
+    if snapshot and result.get('snapshot_scope_wide') is not True: fail(503,'Aplikace nepotvrdila rozsah pracovních dat.')
+    labels={k:str(result.get(k) or '')[:120] for k in ('organization_label','project_label','module_label')}
+    return revision,labels,snapshot
+
+def scope_key(app_code,ctx,revision):
+    return digest(json.dumps([app_code,ctx['external_user_id'],ctx.get('organization_id'),ctx.get('project_id'),revision],ensure_ascii=False,separators=(',',':')))
+
+def worker_persona(host):
+    return personas.validate({'preset':'custom','assistant_name':host['name'],'avatar_key':'partak',
+       'tone':str(host.get('tone') or 'Komunikuj věcně a pomáhej s pracovními daty své aplikace.')[:800],
+       'greeting':str(host.get('greeting') or 'S čím ti dnes mohu pomoci?')[:160]})
+
+def identity(app_code,external_id):
+    return store.fetchone("""SELECT u.* FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id
+                              WHERE b.app_code=%s AND b.external_user_id=%s AND u.is_active=1""",(app_code,external_id))
+
+def create_grant(app_code,ctx,uid):
+    raw=secrets.token_urlsafe(48)
+    with store.transaction() as cur:
+        cur.execute('DELETE FROM chat_embed_sessions WHERE expires_at<UTC_TIMESTAMP()')
+        cur.execute("""INSERT INTO chat_embed_sessions (token_hash,chat_user_id,app_code,context_json,phase,expires_at)
+                       VALUES (%s,%s,%s,%s,'bootstrap',UTC_TIMESTAMP()+INTERVAL 60 SECOND)""",
+                    (digest(raw),uid,app_code,json.dumps(ctx,ensure_ascii=False)))
+    return raw
+
+def session_row(raw,phase):
+    if not TOKEN_RE.fullmatch(raw): fail(401,'Neplatná embed relace.')
+    row=store.fetchone("""SELECT * FROM chat_embed_sessions WHERE token_hash=%s AND phase=%s AND expires_at>UTC_TIMESTAMP()""",(digest(raw),phase))
+    if not row: fail(401,'Embed relace vypršela.')
+    return row
+
+def verify_row(row):
+    app_code=row['app_code']
+    host=registered(app_code)
+    if not host: fail(403,'Aplikace není povolena.')
+    ctx=json.loads(row['context_json'])
+    user=identity(app_code,ctx['external_user_id'])
+    if not user or int(user['id'])!=int(row['chat_user_id']): fail(403,'Identita již není propojena.')
+    revision,labels,snapshot=authorize_host(app_code,host,ctx)
+    if revision!=ctx['authorization_revision']: fail(403,'Oprávnění se změnila. Otevři chat znovu.')
+    return host,ctx,user,labels,snapshot
+
+def exchange(raw,nonce):
+    row=session_row(raw,'bootstrap')
+    host,ctx,user,labels,snapshot=verify_row(row)
+    if not isinstance(nonce,str) or not hmac.compare_digest(nonce,ctx['nonce']): fail(403,'Neplatná výzva embed relace.')
+    new=secrets.token_urlsafe(48)
+    with store.transaction() as cur:
+        cur.execute("""UPDATE chat_embed_sessions SET token_hash=%s,phase='session',expires_at=UTC_TIMESTAMP()+INTERVAL 15 MINUTE
+                       WHERE token_hash=%s AND phase='bootstrap' AND expires_at>UTC_TIMESTAMP()""",(digest(new),digest(raw)))
+        if cur.rowcount!=1: fail(401,'Grant již byl použit.')
+    return new,host,ctx,user,labels,row['app_code']
+
+def authenticate():
+    row=session_row(bearer(),'session')
+    host,ctx,user,labels,snapshot=verify_row(row)
+    g.user=user
+    g.chat_scope=scope_key(row['app_code'],ctx,ctx['authorization_revision'])
+    g.chat_context={'app_code':row['app_code'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
+        'module':ctx.get('module'),'resource_id':ctx.get('resource_id'),**labels,'scope_snapshot':snapshot}
+    g.chat_persona=worker_persona(host)
+    g.chat_instruction=str(host.get('instruction') or '')[:1200]
+
+def access(write=False):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args,**kwargs):
+            try:
+                if request.path.startswith('/api/embed/'):
+                    # Do not use ambient cookies or standalone identity for embed APIs.
+                    authenticate()
+                else:
+                    if not g.user: fail(401,'Přihlas se prosím znovu.')
+                    if write and not csrf_valid(): fail(403,'Stránka vypršela. Obnov ji.')
+                    g.chat_scope=''
+                    g.chat_context=None
+                return fn(*args,**kwargs)
+            except ConnectorError as exc:
+                return jsonify(ok=False,error=str(exc)),exc.status
+        return wrapper
+    return decorator
+
+def register_routes(app):
+    @app.post('/v1/embed/sessions')
+    def bootstrap():
+        try:
+            data=request.get_json(silent=True) or {}
+            app_code=data.get('app_code')
+            host=registered(app_code)
+            if not host or not hmac.compare_digest(bearer(),host['secret']): fail(401,'Aplikace není autorizována.')
+            if data.get('origin')!=host['origin']: fail(403,'Nepovolený origin.')
+            ctx=clean_context(data)
+            user=identity(app_code,ctx['external_user_id'])
+            if not user: fail(403,'Identita není propojena.')
+            revision,_,_=authorize_host(app_code,host,ctx)
+            ctx['authorization_revision']=revision
+            return jsonify(ok=True,grant=create_grant(app_code,ctx,user['id']),expires_in=60),201
+        except ConnectorError as exc: return jsonify(ok=False,error=str(exc)),exc.status
+    @app.get('/embed')
+    def embed():
+        app_code=request.args.get('app','')
+        host=registered(app_code)
+        if not host: return 'Aplikace není povolena.',403
+        g.embed_frame_origin=host['origin']
+        return render_template('embed.html',app_code=app_code,origin=host['origin'],version=current_app.config['CHAT_VERSION'])
+    @app.post('/api/embed/exchange')
+    def embed_exchange():
+        try:
+            data=request.get_json(silent=True) or {}
+            grant=data.get('grant')
+            if not isinstance(grant,str): fail(400,'Chybí grant.')
+            raw,host,ctx,user,labels,app_code=exchange(grant,data.get('nonce'))
+            return jsonify(ok=True,accessToken=raw,mode=ctx['mode'],persona=worker_persona(host),
+                           displayName=user.get('display_name') or '',draftNamespace=scope_key(app_code,ctx,ctx['authorization_revision']),
+                           context=labels,version=current_app.config['CHAT_VERSION'],csrf='',showModelMeta=False)
+        except ConnectorError as exc: return jsonify(ok=False,error=str(exc)),exc.status

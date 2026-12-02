@@ -85,25 +85,25 @@ def update_identity(user_id, remote):
         cur.execute('UPDATE chat_users SET email=%s WHERE id=%s AND is_active=1',(email,user_id))
 
 
-def list_conversations(user_id, limit=80):
+def list_conversations(user_id, limit=80, scope=''):
     return fetchall('''SELECT id,title,created_at,updated_at FROM chat_conversations
-                       WHERE user_id=%s ORDER BY updated_at DESC LIMIT %s''',(user_id,min(limit,100)))
+                       WHERE user_id=%s AND scope_key=%s ORDER BY updated_at DESC LIMIT %s''',(user_id,scope,min(limit,100)))
 
 
-def owned_conversation(user_id, conversation_id):
-    return fetchone('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s',(conversation_id,user_id))
+def owned_conversation(user_id, conversation_id, scope=''):
+    return fetchone('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s',(conversation_id,user_id,scope))
 
 
-def new_conversation(user_id, persona):
+def new_conversation(user_id, persona, scope=''):
     conversation_id=str(uuid.uuid4())
     with transaction() as cur:
-        cur.execute('INSERT INTO chat_conversations (id,user_id,persona_snapshot_json) VALUES (%s,%s,%s)',
-                    (conversation_id,user_id,json.dumps(persona,ensure_ascii=False)))
+        cur.execute('INSERT INTO chat_conversations (id,user_id,persona_snapshot_json,scope_key) VALUES (%s,%s,%s,%s)',
+                    (conversation_id,user_id,json.dumps(persona,ensure_ascii=False),scope))
     return conversation_id
 
 
-def get_messages(user_id, conversation_id):
-    if not owned_conversation(user_id,conversation_id):
+def get_messages(user_id, conversation_id, scope=''):
+    if not owned_conversation(user_id,conversation_id,scope):
         return None
     rows=fetchall('''SELECT m.id,m.role,m.content,m.metadata_json,m.created_at,r.state AS request_state FROM chat_messages m
                      LEFT JOIN chat_requests r ON r.conversation_id=m.conversation_id AND r.user_message_id=m.id
@@ -115,23 +115,23 @@ def get_messages(user_id, conversation_id):
     return rows
 
 
-def history_for_engine(user_id, conversation_id):
-    if not owned_conversation(user_id,conversation_id):
+def history_for_engine(user_id, conversation_id, scope=''):
+    if not owned_conversation(user_id,conversation_id,scope):
         return None
     rows=fetchall('''SELECT role,content FROM chat_messages WHERE conversation_id=%s
                      ORDER BY id DESC LIMIT 14''',(conversation_id,))
     return list(reversed(rows))
 
 
-def begin_turn(user_id, conversation_id, request_id, prompt):
+def begin_turn(user_id, conversation_id, request_id, prompt, scope=''):
     """Atomically persist one user message and claim a request before any external call."""
     digest = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
     with transaction() as cur:
         # Serialize requests for this user, including different browser tabs.
         cur.execute('SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
         if not cur.fetchone(): return {'state':'missing'}
-        cur.execute('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s FOR UPDATE',
-                    (conversation_id,user_id))
+        cur.execute('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
+                    (conversation_id,user_id,scope))
         convo=cur.fetchone()
         if not convo: return {'state':'missing'}
         cur.execute('SELECT conversation_id,input_hash,state,response_json FROM chat_requests WHERE user_id=%s AND request_id=%s',
@@ -140,7 +140,7 @@ def begin_turn(user_id, conversation_id, request_id, prompt):
         if old:
             if old['conversation_id']!=conversation_id or old['input_hash']!=digest: return {'state':'conflict'}
             return {'state':old['state'],'response':json.loads(old['response_json']) if old['response_json'] else None}
-        cur.execute("""SELECT id FROM chat_requests WHERE conversation_id=%s AND state='pending'
+        cur.execute("""SELECT request_id FROM chat_requests WHERE conversation_id=%s AND state='pending'
                        AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1""",(conversation_id,))
         if cur.fetchone(): return {'state':'busy'}
         # A crashed worker has an unknown outcome, not a confirmed failure. No automatic replay.
@@ -164,11 +164,11 @@ def begin_turn(user_id, conversation_id, request_id, prompt):
         return {'state':'claimed','history':history}
 
 
-def request_status(user_id, conversation_id, request_id):
+def request_status(user_id, conversation_id, request_id, scope=''):
     return fetchone("""SELECT r.state,r.response_json,r.created_at FROM chat_requests r
                       JOIN chat_conversations c ON c.id=r.conversation_id
-                      WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s""",
-                    (user_id,user_id,conversation_id,request_id))
+                      WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s AND c.scope_key=%s""",
+                    (user_id,user_id,conversation_id,request_id,scope))
 
 
 def mark_turn_unknown(user_id, conversation_id, request_id):
@@ -177,18 +177,19 @@ def mark_turn_unknown(user_id, conversation_id, request_id):
                        AND request_id=%s AND state='pending'""",(user_id,conversation_id,request_id))
 
 
-def finish_turn(user_id, conversation_id, request_id, result, response, persona=None):
+def finish_turn(user_id, conversation_id, request_id, result, response, persona=None, scope=''):
     reply=str(result.get('output') or '')
     meta={k:result.get(k) for k in ('provider','model','latency_ms','estimated_cost_usd','job_id')}
+    meta['request_id']=request_id
     if persona is not None: meta['persona']=persona
     with transaction() as cur:
-        cur.execute('SELECT id,title,persona_snapshot_json FROM chat_conversations WHERE id=%s AND user_id=%s FOR UPDATE',
-                    (conversation_id,user_id))
+        cur.execute('SELECT id,title,persona_snapshot_json FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
+                    (conversation_id,user_id,scope))
         convo=cur.fetchone()
         if not convo: raise ValueError('Konverzace neexistuje.')
         cur.execute('SELECT state FROM chat_requests WHERE user_id=%s AND request_id=%s AND conversation_id=%s FOR UPDATE',(user_id,request_id,conversation_id))
         attempt=cur.fetchone()
-        if not attempt or attempt['state'] not in ('pending','unknown'): raise ValueError('Požadavek není aktivní.')
+        if not attempt or attempt['state'] != 'pending': raise ValueError('Požadavek není aktivní.')
         if persona is not None:
             try: previous = json.loads(convo['persona_snapshot_json'] or '{}')
             except (TypeError, ValueError): previous = {}
@@ -214,8 +215,8 @@ def finish_turn(user_id, conversation_id, request_id, result, response, persona=
                     (json.dumps(response,ensure_ascii=False),user_id,request_id))
 
 
-def last_model_for_conversation(user_id, conversation_id):
-    if not owned_conversation(user_id, conversation_id):
+def last_model_for_conversation(user_id, conversation_id, scope=''):
+    if not owned_conversation(user_id,conversation_id,scope):
         return None
     rows=fetchall('''SELECT metadata_json FROM chat_messages WHERE conversation_id=%s
                      AND role='assistant' ORDER BY id DESC LIMIT 30''', (conversation_id,))
@@ -234,9 +235,9 @@ def recent_user_requests(user_id,minutes=10):
     return row['n'] if row else 0
 
 
-def delete_conversation(user_id, conversation_id):
+def delete_conversation(user_id, conversation_id, scope=''):
     with transaction() as cur:
-        cur.execute('DELETE FROM chat_conversations WHERE id=%s AND user_id=%s',(conversation_id,user_id))
+        cur.execute('DELETE FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s',(conversation_id,user_id,scope))
         return cur.rowcount
 
 
@@ -278,9 +279,9 @@ def claim_persona_generation(user_id):
         return True
 
 
-def conversation_persona(user_id, conversation_id):
+def conversation_persona(user_id, conversation_id, scope=''):
     return fetchone('''SELECT c.persona_snapshot_json FROM chat_conversations c
-                       WHERE c.id=%s AND c.user_id=%s''',(conversation_id,user_id))
+                       WHERE c.id=%s AND c.user_id=%s AND c.scope_key=%s''',(conversation_id,user_id,scope))
 
 
 # Explicit notes, scoped to the authenticated Chat user. No global indexes or raw

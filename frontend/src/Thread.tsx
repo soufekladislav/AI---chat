@@ -1,6 +1,6 @@
 // Layout adapted from assistant-ui ChatGPT example (MIT); see THIRD_PARTY_NOTICES.md.
-import {useEffect,useRef} from "react";
-import {ActionBarPrimitive,AuiIf,ComposerPrimitive,MessagePrimitive,ThreadPrimitive} from "@assistant-ui/react";
+import {useEffect} from "react";
+import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePrimitive,ThreadPrimitive} from "@assistant-ui/react";
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
 import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle} from "lucide-react";
 import remarkGfm from "remark-gfm";
@@ -23,20 +23,15 @@ function AssistantMessage(){
     </div><CopyAction/></MessagePrimitive.Root>;
 }
 function Composer({draftKey}:{draftKey:string}){
-  const inputRef=useRef<HTMLTextAreaElement>(null);
+  const aui=useAui();
+  const text=useAuiState(s=>s.composer.text);
   useEffect(()=>{
-    try {
-      const field=inputRef.current;
-      const saved=sessionStorage.getItem("fc:draft:"+draftKey);
-      if(field && saved && !field.value){
-        const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")?.set;
-        setter?.call(field,saved);
-        field.dispatchEvent(new Event("input",{bubbles:true}));
-      }
-    } catch { /* private browsing can disable storage */ }
+    try {const saved=sessionStorage.getItem("fc:draft:"+draftKey);if(saved&&!text)aui.composer.setText(saved);} catch {}
+    // Restore only when the conversation key changes, never during typing.
   },[draftKey]);
+  useEffect(()=>{try{if(text)sessionStorage.setItem("fc:draft:"+draftKey,text);}catch{}},[text,draftKey]);
   return <ComposerPrimitive.Root className="fc-composer">
-    <ComposerPrimitive.Input ref={inputRef} onInput={e=>{try{sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
+    <ComposerPrimitive.Input aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
       <span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
       <ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>

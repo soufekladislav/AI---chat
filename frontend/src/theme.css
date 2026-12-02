@@ -19,3 +19,5 @@
 .fc-composer{border:1px solid #c8d8a8;box-shadow:0 4px 18px #496c1610}.fc-composer:focus-within{border-color:#82aa10;box-shadow:0 0 0 3px #9ec41526}
 .fc-send:hover:not(:disabled){background:#b2d833}.fc-markdown th{background:#eff5e4}.fc-markdown a{color:#5d7600}
 .fc-actions .fc-icon:hover{color:#ae0044;background:#fbe7ef}
+
+.fc-context{padding:7px 16px;background:#eff5e4;border-bottom:1px solid #dfe6d7;color:#415c15;font-size:12px;overflow-wrap:anywhere}.fc-drawer .fc-sidebar{width:205px}.fc-drawer .fc-message{font-size:13px}.fc-drawer .fc-viewport{padding:12px 10px 0}.fc-drawer .fc-welcome h1{font-size:18px}.fc-drawer .fc-composer-note{display:none}

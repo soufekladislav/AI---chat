@@ -1,5 +1,5 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string};
+export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;context?:{organization_label:string;project_label:string;module_label:string}};
 export type Thread = {id:string;title:string;updated_at:string};
 export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string}|null};
 export type Detail = {id:string;persona:Persona;messages:StoredMessage[]};
@@ -8,13 +8,15 @@ export function getConfig():Config {
   if(!element?.textContent) throw new Error("Chybí konfigurace chatu.");
   return JSON.parse(element.textContent) as Config;
 }
-export function makeApi(csrf:string) {
+export function makeApi(config:Config) {
+  const embedded=Boolean(config.accessToken);
   async function request<T>(path:string, init:RequestInit={}):Promise<T> {
     const headers=new Headers(init.headers);
-    headers.set("X-CSRF-Token",csrf);
+    if(embedded) headers.set("Authorization","Bearer "+config.accessToken);
+    else headers.set("X-CSRF-Token",config.csrf);
     headers.set("Accept","application/json");
     if(init.body) headers.set("Content-Type","application/json");
-    const res=await fetch(path,{...init,headers,credentials:"same-origin",cache:"no-store"});
+    const res=await fetch(embedded?path.replace("/api/","/api/embed/"):path,{...init,headers,credentials:embedded?"omit":"same-origin",cache:"no-store"});
     const body=await res.json().catch(()=>({}));
     if(!res.ok||!body.ok) throw new Error(body.error||`Chyba HTTP ${res.status}`);
     return body as T;
