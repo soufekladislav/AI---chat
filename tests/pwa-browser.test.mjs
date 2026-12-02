@@ -28,7 +28,7 @@ test("standalone, iOS and embedded do not show install button",()=>{
   }
 });
 test("update announces, never reloads automatically",async()=>{
-  const b=boot();await Promise.resolve();await Promise.resolve();
+  const b=boot();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(b.updates,1);
   b.sevents.controllerchange();assert.equal(b.children.length,1);
   assert.equal(b.reloads,0);
