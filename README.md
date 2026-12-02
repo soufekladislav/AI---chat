@@ -22,3 +22,6 @@ Nové rozhraní je volitelný test. Po úspěšném CI sestavení hlavní větve
 
 ## Centrální Fresh Chat
 Aktuální architektura: [Connectivity Standard v1](docs/fresh-chat-connectivity-v1.md) a [realizační backlog](docs/fresh-chat-backlog.md). Starší návrh distribuované knihovny nahrazen centrálně načítaným embedem.
+
+## 0.4.1 – společný základ podle Emy
+Před nasazením aplikovat `upgrade-0.4.1.sql` na existující databázi, potom nasadit ověřené main včetně statických souborů a restartovat Passenger. Pouze Assistant UI; rollback je celé předchozí vydání, ne URL parametr. Nové požadavky mají serverovou idempotenci a persist před voláním Engine. Žádné automatické opakování nejasného výsledku. Viz [konektivita](docs/fresh-chat-connectivity-v1.md).

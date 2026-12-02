@@ -1,3 +1,5 @@
+> **0.4.1:** Starý přepínač UI již neplatí. Pouze nový frontend; před nasazením spustit `upgrade-0.4.1.sql`, rollback návratem k předchozímu vydání (aditivní tabulka zůstane). Následující text zachovává historický postup 0.4 preview.
+
 # Fresh Chat – první Assistant UI preview (0.4)
 Opt-in test, not a production release. The existing Flask app and MariaDB schema are retained. The official ChatGPT example's primitives drive the thread, composer, scrolling and copy actions. CSS/labels are adapted for Fresh. The conversation list uses the existing API. No cloud runtime or provider credentials in browser. Existing API is synchronous; no simulated streaming. Only controls with working backend support are presented.
 

@@ -1,6 +1,7 @@
 """Fresh AI Chat database access. All queries are scoped to a logged-in Chat user."""
 from contextlib import contextmanager
 import json
+import hashlib
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -104,8 +105,9 @@ def new_conversation(user_id, persona):
 def get_messages(user_id, conversation_id):
     if not owned_conversation(user_id,conversation_id):
         return None
-    rows=fetchall('''SELECT id,role,content,metadata_json,created_at FROM chat_messages
-                     WHERE conversation_id=%s ORDER BY id DESC LIMIT 300''',(conversation_id,))
+    rows=fetchall('''SELECT m.id,m.role,m.content,m.metadata_json,m.created_at,r.state AS request_state FROM chat_messages m
+                     LEFT JOIN chat_requests r ON r.conversation_id=m.conversation_id AND r.user_message_id=m.id
+                     WHERE m.conversation_id=%s ORDER BY m.id DESC LIMIT 300''',(conversation_id,))
     rows.reverse()  # show the latest messages in chronological order
     for row in rows:
         try: row['meta']=json.loads(row.pop('metadata_json') or 'null')
@@ -121,7 +123,61 @@ def history_for_engine(user_id, conversation_id):
     return list(reversed(rows))
 
 
-def save_turn(user_id, conversation_id, prompt, result, persona=None):
+def begin_turn(user_id, conversation_id, request_id, prompt):
+    """Atomically persist one user message and claim a request before any external call."""
+    digest = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+    with transaction() as cur:
+        # Serialize requests for this user, including different browser tabs.
+        cur.execute('SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
+        if not cur.fetchone(): return {'state':'missing'}
+        cur.execute('SELECT id,title FROM chat_conversations WHERE id=%s AND user_id=%s FOR UPDATE',
+                    (conversation_id,user_id))
+        convo=cur.fetchone()
+        if not convo: return {'state':'missing'}
+        cur.execute('SELECT conversation_id,input_hash,state,response_json FROM chat_requests WHERE user_id=%s AND request_id=%s',
+                    (user_id,request_id))
+        old=cur.fetchone()
+        if old:
+            if old['conversation_id']!=conversation_id or old['input_hash']!=digest: return {'state':'conflict'}
+            return {'state':old['state'],'response':json.loads(old['response_json']) if old['response_json'] else None}
+        cur.execute("""SELECT id FROM chat_requests WHERE conversation_id=%s AND state='pending'
+                       AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1""",(conversation_id,))
+        if cur.fetchone(): return {'state':'busy'}
+        # A crashed worker has an unknown outcome, not a confirmed failure. No automatic replay.
+        cur.execute("""UPDATE chat_requests SET state='unknown' WHERE conversation_id=%s
+                       AND state='pending' AND created_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE""",(conversation_id,))
+        cur.execute("""SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
+                       WHERE c.user_id=%s AND m.role='user' AND m.created_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE""",(user_id,))
+        if cur.fetchone()['n']>=20: return {'state':'rate_limit'}
+        cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
+        history=list(reversed(cur.fetchall()))
+        cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
+                    (conversation_id,'user',prompt,json.dumps({'request_id':request_id})))
+        mid=cur.lastrowid
+        cur.execute("""INSERT INTO chat_requests (user_id,request_id,conversation_id,input_hash,user_message_id,state)
+                       VALUES (%s,%s,%s,%s,%s,'pending')""",(user_id,request_id,conversation_id,digest,mid))
+        if convo['title']=='Nový chat':
+            cur.execute('UPDATE chat_conversations SET title=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s',
+                        (prompt[:90].replace('\n',' '),conversation_id))
+        else:
+            cur.execute('UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s',(conversation_id,))
+        return {'state':'claimed','history':history}
+
+
+def request_status(user_id, conversation_id, request_id):
+    return fetchone("""SELECT r.state,r.response_json,r.created_at FROM chat_requests r
+                      JOIN chat_conversations c ON c.id=r.conversation_id
+                      WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s""",
+                    (user_id,user_id,conversation_id,request_id))
+
+
+def mark_turn_unknown(user_id, conversation_id, request_id):
+    with transaction() as cur:
+        cur.execute("""UPDATE chat_requests SET state='unknown' WHERE user_id=%s AND conversation_id=%s
+                       AND request_id=%s AND state='pending'""",(user_id,conversation_id,request_id))
+
+
+def finish_turn(user_id, conversation_id, request_id, result, response, persona=None):
     reply=str(result.get('output') or '')
     meta={k:result.get(k) for k in ('provider','model','latency_ms','estimated_cost_usd','job_id')}
     if persona is not None: meta['persona']=persona
@@ -130,6 +186,9 @@ def save_turn(user_id, conversation_id, prompt, result, persona=None):
                     (conversation_id,user_id))
         convo=cur.fetchone()
         if not convo: raise ValueError('Konverzace neexistuje.')
+        cur.execute('SELECT state FROM chat_requests WHERE user_id=%s AND request_id=%s AND conversation_id=%s FOR UPDATE',(user_id,request_id,conversation_id))
+        attempt=cur.fetchone()
+        if not attempt or attempt['state'] not in ('pending','unknown'): raise ValueError('Požadavek není aktivní.')
         if persona is not None:
             try: previous = json.loads(convo['persona_snapshot_json'] or '{}')
             except (TypeError, ValueError): previous = {}
@@ -148,16 +207,11 @@ def save_turn(user_id, conversation_id, prompt, result, persona=None):
                                     (json.dumps(old_meta,ensure_ascii=False),item['id']))
                 cur.execute('UPDATE chat_conversations SET persona_snapshot_json=%s WHERE id=%s',
                             (json.dumps(persona,ensure_ascii=False),conversation_id))
-        cur.execute('INSERT INTO chat_messages (conversation_id,role,content) VALUES (%s,%s,%s)',
-                    (conversation_id,'user',prompt))
         cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
                     (conversation_id,'assistant',reply,json.dumps(meta,ensure_ascii=False)))
-        if convo['title']=='Nový chat':
-            cur.execute('UPDATE chat_conversations SET title=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s',
-                        (prompt[:90].replace('\n',' '),conversation_id))
-        else:
-            cur.execute('UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s',(conversation_id,))
-
+        cur.execute('UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s',(conversation_id,))
+        cur.execute("UPDATE chat_requests SET state='completed',response_json=%s WHERE user_id=%s AND request_id=%s",
+                    (json.dumps(response,ensure_ascii=False),user_id,request_id))
 
 
 def last_model_for_conversation(user_id, conversation_id):

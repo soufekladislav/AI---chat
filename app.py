@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.4.1"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -79,7 +80,7 @@ def _clean_history(raw_history):
     return list(reversed(cleaned))
 
 
-def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None) -> dict:
+def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None) -> dict:
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
@@ -93,6 +94,7 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
             "memory_candidates": memory_candidates or [],
             "memory_operation": memory_operation,
             "channel": "fresh-ai-chat-web",
+            "chat_request_id": request_id,
             "note": "History is scoped to the authenticated customer and stored server-side.",
         },
         "max_output_tokens": MAX_OUTPUT_TOKENS,
@@ -161,13 +163,11 @@ def index():
     persona=personas.public(store.get_persona(g.user["id"]))
     if persona is None:
         return redirect(url_for("personality_settings"))
-    # Assistant UI is bundled locally; no external chat service. Legacy is the safe default.
-    preference = request.args.get("ui", "")
-    wants_assistant = preference == "assistant" or (preference != "legacy" and os.getenv("FRESH_CHAT_UI", "legacy") == "assistant")
     assets = BASE_DIR / "static" / "fresh-chat-ui"
-    use_assistant = wants_assistant and all((assets / name).is_file() for name in ("entry.js", "style.css"))
+    if not all((assets / name).is_file() for name in ("entry.js", "style.css")):
+        return "Frontend Fresh Chat není sestaven. Nasaď kompletní ověřené main.",503
     return render_template(
-        "assistant.html" if use_assistant else "index.html",
+        "assistant.html",
         version=APP_VERSION,
         show_model_meta=SHOW_MODEL_META,
         csrf=token(), current_user=g.user, persona=persona,
@@ -223,7 +223,8 @@ def fresh_manifest():
             "local_history": False,
             "server_history": True,
             "pwa": True,
-            "install_banner": True,
+            "install_banner": False,
+            "server_request_deduplication": True,
             "registration": True,
             "personality": True,
             "explicit_cross_thread_memory": True,
@@ -260,9 +261,9 @@ def fresh_manifest():
             _public_file_meta("app.py"),
             _public_file_meta("chat_auth.py"),
             _public_file_meta("chat_store.py"),
-            _public_file_meta("templates/index.html"),
-            _public_file_meta("static/chat.css"),
-            _public_file_meta("static/chat.js"),
+            _public_file_meta("templates/assistant.html"),
+            _public_file_meta("static/fresh-chat-ui/entry.js"),
+            _public_file_meta("static/fresh-chat-ui/style.css"),
             _public_file_meta("static/manifest.webmanifest"),
             _public_file_meta("static/service-worker.js"),
             _public_file_meta("passenger_wsgi.py"),
@@ -322,7 +323,7 @@ def conversation_detail(conversation_id):
     snapshot=store.conversation_persona(g.user["id"],ident)
     persona=personas.public(snapshot) if snapshot else personas.validate({})
     return jsonify(ok=True,id=ident,persona=persona,messages=[dict(id=str(r['id']),role=r['role'],content=r['content'],
-                 meta=r['meta'],created_at=r['created_at'].isoformat()) for r in rows])
+                 meta=r['meta'],request_state=r.get('request_state'),created_at=r['created_at'].isoformat()) for r in rows])
 
 
 @app.delete("/api/conversations/<uuid:conversation_id>")
@@ -344,16 +345,28 @@ def api_chat():
     if not message: return jsonify(ok=False,error="Napiš zprávu."),400
     if len(message)>12000: return jsonify(ok=False,error="Zpráva je příliš dlouhá."),400
     try:
-        history=store.history_for_engine(g.user['id'],conversation_id)
-        if history is None: return jsonify(ok=False,error="Konverzace neexistuje."),404
-        if store.recent_user_requests(g.user['id'])>=20:
-            return jsonify(ok=False,error="Dosáhl jsi krátkodobého limitu zpráv. Zkus to prosím později."),429
+        request_id=str(uuid.UUID(str(data.get('request_id',''))))
+        conversation_id=str(uuid.UUID(conversation_id))
+    except (ValueError,TypeError,AttributeError):
+        return jsonify(ok=False,error="Chybí platné ID požadavku nebo konverzace. Obnov stránku."),400
+    claimed=False
+    try:
         snapshot=store.conversation_persona(g.user["id"],conversation_id)
         if snapshot is None: return jsonify(ok=False,error="Konverzace neexistuje."),404
         # The saved account preference governs the NEXT answer in an existing
         # thread. Historical replies keep their own persona metadata.
         persona=personas.public(store.get_persona(g.user['id'])) or personas.public(snapshot)
         if persona is None: return jsonify(ok=False,error="Nejdřív si nastav osobnost Chatu."),409
+        attempt=store.begin_turn(g.user['id'],conversation_id,request_id,message)
+        state=attempt['state']
+        if state=='completed': return jsonify(attempt['response'])
+        if state!='claimed':
+            code=404 if state=='missing' else 429 if state=='rate_limit' else 409
+            msg={'missing':'Konverzace neexistuje.','rate_limit':'Dosáhl jsi krátkodobého limitu zpráv.',
+                 'busy':'V této konverzaci již běží požadavek.','conflict':'ID požadavku již bylo použito pro jiný obsah.'}.get(state,'Požadavek již byl přijat; výsledek ověř v historii. Automaticky se neopakuje.')
+            return jsonify(ok=False,error=msg,request_state=state),code
+        claimed=True
+        history=attempt['history']
         # Only an explicit "zapamatuj si" request writes to cross-thread memory.
         # Local memory remains in the Chat DB; the Engine sees only relevant,
         # user-scoped excerpts, never the whole database or another user's data.
@@ -378,7 +391,7 @@ def api_chat():
             result={'output':info.strip(),'provider':'local-info','model':'app-metadata','latency_ms':0,'estimated_cost_usd':0.0}
         else:
             result=_engine_request(message,history,personas.system_instruction(SYSTEM_INSTRUCTION,persona),
-                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user)
+                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id)
         if result.get('provider')=='local' and result.get('model')=='memory-v1':
             output=str(result.get('output') or '')
             if output.startswith('V tvých uložených poznámkách jsem našel:'):
@@ -391,15 +404,27 @@ def api_chat():
                     'rocker':'Našel jsem v paměti tyhle riffy:',
                 }.get(persona['preset'],'V tvých uložených poznámkách jsem našel:')
                 result['output']=opening+output[len('V tvých uložených poznámkách jsem našel:'):]
-        store.save_turn(g.user['id'],conversation_id,message,result,persona=persona)
         response={"ok":True,"reply":result.get("output", ""),"persona":persona}
         if SHOW_MODEL_META:
             response['meta']={"provider":result.get("provider"),"model":result.get("model"),
                  "latency_ms":result.get("latency_ms",0),"job_id":result.get("job_id")}
+        response['request_id']=request_id
+        store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona)
         return jsonify(response)
     except Exception:
+        if claimed:
+            try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
+            except Exception: app.logger.exception('Could not record request state')
         app.logger.exception('Chat request failed')
-        return jsonify(ok=False,error="Odpověď se nepodařilo dokončit. Zkus to prosím znovu."),502
+        return jsonify(ok=False,error="Výsledek požadavku se nepodařilo potvrdit. Zkontroluj historii; požadavek automaticky neopakujeme.",request_id=request_id),502
+
+
+@app.get("/api/conversations/<uuid:conversation_id>/requests/<uuid:request_id>")
+@login_required
+def api_request_status(conversation_id,request_id):
+    row=store.request_status(g.user['id'],str(conversation_id),str(request_id))
+    if not row: return jsonify(ok=False,error="Požadavek neexistuje."),404
+    return jsonify(ok=True,state=row['state'],response=json.loads(row['response_json']) if row['response_json'] else None)
 
 
 

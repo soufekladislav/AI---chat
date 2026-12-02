@@ -1,5 +1,5 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string};
+export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string};
 export type Thread = {id:string;title:string;updated_at:string};
 export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string}|null};
 export type Detail = {id:string;persona:Persona;messages:StoredMessage[]};
@@ -24,7 +24,7 @@ export function makeApi(csrf:string) {
     open:(id:string)=>request<Detail>("/api/conversations/"+encodeURIComponent(id)),
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
     remove:(id:string)=>request("/api/conversations/"+encodeURIComponent(id),{method:"DELETE"}),
-    send:(id:string,message:string)=>request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message})}),
+    send:(id:string,message:string,requestId:string)=>request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})}),
     status:()=>request<{engine_ok:boolean}>("/api/status"),
   };
 }

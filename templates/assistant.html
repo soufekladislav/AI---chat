@@ -10,12 +10,12 @@
   <link rel="icon" href="{{ url_for('static', filename='avatars/' ~ persona.avatar_key ~ '-192.png') }}?v={{ persona_revision }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='avatars/' ~ persona.avatar_key ~ '-192.png') }}?v={{ persona_revision }}">
   <link rel="manifest" href="/app.webmanifest?v={{ version }}-{{ persona_revision }}" crossorigin="use-credentials">
-  <link rel="stylesheet" href="/static/fresh-chat-ui/style.css?v={{ version }}-aui1">
-  <script id="fresh-chat-config" type="application/json">{{ {'csrf':csrf,'persona':persona,'showModelMeta':show_model_meta,'displayName':current_user.display_name or current_user.email,'version':version}|tojson }}</script>
+  <link rel="stylesheet" href="/static/fresh-chat-ui/style.css?v={{ version }}-aui2">
+  <script id="fresh-chat-config" type="application/json">{{ {'csrf':csrf,'persona':persona,'showModelMeta':show_model_meta,'displayName':current_user.display_name or current_user.email,'version':version,'draftNamespace':current_user.id|string}|tojson }}</script>
 </head>
 <body>
-  <div id="fresh-chat-root"><p>Načítám Fresh Chat… <a href="/?ui=legacy">Původní rozhraní</a></p></div>
-  <noscript>Pro chat zapni JavaScript nebo použij <a href="/?ui=legacy">původní rozhraní</a>.</noscript>
-  <script type="module" src="/static/fresh-chat-ui/entry.js?v={{ version }}-aui1"></script>
+  <div id="fresh-chat-root"><p>Načítám Fresh Chat…</p></div>
+  <noscript>Pro Fresh Chat zapni JavaScript.</noscript>
+  <script type="module" src="/static/fresh-chat-ui/entry.js?v={{ version }}-aui2"></script>
 </body>
 </html>

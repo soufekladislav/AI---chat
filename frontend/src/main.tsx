@@ -59,7 +59,8 @@ function App(){
       if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);}
       const uid=crypto.randomUUID();
       setMessages(prev=>[...prev,{id:uid,role:"user",content:text}]);
-      const result=await api.send(threadId,text);
+      const result=await api.send(threadId,text,uid);
+      try{sessionStorage.removeItem("fc:draft:"+config.draftNamespace+":"+(id||"new"));}catch{}
       setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:result.reply}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
@@ -71,7 +72,7 @@ function App(){
       try{await refresh();}catch{/* list can be refreshed manually */}
       locked.current=false;setBusy(false);
     }
-  },[refresh]);
+  },[refresh,id]);
   const remove=useCallback(async()=>{
     const current=active.current;
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
@@ -88,7 +89,7 @@ function App(){
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat v načtené historii" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><small>Konverzace</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
-      <nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a><a className="fc-legacy" href="/?ui=legacy">Původní rozhraní</a></nav>
+      <nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>
     </aside>
     <main className="fc-main">
       <header className="fc-header">
@@ -98,13 +99,13 @@ function App(){
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
-      <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading} send={send} error={error}/>
+      <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading} send={send} error={error} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}
     </main>
   </div>;
 }
-function RuntimeThread({messages,busy,loading,send,error}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string}){
+function RuntimeThread({messages,busy,loading,send,error,draftKey}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
-  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} error={error}/></AssistantRuntimeProvider>;
+  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} error={error} draftKey={draftKey}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);
