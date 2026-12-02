@@ -104,6 +104,26 @@ jobs:
           unzip -q preview/release/fresh-chat.zip -d /tmp/fresh-chat-release
           cd /tmp/fresh-chat-release
           python deploy_check.py
+      - name: Exercise actual release installer on disposable target
+        run: |
+          if ! command -v mariadb-dump && ! command -v mysqldump; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq mariadb-client
+          fi
+          python -m venv --system-site-packages /tmp/fc-deploy-venv
+          PY=/tmp/fc-deploy-venv/bin/python
+          mkdir -p /tmp/fc-deploy-target
+          printf 'PassengerPython "%s"\n' "$PY" > /tmp/fc-deploy-target/.htaccess
+          printf 'CHAT_DB_HOST=127.0.0.1\nCHAT_DB_NAME=fresh_chat_test\nCHAT_DB_USER=fresh_test\nCHAT_DB_PASSWORD=fresh-test-password\nCHAT_SESSION_SECRET=test-only-secret-do-not-use-in-production\n' > /tmp/fc-deploy-target/.env
+          sha256sum /tmp/fc-deploy-target/.env /tmp/fc-deploy-target/.htaccess > /tmp/fc-config.sha
+          cd /tmp/fresh-chat-release
+          "$PY" deploy.py --target /tmp/fc-deploy-target --backup-dir /tmp/fc-deploy-backups
+          "$PY" deploy.py --target /tmp/fc-deploy-target --backup-dir /tmp/fc-deploy-backups --apply --maintenance-confirmed
+          sha256sum -c /tmp/fc-config.sha
+          test -f /tmp/fc-deploy-target/tmp/restart.txt
+          test -n "$(find /tmp/fc-deploy-backups -name database.sql -size +0c -print -quit)"
+          cd /tmp/fc-deploy-target
+          "$PY" deploy_check.py
       - name: Package staging overlay (no hosting config or secrets)
         run: |
           test -s static/fresh-chat-ui/entry.js
