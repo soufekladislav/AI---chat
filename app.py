@@ -449,6 +449,8 @@ def api_chat():
                        if previous else "V tomto vlákně zatím nemám uložený model předchozí odpovědi. ")
                 info+="Model příští odpovědi vybírá Fresh AI Engine podle konkrétní úlohy."
             result={'output':info.strip(),'provider':'local-info','model':'app-metadata','latency_ms':0,'estimated_cost_usd':0.0}
+        elif attachments and not any(a.get('text') for a in attachments):
+            result={'output':'Přílohy jsem bezpečně uložil, ale nemám z nich čitelný text. Obrazová analýza a OCR zatím nejsou aktivní. Žádné placené AI zpracování nebylo spuštěno.','provider':'local-info','model':'attachment-status','latency_ms':0,'estimated_cost_usd':0.0}
         else:
             base_instruction=SYSTEM_INSTRUCTION
             if g.chat_scope:
@@ -468,8 +470,8 @@ def api_chat():
                 }.get(persona['preset'],'V tvých uložených poznámkách jsem našel:')
                 result['output']=opening+output[len('V tvých uložených poznámkách jsem našel:'):]
         if attachments:
-            limited=[a['name'] for a in attachments if a['status']!='text_extracted']
-            if limited:result['output']=str(result.get('output') or '')+'\n\n**Omezení příloh:** '+', '.join(limited)+'. Některé přílohy nebyly přečteny celé nebo vyžadují vision; obrazová analýza zatím není aktivní.'
+            limited=any(a['status']!='text_extracted' or a['context_truncated'] for a in attachment_service.context(attachments))
+            if limited:result['output']=str(result.get('output') or '')+'\n\n**Omezení příloh:** Některé přílohy nebyly přečteny celé nebo vyžadují vision. Stav je uveden u každého souboru; obrazová analýza zatím není aktivní.'
         response={"ok":True,"reply":result.get("output", ""),"persona":persona}
         if SHOW_MODEL_META:
             response['meta']={"provider":result.get("provider"),"model":result.get("model"),

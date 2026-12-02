@@ -39,6 +39,7 @@ export function makeApi(config:Config) {
     download:async(file:Attachment)=>{
       if(revoked)throw Error("Relace vypršela.");
       const res=await fetch((embedded?"/api/embed/attachments/":"/api/attachments/")+encodeURIComponent(file.id),{credentials:embedded?"omit":"same-origin",headers:embedded?{"Authorization":"Bearer "+config.accessToken}:{},cache:"no-store"});
+      if(embedded&&(res.status===401||res.status===403)){revoked=true;config.accessToken=undefined;window.dispatchEvent(new Event('fc-embed-revoked'));}
       if(!res.ok)throw Error("Přílohu nelze stáhnout.");
       const url=URL.createObjectURL(await res.blob());const link=document.createElement("a");link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     },

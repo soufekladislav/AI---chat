@@ -20,6 +20,7 @@ function App(){
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("");
   const [archived,setArchived]=useState(false);
+  const [currentArchived,setCurrentArchived]=useState(false);
   const [files,setFiles]=useState<File[]>([]);
   const listRevision=useRef(0);
   const [mobileOpen,setMobileOpen]=useState(false);
@@ -32,12 +33,12 @@ function App(){
   const locked=useRef(false);
   const pending=useRef(false);
   const refresh=useCallback(async()=>{const serial=++listRevision.current;const data=await api.list(archived,filter);if(serial===listRevision.current)setThreads(data.conversations);return data.conversations;},[archived,filter]);
-  const select=useCallback(async(next:string|null)=>{
+  const select=useCallback(async(next:string|null,isArchived=false)=>{
     if(locked.current||pending.current)return;
     pending.current=true;setLoading(true);setError("");setUnsent("");setFiles([]);
     try{
       const data=next?await api.open(next):null;
-      active.current=next;setId(next);setMessages(data?data.messages.map(toMessage):[]);setEpoch(e=>e+1);setMobileOpen(false);
+      active.current=next;setId(next);setCurrentArchived(isArchived);setMessages(data?data.messages.map(toMessage):[]);setEpoch(e=>e+1);setMobileOpen(false);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{pending.current=false;setLoading(false);}
   },[]);
@@ -91,12 +92,11 @@ function App(){
     const current=active.current;
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
     pending.current=true;setLoading(true);
-    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;setId(null);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
+    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;setId(null);setCurrentArchived(false);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
     catch(e){setError(String(e));}
     finally{pending.current=false;setLoading(false);}
   },[refresh]);
   const shown=threads;
-  const currentArchived=threads.find(t=>t.id===id)?.archived||false;
   const editThread=async(mode:"rename"|"archive")=>{
     const current=active.current;if(!current||locked.current||pending.current)return;
     const item=threads.find(t=>t.id===current);
@@ -104,7 +104,7 @@ function App(){
     if(mode==="rename"&&!title?.trim())return;
     pending.current=true;setLoading(true);
     try{await api.change(current,mode==="rename"?{title:title!.trim()}:{archived:!currentArchived});
-      if(mode==="archive"){active.current=null;setId(null);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
+      if(mode==="archive"){active.current=null;setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
       await refresh();
     }catch(e){setError(String(e));}finally{pending.current=false;setLoading(false);}
   };
@@ -116,7 +116,7 @@ function App(){
       <div className="fc-brand"><img src="/static/fresh-crackers.svg" alt="" width={28} height={28}/><strong>{embedded?config.persona.assistant_name.toUpperCase():"FRESH CHAT"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>setArchived(v=>!v)}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
+      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>setArchived(v=>!v)}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id,!!t.archived)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
       {!embedded&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a><a href="/account/profile"><User size={17}/> {config.displayName}</a></nav>}
     </aside>
     <main className="fc-main">

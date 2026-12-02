@@ -25,3 +25,15 @@ class AttachmentsTests(unittest.TestCase):
     def test_blank_pdf_requires_vision(self):
         stream=BytesIO();writer=PdfWriter();writer.add_blank_page(width=100,height=100);writer.write(stream)
         self.assertEqual(a.prepare([self.file('scan.pdf',stream.getvalue())])[0]['status'],'needs_vision')
+
+    def test_text_pdf_real_extraction(self):
+        from pypdf.generic import DictionaryObject,NameObject,DecodedStreamObject
+        writer=PdfWriter();page=writer.add_blank_page(width=200,height=200)
+        font=DictionaryObject({NameObject('/Type'):NameObject('/Font'),NameObject('/Subtype'):NameObject('/Type1'),NameObject('/BaseFont'):NameObject('/Helvetica')})
+        page[NameObject('/Resources')]=DictionaryObject({NameObject('/Font'):DictionaryObject({NameObject('/F1'):font})})
+        stream=DecodedStreamObject();stream.set_data(b'BT /F1 12 Tf 10 100 Td (Fresh Chat test) Tj ET')
+        page[NameObject('/Contents')]=writer._add_object(stream)
+        out=BytesIO();writer.write(out)
+        item=a.prepare([self.file('text.pdf',out.getvalue())])[0]
+        self.assertEqual(item['status'],'text_extracted')
+        self.assertIn('Fresh Chat test',item['text'])
