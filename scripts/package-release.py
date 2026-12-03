@@ -20,5 +20,5 @@ def build(out):
         for name in manifest["files"]:z.write(ROOT/name,name)
         z.writestr("release-manifest.json",json.dumps(manifest,indent=2))
     (out/"fresh-chat.sha256").write_text(sha(path)+"  fresh-chat.zip\n")
-    (out/"manifest.json").write_text(json.dumps({"version":version,"archive":"fresh-chat.zip","sha256":sha(path),"pwa":{"manifest":"/app.webmanifest","service_worker":"/service-worker.js","version":version}},indent=2)+"\n")
+    (out/"manifest.json").write_text(json.dumps({"version":version,"archive":"fresh-chat.zip","sha256":sha(path),"pwa":{"manifest":"/manifest.webmanifest","service_worker":"/service-worker.js","version":version}},indent=2)+"\n")
 if __name__=="__main__":build(Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"download")

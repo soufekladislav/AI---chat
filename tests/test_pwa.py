@@ -44,3 +44,16 @@ class PWATests(unittest.TestCase):
         self.assertNotIn(b'name="avatar_key"',response.data)
         self.assertNotIn(b"/static/avatars/",response.data)
         self.assertIn(b"/static/brand/fresh-crackers-logo.png",response.data)
+
+    def test_public_install_and_canonical_manifest(self):
+        client=chat.app.test_client()
+        a=client.get("/manifest.webmanifest")
+        b=client.get("/app.webmanifest")
+        self.assertEqual(a.status_code,200)
+        self.assertEqual(a.json,b.json)
+        result=client.get("/install")
+        self.assertEqual(result.status_code,200)
+        self.assertIn(b'href="/manifest.webmanifest"',result.data)
+        self.assertIn(b'data-fc-install',result.data)
+        self.assertNotIn(b'fresh-chat-config',result.data)
+        self.assertIn(b'data-fc-install',client.get("/account/login").data)

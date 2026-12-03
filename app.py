@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.4.5"
+APP_VERSION = "0.4.6"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -248,6 +248,12 @@ def account_chat_panel():
     return render_template("assistant.html",version=APP_VERSION,show_model_meta=SHOW_MODEL_META,csrf=token(),
                            current_user=g.user,persona=persona,persona_revision="panel",
                            local_page=page,local_page_label=PAGE_LABELS[page])
+
+@app.get("/install")
+def install_pwa():
+    # A stable, public first-party installation page, without login or AI/DB calls.
+    return render_template("install.html",version=APP_VERSION)
+
 
 @app.get("/service-worker.js")
 def service_worker():
@@ -653,6 +659,7 @@ def personality_generate():
         return jsonify(ok=False,error="Návrh se nepodařilo vytvořit. Zkus zadání upravit nebo vyplň osobnost ručně."),502
 
 
+@app.get("/manifest.webmanifest")
 @app.get("/app.webmanifest")
 def personalized_manifest():
     """Stable app identity, no user-specific name or avatar."""
