@@ -16,8 +16,10 @@ def check(database=True):
     with application.test_client() as client:
         response=client.get("/health")
         if response.status_code!=200 or not response.json.get("ok"):raise RuntimeError("Backend health selhal.")
-        manifest=client.get("/app.webmanifest")
+        manifest=client.get("/manifest.webmanifest")
         if manifest.status_code!=200 or manifest.json.get("id")!="/":raise RuntimeError("PWA manifest selhal.")
+        landing=client.get("/install")
+        if landing.status_code!=200 or b"data-fc-install" not in landing.data:raise RuntimeError("PWA install page selhala.")
         worker=client.get("/service-worker.js")
         if worker.status_code!=200 or application.config["CHAT_VERSION"].encode() not in worker.data:raise RuntimeError("PWA service worker selhal.")
         if database:

@@ -34,6 +34,9 @@ test("update announces, never reloads automatically",async()=>{
   assert.equal(b.reloads,0);
   b.children[0].nodes[1].onclick();assert.equal(b.reloads,1);
 });
-test("fallback opens install guide",()=>{
-  const b=boot();b.click();assert.equal(b.children[0].open,true);
+test("fallback opens guide and late native event makes retry available",async()=>{
+  const b=boot();b.click();const dialog=b.children[0];assert.equal(dialog.open,true);
+  const retry=dialog.nodes[2];assert.equal(retry.hidden,true);
+  b.prompt();assert.equal(retry.hidden,false);retry.onclick();await Promise.resolve();
+  assert.equal(b.prompted,1);
 });

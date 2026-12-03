@@ -9,7 +9,7 @@
   <title>Fresh AI Chat</title>
   <link rel="icon" type="image/png" href="/static/brand/icon-192.png?v={{ version }}">
   <link rel="apple-touch-icon" href="/static/brand/icon-192.png?v={{ version }}">
-  {% if not local_page %}<link rel="manifest" href="/app.webmanifest?v={{ version }}"><script src="/static/pwa.js?v={{ version }}"></script>{% endif %}
+  {% if not local_page %}<link rel="manifest" href="/manifest.webmanifest"><script src="/static/pwa.js?v={{ version }}"></script>{% endif %}
   <link rel="stylesheet" href="/static/fresh-chat-ui/style.css?v={{ version }}-aui2">
   <script id="fresh-chat-config" type="application/json">{{ {'csrf':csrf,'persona':persona,'showModelMeta':show_model_meta,'displayName':current_user.display_name or current_user.email,'version':version,'draftNamespace':current_user.id|string,'localPage':local_page|default(none),'mode':('drawer' if local_page else none),'context':({'module_label':local_page_label} if local_page else none)}|tojson }}</script>
 </head>
