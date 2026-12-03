@@ -176,7 +176,7 @@ jobs:
           set -eu
           git fetch origin main
           test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
-          rm -rf static/fresh-chat-ui
+          rm -rf static/fresh-chat-ui static/brand
           unzip -q /tmp/fresh-chat-preview/fresh-chat-0.4-preview.zip 'static/fresh-chat-ui/*' 'static/brand/*'
           cp /tmp/fresh-chat-preview/package-lock.json frontend/package-lock.json
           test -s static/fresh-chat-ui/entry.js
