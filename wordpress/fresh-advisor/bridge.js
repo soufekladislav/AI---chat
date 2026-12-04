@@ -20,7 +20,7 @@ let iframe=null,nonce=null,actor=null,generation=0;
 const stateKey="fresh-advisor:open:"+cfg.siteId;
 function saveOpen(open){try{sessionStorage.setItem(stateKey,open?"1":"0");}catch{}}
 function wasOpen(){try{return sessionStorage.getItem(stateKey)==="1";}catch{return false;}}
-function hide(persist=true){if(persist)saveOpen(false);generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");launcher.focus();}
+function hide(persist=true){if(persist)saveOpen(false);generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");if(persist)launcher.focus();}
 function show(focus=true){if(iframe)return;saveOpen(true);generation++;panel.hidden=false;panel.style.display="flex";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId);body.replaceChildren(iframe);if(focus)close.focus();}
 window.addEventListener("message",async event=>{
   if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;

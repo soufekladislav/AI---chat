@@ -37,19 +37,20 @@ function App(){
   const active=useRef<string|null>(null);
   const locked=useRef(false);
   const pending=useRef(false);
+  const remember=(next:string|null,isArchived=false)=>{if(!config.advisor)return;try{sessionStorage.setItem("fc:advisor-thread:"+config.draftNamespace,JSON.stringify({id:next,archived:isArchived}));}catch{}};
   const refresh=useCallback(async()=>{const serial=++listRevision.current;const data=await api.list(archived,filter);if(serial===listRevision.current)setThreads(data.conversations);return data.conversations;},[archived,filter]);
   const select=useCallback(async(next:string|null,isArchived=false)=>{
     if(locked.current||pending.current)return;
     pending.current=true;setLoading(true);setError("");setUnsent("");setFiles([]);
     try{
       const data=next?await api.open(next):null;
-      active.current=next;setId(next);setCurrentArchived(isArchived);setMessages(data?data.messages.map(toMessage):[]);setEpoch(e=>e+1);setMobileOpen(false);
+      active.current=next;remember(next,isArchived);setId(next);setCurrentArchived(isArchived);setMessages(data?data.messages.map(toMessage):[]);setEpoch(e=>e+1);setMobileOpen(false);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{pending.current=false;setLoading(false);}
   },[]);
   useEffect(()=>{
     let live=true;
-    api.list().then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;void select(new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
+    api.list().then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;let saved:{id:string|null;archived:boolean}|null=null;if(config.advisor){try{const raw=sessionStorage.getItem("fc:advisor-thread:"+config.draftNamespace);if(raw){const value=JSON.parse(raw);if(value.id===null||typeof value.id==="string"&&items.some(t=>t.id===value.id))saved=value;}}catch{}}void select(saved?saved.id:new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null,!!saved?.archived);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
     api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
     // PWA registration and update lifecycle are owned by the shared top-level helper.
     return()=>{live=false;};
@@ -81,7 +82,7 @@ function App(){
     locked.current=true;setBusy(true);setError("");setUnsent("");
     let threadId=active.current;
     try{
-      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,sessionStorage.getItem('fc:draft:'+config.draftNamespace+':new')||text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
+      if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;remember(threadId);setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,sessionStorage.getItem('fc:draft:'+config.draftNamespace+':new')||text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
       const uid=crypto.randomUUID();
       setMessages(prev=>[...prev,{id:uid,role:"user",content:normalizeChatLinks(text)}]);
       const result=await api.send(threadId,text,uid,files);
@@ -103,7 +104,7 @@ function App(){
     const current=active.current;
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
     pending.current=true;setLoading(true);
-    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;setId(null);setCurrentArchived(false);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
+    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
     catch(e){setError(String(e));}
     finally{pending.current=false;setLoading(false);}
   },[refresh]);
@@ -115,7 +116,7 @@ function App(){
     if(mode==="rename"&&!title?.trim())return;
     pending.current=true;setLoading(true);
     try{await api.change(current,mode==="rename"?{title:title!.trim()}:{archived:!currentArchived});
-      if(mode==="archive"){active.current=null;setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
+      if(mode==="archive"){active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
       await refresh();
     }catch(e){setError(String(e));}finally{pending.current=false;setLoading(false);}
   };

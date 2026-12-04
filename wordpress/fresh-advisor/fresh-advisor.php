@@ -190,7 +190,7 @@ function fa_admin(){
     <tr><th>Barva</th><td><input type="color" name="color" value="<?php echo esc_attr($s['color']);?>"></td></tr>
     <tr><th>Umístění okna</th><td><select name="position"><option value="right" <?php selected($s['position'],'right');?>>Vpravo</option><option value="left" <?php selected($s['position'],'left');?>>Vlevo</option></select> · šířka <input type="number" min="360" max="640" name="width" value="<?php echo esc_attr($s['width']);?>"> px</td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
-    <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků.</p></td></tr>
+    <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků; podle dotazu se použijí nejrelevantnější řádky v limitu kontextu modelu.</p></td></tr>
     <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko') as $slot=>$label):?>
     <tr><th><?php echo esc_html($label);?></th><td><textarea name="<?php echo esc_attr($slot);?>_html" class="large-text code" rows="5"><?php echo esc_textarea($s[$slot.'_html']);?></textarea><p class="description">Volitelné. Bezpečné HTML, formátování, inline styly a obrázky z tohoto webu. Prázdné = původní vzhled. Bez skriptů, formulářů a obsluh událostí. <?php echo $slot==='launcher'?'Obsah tlačítka se stále otevírá jedním kliknutím.':'Ovládací prvky chatu zůstávají standardní.';?></p></td></tr>
     <?php endforeach;?>
@@ -238,13 +238,13 @@ function fa_login_url(){
 }
 function fa_knowledge($message,$page_id){
     $s=fa_settings();$ids=fa_ids($s['sources']);$auto=$s['source_mode']==='public';
-    $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/');
+    $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/','language'=>fa_safe_text(get_bloginfo('language'),20));
     $args=array('post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'suppress_filters'=>false);
     $posts=array();$page=null;
     if($ids)$posts=get_posts(array_merge($args,array('post__in'=>$ids,'numberposts'=>250)));
     if($auto){
         // Bounded live WP search, no crawl, no private APIs or user data.
-        $query=fa_safe_text($message,200);
+        $query=fa_safe_text(preg_replace('/^\/web\s+/i','',$message),200);
         $terms=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($query),-1,PREG_SPLIT_NO_EMPTY);
         $stop=array('jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and');
         $terms=array_slice(array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);}))),0,4);
