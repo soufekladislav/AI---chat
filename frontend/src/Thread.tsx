@@ -1,12 +1,30 @@
 // Layout adapted from assistant-ui ChatGPT example (MIT); see THIRD_PARTY_NOTICES.md.
-import {useEffect,useRef,useState,createContext,useContext} from "react";
+import {useEffect,useRef,useState,createContext,useContext,createElement,type ReactNode,type CSSProperties} from "react";
 import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePrimitive,ThreadPrimitive} from "@assistant-ui/react";
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
 import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download} from "lucide-react";
 import remarkGfm from "remark-gfm";
 import type {Persona,Attachment} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
-function safeHref(href?:string){try{if(!href)return null;const u=new URL(href);return ["https:","http:"].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+import {safeHref} from "./chat-links";
+function ChatText(){return <MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const url=safeHref(href);return url?<a href={url} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>}}}/>;}
+function BrandWelcome({html,origin}:{html:string;origin?:string}){
+  // Inert template parsing; never insert untrusted HTML or allow interactive/active tags.
+  const template=document.createElement('template');template.innerHTML=html.slice(0,6000);
+  const tags=new Set(['div','span','p','strong','b','em','i','small','br','h2','h3','h4','ul','ol','li','a','img']);
+  const styles=new Set(['color','backgroundColor','fontSize','fontWeight','fontStyle','textAlign','padding','margin','border','borderRadius','lineHeight','display','gap','alignItems','justifyContent','width','maxWidth','height']);
+  function node(n:Node,key:number,depth=0):ReactNode{
+    if(depth>12)return null;if(n.nodeType===3)return n.textContent;if(!(n instanceof HTMLElement))return null;
+    const tag=n.tagName.toLowerCase();if(!tags.has(tag))return null;
+    const style:Record<string,string>={};for(const property of styles){const v=(n.style as unknown as Record<string,string>)[property];if(v&&v.length<=120&&!/url\\s*\\(|expression|var\\s*\\(|javascript|@|[{}]/i.test(v))style[property]=v;}
+    const props:Record<string,unknown>={key,style:style as CSSProperties};
+    if(tag==='a'){const href=safeHref(n.getAttribute('href')||'');if(!href)return n.textContent;Object.assign(props,{href,target:'_blank',rel:'noopener noreferrer'});}
+    if(tag==='img'){const src=safeHref(n.getAttribute('src')||'');if(!src||!origin||new URL(src).origin!==origin||new URL(src).protocol!=='https:')return null;return createElement('img',{...props,src,alt:n.getAttribute('alt')||'',loading:'lazy',referrerPolicy:'no-referrer'});}
+    if(tag==='br')return createElement('br',{key});
+    return createElement(tag,props,Array.from(n.childNodes).map((child,i)=>node(child,i,depth+1)));
+  }
+  return <div className="fc-welcome-html">{Array.from(template.content.childNodes).map((n,i)=>node(n,i))}</div>;
+}
 const states:Record<string,string>={text_extracted:"Text načten",text_truncated:"Text částečně načten",needs_vision:"Obrazová analýza zatím nedostupná",encrypted_pdf:"Šifrované PDF",extract_error:"Text nelze načíst",empty:"Bez textu"};
 function MessageFiles(){const files=useAuiState(s=>s.message.metadata.custom?.attachments) as Attachment[]|undefined;const download=useContext(DownloadContext);return files?.length?<div className="fc-files">{files.map(f=><button type="button" className="fc-file" key={f.id} onClick={()=>void download(f)}><Download size={15}/><span>{f.name}<small>{states[f.status]||f.status} · {Math.ceil(f.size_bytes/1024)} kB</small></span></button>)}</div>:null;}
 function MessageTime(){const at=useAuiState(s=>s.message.createdAt);return at?<small className="fc-message-time">{at.toLocaleString("cs-CZ")}</small>:null;}
@@ -21,14 +39,14 @@ function CopyAction(){
 }
 function UserMessage(){
   const state=useAuiState(s=>s.message.metadata.custom?.requestState);
-  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble fc-user-markdown"><MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
 function AssistantMessage(){
   return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">
-    <MessagePrimitive.Parts>{({part})=>part.type==="text"?<MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const url=safeHref(href);return url?<a href={url} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>}}}/>:null}</MessagePrimitive.Parts>
+    <MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts>
     </div><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
-function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void;allowAttachments:boolean}){
+function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSearch}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void;allowAttachments:boolean;webSearch:boolean}){
   const aui=useAui();
   const text=useAuiState(s=>s.composer.text);
   const picker=useRef<HTMLInputElement>(null);
@@ -43,21 +61,21 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
     {fileError&&<small role="alert" className="fc-error">{fileError}</small>}
     <ComposerPrimitive.Input addAttachmentOnPaste={false} onPaste={e=>{const pasted=Array.from(e.clipboardData.files);if(pasted.length){e.preventDefault();add(pasted.map(f=>f.name.includes(".")?f:new File([f],"screenshot."+(f.type==="image/jpeg"?"jpg":f.type==="image/webp"?"webp":"png"),{type:f.type})));}}} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
-      {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
+      {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}{webSearch&&<button type="button" className="fc-web-search" disabled={busy||disabled} aria-pressed={text.startsWith("/web ")} title="Dotaz se odešle externí vyhledávací službě Brave. Nevkládej osobní údaje." onClick={()=>{const value=text.startsWith("/web ")?text.slice(5):"/web "+text;aui.composer.setText(value);try{sessionStorage.setItem("fc:draft:"+draftKey,value);}catch{}}}>Hledat na webu</button>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
       {files.length>0&&!text.trim()?<button type="button" className="fc-send" aria-label="Odeslat přílohy" disabled={busy||disabled} onClick={()=>{aui.composer.setText("Zpracuj přiložené soubory.");aui.composer.send();}}><ArrowUp size={23}/></button>:<ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>}
     </div>
   </ComposerPrimitive.Root>;
 }
-export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean}){
+export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean}){
   return <ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
-      <AuiIf condition={s=>s.thread.isEmpty}><div className="fc-welcome"><h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1></div></AuiIf>
+      <AuiIf condition={s=>s.thread.isEmpty}><div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div></AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
       {busy&&<div className="fc-progress" role="status"><LoaderCircle size={17} className="fc-spin"/> Fresh AI Engine zpracovává požadavek…</div>}
       {error&&<div role="alert" className="fc-error">{error}</div>}
       <ThreadPrimitive.ViewportFooter className="fc-footer">
         <ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>
-        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/>
+        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments} webSearch={webSearch}/>
         <p>Fresh AI může chybovat. Ověřuj důležité informace.</p>
       </ThreadPrimitive.ViewportFooter>
     </ThreadPrimitive.Viewport>

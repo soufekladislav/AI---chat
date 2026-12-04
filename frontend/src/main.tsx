@@ -4,6 +4,7 @@ import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type
 import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Download,X,Archive,ArchiveRestore,Pencil} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment} from "./api";
 import {ChatThread} from "./Thread";
+import {normalizeChatLinks} from "./chat-links";
 import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
@@ -12,7 +13,7 @@ if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color)){con
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
-  return {id:m.id,role:m.role,content:m.content,createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
+  return {id:m.id,role:m.role,content:normalizeChatLinks(m.content),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
 }
 function App(){
   const [threads,setThreads]=useState<Thread[]>([]);
@@ -82,11 +83,11 @@ function App(){
     try{
       if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,sessionStorage.getItem('fc:draft:'+config.draftNamespace+':new')||text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
       const uid=crypto.randomUUID();
-      setMessages(prev=>[...prev,{id:uid,role:"user",content:text}]);
+      setMessages(prev=>[...prev,{id:uid,role:"user",content:normalizeChatLinks(text)}]);
       const result=await api.send(threadId,text,uid,files);
       setFiles([]);
       try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
-      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:result.reply}]);
+      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply)}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
     }catch(e){
@@ -151,6 +152,6 @@ function App(){
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
-  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor}/></AssistantRuntimeProvider>;
+  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor} welcomeHtml={config.advisor?config.brand?.welcomeHtml:undefined} welcomeOrigin={config.brand?.origin} webSearch={Boolean(config.advisor&&config.webSearch)}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);
