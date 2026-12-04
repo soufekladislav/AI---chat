@@ -57,3 +57,11 @@ class PWATests(unittest.TestCase):
         self.assertIn(b'data-fc-install',result.data)
         self.assertNotIn(b'fresh-chat-config',result.data)
         self.assertIn(b'data-fc-install',client.get("/account/login").data)
+
+    def test_round_brand_icons_and_opaque_maskable(self):
+        for name in ("icon-192.png","icon-512.png"):
+            with Image.open(chat.BASE_DIR/"static"/"brand"/name) as image:
+                self.assertEqual(image.mode,"RGBA")
+                self.assertEqual(image.getpixel((0,0))[3],0)
+        with Image.open(chat.BASE_DIR/"static"/"brand"/"icon-maskable-512.png") as image:
+            self.assertEqual(image.mode,"RGB")

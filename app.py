@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.5.2"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -200,7 +200,9 @@ ACCOUNT_CHAT_PAGES = {
     "account.profile": ("profile", "Můj profil"),
     "memory_settings": ("memory", "Soukromá paměť"),
     "account.admin_index": ("admin", "Administrace"),
+    "account.admin_users": ("admin", "Administrace"),
     "account.admin_user": ("admin", "Administrace"),
+    "advisors": ("admin", "Administrace"),
 }
 PAGE_LABELS = dict(ACCOUNT_CHAT_PAGES.values())
 
@@ -229,7 +231,7 @@ def local_page_context(page, persona):
         row=store.fetchone("SELECT COUNT(*) AS n FROM chat_memory WHERE user_id=%s",(g.user["id"],))
         snapshot={"saved_note_count":int(row["n"]),"memory_policy":"explicit_user_notes","note_contents":"Only relevant notes are passed separately under the existing memory policy."}
     elif page=="admin":
-        snapshot={"access":"administrator","scope":"general guidance only; no other users' data or selected records"}
+        snapshot={"access":"administrator","scope":"general guidance only; no other users' data or selected records","sections":[{"label":"Superadmin","path":"/admin"},{"label":"Správa účtů","path":"/admin/users"},{"label":"Připojené weby – Fresh Advisor","path":"/admin/advisors"}]}
     return {"app_code":"fresh-chat","module":page,"module_label":PAGE_LABELS[page],
             "scope_snapshot":snapshot,"context_mode":"saved_read_only",
             "source":"authenticated Fresh Chat server","as_of":datetime.now(timezone.utc).isoformat()}

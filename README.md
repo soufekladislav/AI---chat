@@ -44,3 +44,6 @@ Na přihlášených stránkách Osobnost, Profil, Paměť a Administrace je stej
 
 ## 0.4.5 – jednotné logo a PWA
 [Dokumentace PWA](docs/pwa.md). Výrazné instalační tlačítko, pevná ikona a verze service workeru; PWA je součástí automatického release ZIPu. Bez databázové migrace.
+
+## 0.5.2
+Sjednocený účet s designem Chatu, kompaktní mobilní navigace, kruhové logo a PWA ikony. Superadmin: `/admin` nástěnka, `/admin/users` účty, `/admin/advisors` weby/Fresh Advisor, plugin a manifest, provozní odkazy. Bez změny oprávnění nebo nové DB migrace; WordPress plugin zdrojově beze změny.

@@ -4,7 +4,7 @@ Subsequent builds use the versioned local source, not a network dependency.
 """
 from pathlib import Path
 import io,urllib.request
-from PIL import Image,ImageOps
+from PIL import Image,ImageOps,ImageDraw
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"static"/"brand"
 SOURCE="https://www.freshcrackers.cz/wp-content/uploads/2023/10/Fresh-Crackers-Logo.png"
@@ -24,11 +24,18 @@ def main():
     with Image.open(path) as source:
         if source.format!="PNG":raise RuntimeError("Expected PNG source")
         logo=source.convert("RGBA")
-    # Keep full logo and aspect ratio. Maskable icon has extra safe-zone padding.
-    for size,filename,ratio in [(192,"icon-192.png",.86),(512,"icon-512.png",.86),(512,"icon-maskable-512.png",.55)]:
-        canvas=Image.new("RGBA",(size,size),"white")
-        fitted=ImageOps.contain(logo,(round(size*ratio),round(size*ratio)),Image.Resampling.LANCZOS)
-        canvas.alpha_composite(fitted,((size-fitted.width)//2,(size-fitted.height)//2))
-        canvas.convert("RGB").save(OUT/filename,optimize=True)
+    # Preserve the source. Circular white brand badge; opaque maskable background
+    # and keep the full mark within the standard maskable safe zone.
+    for size,filename,maskable in [(192,"icon-192.png",False),(512,"icon-512.png",False),(512,"icon-maskable-512.png",True)]:
+        n=size*3
+        canvas=Image.new("RGBA",(n,n),"#17251a" if maskable else (0,0,0,0))
+        margin=round(n*(.13 if maskable else .035))
+        draw=ImageDraw.Draw(canvas)
+        draw.ellipse((margin,margin,n-margin-1,n-margin-1),fill="white",outline="#9EC415",width=max(2,round(n*.014)))
+        ratio=.48 if maskable else .62
+        fitted=ImageOps.contain(logo,(round(n*ratio),round(n*ratio)),Image.Resampling.LANCZOS)
+        canvas.alpha_composite(fitted,((n-fitted.width)//2,(n-fitted.height)//2))
+        image=canvas.resize((size,size),Image.Resampling.LANCZOS)
+        (image.convert("RGB") if maskable else image).save(OUT/filename,optimize=True)
     print("Brand logo",logo.size,"and 192/512/maskable icons ready")
 if __name__=="__main__":main()

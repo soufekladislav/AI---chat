@@ -1,0 +1,57 @@
+"""Role-gated dashboard, mobile account navigation and preserved advisor routes."""
+import os,unittest
+from datetime import datetime
+from unittest.mock import patch
+os.environ.setdefault("CHAT_SESSION_SECRET","test-only-secret-do-not-use-in-production")
+import app as chat
+USER={"id":1,"fresh_user_id":11,"display_name":"Test","email":"test@example.test","role":"user","is_active":1}
+STATS={"users_total":3,"users_active":2,"conversations_total":7,"sites_total":2,"sites_active":1,"advisor_today":4,"advisor_unconfirmed":1}
+class SuperadminTests(unittest.TestCase):
+    def setUp(self):
+        self.client=chat.app.test_client()
+        with self.client.session_transaction() as s:s.update(chat_user_id=1,csrf="test-csrf")
+    def test_no_admin_access_for_regular_user(self):
+        with patch("chat_store.user_by_id",return_value=USER),patch("chat_store.fetchone") as query,patch("chat_store.fetchall") as rows:
+            for path in ("/admin","/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update"):
+                self.assertEqual(self.client.get(path).status_code,403)
+            query.assert_not_called();rows.assert_not_called()
+        with patch("chat_store.user_by_id",return_value=USER):
+            page=self.client.get("/account/profile")
+            self.assertEqual(page.status_code,200)
+            self.assertNotIn(b'href="/admin"',page.data)
+            self.assertNotIn(b'href="/admin/advisors"',page.data)
+    def test_dashboard_uses_only_counts_and_links_to_all_admin_modules(self):
+        admin=dict(USER,role="admin")
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchone",return_value=STATS) as query:
+            response=self.client.get("/admin")
+        self.assertEqual(response.status_code,200)
+        for link in ("/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/health","/ready","/fresh-manifest.json"):
+            self.assertIn(('href="'+link+'"').encode(),response.data)
+        self.assertIn(b"fresh-account-drawer-config",response.data)
+        self.assertIn(b'<strong>7</strong>',response.data)
+        self.assertEqual(query.call_count,1)
+        self.assertNotIn("SELECT *",query.call_args.args[0])
+    def test_mobile_user_rows_and_advisor_settings(self):
+        admin=dict(USER,role="admin")
+        site={"id":"12345678-1234-1234-1234-123456789abc","name":"Web","origin":"https://example.test","enabled":1,"today":2,"runs":5,"uncertain":1,"known_cost":1000,"installation_id":"test","last_seen":None,"guest_limit":5,"member_limit":30,"daily_limit":50,"monthly_limit":500,"max_cost_microusd":20000}
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=[dict(USER,conversation_count=3,created_at=datetime(2026,1,1))]):
+            page=self.client.get("/admin/users")
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'account-user-row',page.data)
+            self.assertIn(b'href="/admin/users/1"',page.data)
+            self.assertIn(b'account-mobile-nav',page.data)
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=[site]):
+            page=self.client.get("/admin/advisors")
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'fresh-account-drawer-config',page.data)
+            for name in ("guest_limit","member_limit","daily_limit","monthly_limit","max_cost_microusd","enabled"):
+                self.assertIn(('name="'+name+'"').encode(),page.data)
+    def test_admin_navigation_is_in_admin_only(self):
+        with patch("chat_store.user_by_id",return_value=dict(USER,role="admin")):
+            page=self.client.get("/account/profile")
+            self.assertIn(b'href="/admin"',page.data)
+            self.assertNotIn(b'href="/admin/advisors"',page.data)
+    def test_guest_redirects(self):
+        guest=chat.app.test_client()
+        for path in ("/admin","/admin/users","/admin/advisors"):
+            self.assertEqual(guest.get(path).status_code,302)

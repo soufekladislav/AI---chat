@@ -1,1 +1,14 @@
-{% extends 'auth_base.html' %}{% block title %}Správa uživatelů · Fresh AI Chat{% endblock %}{% block content %}<h1>Správa účtů Chatu</h1><p><a class="button outline" href="/admin/advisors">Připojené weby a aplikace · Fresh Advisor</a></p><p class="intro">Účty a historie v aplikaci Fresh AI Chat. Hesla a centrální identitu spravuje Fresh Crackers.</p><div class="table-wrap"><table><thead><tr><th>Jméno</th><th>E-mail</th><th>Role</th><th>Stav</th><th>Konverzace</th><th>Vytvořeno</th><th></th></tr></thead><tbody>{% for u in users %}<tr><td>{{ u.display_name }}</td><td>{{ u.email }}</td><td>{{ 'Administrátor' if u.role=='admin' else 'Uživatel' }}</td><td>{{ 'Aktivní' if u.is_active else 'Deaktivován' }}</td><td>{{ u.conversation_count }}</td><td>{{ u.created_at.strftime('%d.%m.%Y') }}</td><td><a href="/admin/users/{{ u.id }}">Upravit</a></td></tr>{% else %}<tr><td colspan="7">Žádné účty.</td></tr>{% endfor %}</tbody></table></div><p><a href="/">← Zpět do Chatu</a></p>{% endblock %}
+{% extends 'auth_base.html' %}{% block title %}Správa účtů · Fresh Chat{% endblock %}{% block content %}
+<h1>Uživatelé a účty</h1><p class="intro">Správa lokálních účtů Chatu. Centrální identitu a hesla spravuje Fresh Crackers.</p>
+<p class="hint">Zobrazeno {{ users|length }} účtů, nejnovější první (max. 500).</p>
+<div class="account-users">
+{% for u in users %}
+<article class="account-user-row">
+<div class="user-identity"><strong>{{ u.display_name or u.email }}</strong>{% if u.display_name and u.display_name!=u.email %}<small>{{ u.email }}</small>{% endif %}<small>Založen {{ u.created_at.strftime('%d.%m.%Y') }}</small></div>
+<div class="user-status"><span class="status-text {{ 'status-active' if u.is_active else 'status-inactive' }}">{{ 'Aktivní' if u.is_active else 'Deaktivován' }}</span><small>{{ 'Superadmin' if u.role=='admin' else 'Uživatel' }}</small></div>
+<div class="user-count"><strong>{{ u.conversation_count }}</strong><small>konverzací</small></div>
+<a class="button outline user-edit" href="/admin/users/{{ u.id }}">Upravit</a>
+</article>
+{% else %}<p>Žádné účty.</p>{% endfor %}
+</div>
+{% endblock %}
