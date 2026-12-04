@@ -6,7 +6,7 @@ import pymysql
 import os
 
 ROOT=Path(__file__).resolve().parent
-MIGRATIONS=("upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql")
+MIGRATIONS=("upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql")
 CORE={"chat_users","chat_conversations","chat_messages","chat_personas","chat_persona_generation_limits"}
 LEDGER="chat_schema_migrations"
 

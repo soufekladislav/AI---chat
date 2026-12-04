@@ -21,19 +21,19 @@ function CopyAction(){
 }
 function UserMessage(){
   const state=useAuiState(s=>s.message.metadata.custom?.requestState);
-  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
 function AssistantMessage(){
   return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">
     <MessagePrimitive.Parts>{({part})=>part.type==="text"?<MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const url=safeHref(href);return url?<a href={url} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>}}}/>:null}</MessagePrimitive.Parts>
     </div><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
-function Composer({draftKey,busy,disabled,files,setFiles}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void}){
+function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void;allowAttachments:boolean}){
   const aui=useAui();
   const text=useAuiState(s=>s.composer.text);
   const picker=useRef<HTMLInputElement>(null);
   const [fileError,setFileError]=useState('');
-  const add=(incoming:File[])=>{if(busy||disabled)return;const next=[...files,...incoming];if(next.length>8||next.some(f=>!f.size||f.size>2*1024*1024)||next.reduce((n,f)=>n+f.size,0)>6*1024*1024){setFileError('Nejvýše 8 příloh, 2 MB na soubor a 6 MB celkem.');return;}if(next.some(f=>!/[.](pdf|txt|csv|json|md|jpe?g|png|webp)$/i.test(f.name))){setFileError('Nepodporovaný typ přílohy.');return;}setFileError('');setFiles(next);};
+  const add=(incoming:File[])=>{if(busy||disabled||!allowAttachments)return;const next=[...files,...incoming];if(next.length>8||next.some(f=>!f.size||f.size>2*1024*1024)||next.reduce((n,f)=>n+f.size,0)>6*1024*1024){setFileError('Nejvýše 8 příloh, 2 MB na soubor a 6 MB celkem.');return;}if(next.some(f=>!/[.](pdf|txt|csv|json|md|jpe?g|png|webp)$/i.test(f.name))){setFileError('Nepodporovaný typ přílohy.');return;}setFileError('');setFiles(next);};
   useEffect(()=>{
     try {const saved=sessionStorage.getItem("fc:draft:"+draftKey);if(saved&&!text&&!busy)aui.composer.setText(saved);} catch {}
     // Restore only when the conversation key changes, never during typing.
@@ -43,12 +43,12 @@ function Composer({draftKey,busy,disabled,files,setFiles}:{draftKey:string;busy:
     {fileError&&<small role="alert" className="fc-error">{fileError}</small>}
     <ComposerPrimitive.Input addAttachmentOnPaste={false} onPaste={e=>{const pasted=Array.from(e.clipboardData.files);if(pasted.length){e.preventDefault();add(pasted.map(f=>f.name.includes(".")?f:new File([f],"screenshot."+(f.type==="image/jpeg"?"jpg":f.type==="image/webp"?"webp":"png"),{type:f.type})));}}} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
-      <input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button><span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
+      {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
       {files.length>0&&!text.trim()?<button type="button" className="fc-send" aria-label="Odeslat přílohy" disabled={busy||disabled} onClick={()=>{aui.composer.setText("Zpracuj přiložené soubory.");aui.composer.send();}}><ArrowUp size={23}/></button>:<ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>}
     </div>
   </ComposerPrimitive.Root>;
 }
-export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
+export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean}){
   return <ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}><div className="fc-welcome"><h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1></div></AuiIf>
@@ -57,7 +57,7 @@ export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,
       {error&&<div role="alert" className="fc-error">{error}</div>}
       <ThreadPrimitive.ViewportFooter className="fc-footer">
         <ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>
-        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles}/>
+        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/>
         <p>Fresh AI může chybovat. Ověřuj důležité informace.</p>
       </ThreadPrimitive.ViewportFooter>
     </ThreadPrimitive.Viewport>

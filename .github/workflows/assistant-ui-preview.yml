@@ -21,6 +21,11 @@ on:
       - 'upgrade-*.sql'
       - 'docs/deployment.md'
       - 'chat_connector.py'
+      - 'chat_advisor.py'
+      - 'static/advisor-frame.js'
+      - 'wordpress/**'
+      - 'scripts/package-advisor.py'
+      - 'docs/fresh-advisor-v2.md'
       - 'static/embed-bootstrap.js'
       - 'static/fresh-chat-connector.js'
       - 'templates/embed.html'
@@ -55,6 +60,11 @@ on:
       - 'upgrade-*.sql'
       - 'docs/deployment.md'
       - 'chat_connector.py'
+      - 'chat_advisor.py'
+      - 'static/advisor-frame.js'
+      - 'wordpress/**'
+      - 'scripts/package-advisor.py'
+      - 'docs/fresh-advisor-v2.md'
       - 'static/embed-bootstrap.js'
       - 'static/fresh-chat-connector.js'
       - 'templates/embed.html'
@@ -112,18 +122,26 @@ jobs:
       - name: Python syntax and tests
         run: |
           python -m pip install -r requirements.txt
-          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_attachments.py chat_pdf_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
+          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_advisor.py chat_attachments.py chat_pdf_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
           python scripts/build-brand.py
           node --check static/pwa.js
           node --check static/service-worker.js
           node --test tests/pwa-browser.test.mjs
           python -m unittest discover -s tests -v
           python chat_migrations.py --apply
+          php -l wordpress/fresh-advisor/fresh-advisor.php
+          php -l wordpress/fresh-advisor/updater.php
+          node --check wordpress/fresh-advisor/bridge.js
+          node --check static/advisor-frame.js
+          python scripts/package-advisor.py download/fresh-advisor
           python deploy_check.py
           python scripts/package-release.py preview/release
+          cp -a download/fresh-advisor preview/
           unzip -q preview/release/fresh-chat.zip -d /tmp/fresh-chat-release
           cd /tmp/fresh-chat-release
           python deploy_check.py
+      - name: Real WordPress pilot smoke (mock Engine only)
+        run: bash tests/wp-advisor-smoke.sh
       - name: Exercise actual release installer on disposable target
         run: |
           if ! command -v mariadb-dump && ! command -v mysqldump; then
@@ -183,7 +201,9 @@ jobs:
           test -s static/fresh-chat-ui/style.css
           mkdir -p download
           cp /tmp/fresh-chat-preview/release/fresh-chat.zip /tmp/fresh-chat-preview/release/fresh-chat.sha256 /tmp/fresh-chat-preview/release/manifest.json download/
-          git add -f -- static/fresh-chat-ui static/brand frontend/package-lock.json download/fresh-chat.zip download/fresh-chat.sha256 download/manifest.json
+          mkdir -p download/fresh-advisor
+          cp /tmp/fresh-chat-preview/fresh-advisor/fresh-advisor.zip /tmp/fresh-chat-preview/fresh-advisor/update.json download/fresh-advisor/
+          git add -f -- download/fresh-advisor static/fresh-chat-ui static/brand frontend/package-lock.json download/fresh-chat.zip download/fresh-chat.sha256 download/manifest.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

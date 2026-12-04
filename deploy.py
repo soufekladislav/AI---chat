@@ -11,7 +11,7 @@ def verify_package():
         p=ROOT/name
         if p.resolve()!=p.absolute() or not p.is_relative_to(ROOT) or not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:
             raise RuntimeError("Neplatný soubor balíčku: "+name)
-        if name.startswith(".") and name!=".env.example" or name in (".env",".htaccess") or name.startswith(("tmp/","download/")):
+        if name.startswith(".") and name!=".env.example" or name in (".env",".htaccess") or (name.startswith(("tmp/","download/")) and name not in ("download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json")):
             raise RuntimeError("Nepovolený soubor balíčku: "+name)
     return manifest
 
