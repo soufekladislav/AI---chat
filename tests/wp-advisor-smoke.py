@@ -1,6 +1,7 @@
 """Real WordPress AJAX + MariaDB smoke; paid backend stubbed only."""
 import json,sys,uuid,time,subprocess
 from pathlib import Path
+from http.cookies import SimpleCookie
 import httpx
 root=Path(sys.argv[1])
 fixture=json.loads(Path(sys.argv[2]).read_text())
@@ -43,7 +44,17 @@ try:
         other_cookie={"fresh_advisor_guest":other_res.cookies.get("fresh_advisor_guest")}
         rpc("api",other["actor"],"/api/conversations/"+cid,cookies=other_cookie,expected=404)
         rpc("api",actor,"/api/conversations/"+cid,cookies=other_cookie,expected=403)
-        member_cookies={**fixture["cookies"],**guest_cookie}
+        # Exercise the actual WordPress login, including PHP's cookie encoding.
+        login=client.post("http://127.0.0.1:8089/wp-login.php",headers={"Host":"advisor.example.test","Origin":origin,"Cookie":"wordpress_test_cookie=WP%20Cookie%20check"},data={"log":"advisoradmin","pwd":"Test-only-password-12345","wp-submit":"Log In","redirect_to":origin+"/wp-admin/","testcookie":"1"},follow_redirects=False)
+        assert login.status_code in (302,303),(login.status_code,login.text[:500])
+        auth={}
+        for value in login.headers.get_list("set-cookie"):
+            parsed=SimpleCookie();parsed.load(value)
+            for name,morsel in parsed.items():
+                if morsel.value and (name.startswith("wordpress_sec_") or name.startswith("wordpress_logged_in_")):auth[name]=morsel.value
+        assert any(k.startswith("wordpress_logged_in_") for k in auth),list(auth)
+        client.cookies.clear()
+        member_cookies={**auth,**guest_cookie}
         _,member=rpc("init",cookies=member_cookies)
         assert not member["config"]["guest"],member
         assert member["config"]["canClaimGuest"],member
