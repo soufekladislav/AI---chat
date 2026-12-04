@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "download_url": "https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-advisor/fresh-advisor.zip",
+  "sha256": "4bb7946c595b1d84eb7cb4a8e59cef594aaa3a39c665bd0829c2a6e4b0d62264",
+  "product_url": "https://www.freshcrackers.cz/",
+  "requires": "6.2",
+  "requires_php": "7.4",
+  "description": "Fresh Advisor – webový AI poradce.",
+  "changelog": "0.1.0 – první pilot externího Chatu, párování, branding a historie."
+}
