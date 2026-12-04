@@ -1,5 +1,6 @@
 <?php
 // CI fixture only, NOT distributed in the plugin. Never contact production.
+if(!class_exists('ARC_Premium')){class ARC_Premium{public static function is_child(int $id): bool{return $id===(int)get_option('fa_test_premium');}}}
 add_filter('pre_http_request',function($pre,$args,$url){
     if(strpos($url,'https://chat.freshcrackers.cz/v2/advisor/')!==0)return new WP_Error('test_offline','CI prohibits external HTTP.');
     $payload=json_decode($args['body']??'',true);
@@ -7,7 +8,7 @@ add_filter('pre_http_request',function($pre,$args,$url){
     $response=array('ok'=>true,'version'=>'0.5.0');
     if(substr($url,-4)==='/run'){
         $knowledge=json_encode($payload['knowledge']);
-        if(($payload['engine_key']??'')!=='fae_'.str_repeat('k',43)||strpos($knowledge,'Public backpack')===false||strpos($knowledge,'PRIVATE_SENTINEL')!==false||strpos($knowledge,'LOCKED_SENTINEL')!==false)return new WP_Error('test_scope','Wrong key or knowledge scope');
+        if(($payload['engine_key']??'')!=='fae_'.str_repeat('k',43)||strpos($knowledge,'Public backpack')===false||strpos($knowledge,'PRIVATE_SENTINEL')!==false||strpos($knowledge,'LOCKED_SENTINEL')!==false||strpos($knowledge,'PREMIUM_SENTINEL')!==false||strpos($knowledge,'EXCLUDED_SENTINEL')!==false||strpos($knowledge,'Public backpack guide')===false||strpos($knowledge,'Advisor integration test')===false||($payload['advisor']['scenarios']??'')!=='Backpack: advise first.')return new WP_Error('test_scope','Wrong key or knowledge scope');
         $response['reply']='Verified test answer';
         $response['run_id']='test-run';
     }
