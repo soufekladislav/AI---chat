@@ -15,9 +15,17 @@ if($wpdb->get_var("SHOW TABLES LIKE '".fa_table()."'")!==fa_table())throw new Ru
 $public=wp_insert_post(array('post_type'=>'post','post_status'=>'publish','post_title'=>'Public backpack','post_content'=>'Public backpack source.'));
 $private=wp_insert_post(array('post_type'=>'post','post_status'=>'private','post_title'=>'Backpack PRIVATE_SENTINEL','post_content'=>'PRIVATE_SENTINEL'));
 $locked=wp_insert_post(array('post_type'=>'post','post_status'=>'publish','post_password'=>'test','post_title'=>'Backpack LOCKED_SENTINEL','post_content'=>'LOCKED_SENTINEL'));
+$premium=wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Backpack PREMIUM_SENTINEL','post_content'=>'PREMIUM_SENTINEL'));
+$excluded=wp_insert_post(array('post_type'=>'post','post_status'=>'publish','post_title'=>'Backpack EXCLUDED_SENTINEL','post_content'=>'EXCLUDED_SENTINEL'));
+$auto=wp_insert_post(array('post_type'=>'post','post_status'=>'publish','post_title'=>'Public backpack guide','post_content'=>'A public guide automatically found.'));
+update_option('fa_test_premium',$premium,false);
+$empty=fa_knowledge('test',0);
+if(($empty['site']['name']??'')!=='Advisor integration test'||$empty['sources'])throw new RuntimeException('site identity without sources');
+$markup=fa_html('<span style="color:red" onclick="alert(1)">Hello</span><script>alert(1)</script><img src="https://evil.example/track.png"><img src="https://advisor.example.test/image.png">','welcome');
+if(strpos($markup,'onclick')!==false||strpos($markup,'<script')!==false||strpos($markup,'evil.example')!==false||strpos($markup,'advisor.example.test/image.png')===false)throw new RuntimeException('HTML sanitizer failed');
 update_option('fa_pair',array('site_id'=>'11111111-1111-4111-8111-111111111111','secret'=>str_repeat('a',64)),false);
 update_option('fa_engine_key','fae_'.str_repeat('k',43),false);
-update_option('fa_settings',array_merge(fa_settings(),array('enabled'=>1,'name'=>'Test Paja','claim'=>'Test claim','color'=>'#1268b3','sources'=>implode(',',array($public,$private,$locked)))),false);
+update_option('fa_settings',array_merge(fa_settings(),array('enabled'=>1,'name'=>'Test Paja','claim'=>'Test claim','color'=>'#1268b3','sources'=>implode(',',array($public,$private,$locked,$premium,$excluded)),'source_mode'=>'public','exclude_sources'=>(string)$excluded,'scenarios'=>'Backpack: advise first.','welcome_html'=>'<p><strong>Ahoj!</strong></p>','header_html'=>'<span>Test header</span>','launcher_html'=>'<span style="color:red">Test launcher</span>')),false);
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));

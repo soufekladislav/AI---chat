@@ -30,6 +30,10 @@ try:
         guest_cookie={"fresh_advisor_guest":first.cookies.get("fresh_advisor_guest")}
         assert guest_cookie["fresh_advisor_guest"]
         assert guest["config"]["guest"] and guest["config"]["brand"]["name"]=="Test Paja"
+        assert guest["config"]["brand"]["welcomeHtml"]=="<p><strong>Ahoj!</strong></p>"
+        assert "Test header" in guest["config"]["brand"]["headerHtml"]
+        assert "Test launcher" in guest["config"]["brand"]["launcherHtml"]
+        assert guest["config"]["webSearch"] is False
         assert "secret" not in json.dumps(guest) and "engine_key" not in json.dumps(guest)
         actor=guest["actor"]
         _,thread=rpc("api",actor,"/api/conversations","POST",cookies=guest_cookie)

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.1.0');
+define('FA_VERSION','0.2.0');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -65,7 +65,7 @@ function fa_origin(){
     if(!is_array($p)||($p['scheme']??'')!=='https'||empty($p['host'])||isset($p['port']))return '';
     return 'https://'.strtolower($p['host']);
 }
-function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','width'=>460,'position'=>'right','enabled'=>0));}
+function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','source_mode'=>'selected','exclude_sources'=>'','scenarios'=>'','header_html'=>'','welcome_html'=>'','launcher_html'=>'','web_search'=>0,'width'=>460,'position'=>'right','enabled'=>0));}
 function fa_pair(){return (array)get_option('fa_pair',array());}
 function fa_engine_key(){return defined('FRESH_ADVISOR_ENGINE_KEY')?(string)FRESH_ADVISOR_ENGINE_KEY:(string)get_option('fa_engine_key','');}
 function fa_remote($path,$payload,$secret,$timeout=15){
@@ -81,6 +81,53 @@ function fa_connected(){
     $p=fa_pair();return !empty($p['site_id'])&&!empty($p['secret'])&&fa_origin()&&fa_engine_key();
 }
 function fa_safe_text($value,$length){return mb_substr(sanitize_textarea_field(is_string($value)?$value:''),0,$length,'UTF-8');}
+// Admin-controlled presentation only. Never allow executable markup or form controls.
+function fa_html($value,$slot){
+    if(!is_string($value))return '';
+    $common=array('style'=>true,'class'=>true,'title'=>true);
+    $tags=array();
+    foreach(array('span','strong','b','em','i','small','br','img') as $tag)$tags[$tag]=$common;
+    $tags['img']=array_merge($common,array('src'=>true,'alt'=>true,'width'=>true,'height'=>true));
+    if($slot!=='launcher'){
+        foreach(array('div','p','h2','h3','h4','ul','ol','li') as $tag)$tags[$tag]=$common;
+        $tags['a']=array_merge($common,array('href'=>true,'target'=>true,'rel'=>true));
+    }
+    $html=wp_kses(mb_substr($value,0,6000,'UTF-8'),$tags,array('https','http'));
+    // Images must be public absolute URLs from this site's own origin. Links may be external.
+    $html=preg_replace_callback('/<img\b[^>]*>/i',function($m){
+        if(!preg_match('/\bsrc\s*=\s*(["\'])(.*?)\1/i',$m[0],$src)||!fa_url(html_entity_decode($src[2],ENT_QUOTES,'UTF-8')))return '';
+        return $m[0];
+    },$html);
+    return $html;
+}
+function fa_ids($raw){return array_slice(array_values(array_unique(array_filter(array_map('absint',preg_split('/[\s,;]+/',is_string($raw)?$raw:''))))),0,250);}
+function fa_public_source($post){
+    if(!$post instanceof WP_Post||!in_array($post->post_type,array('post','page','product'),true)||$post->post_status!=='publish'||$post->post_password||!is_post_publicly_viewable($post))return false;
+    $id=(int)$post->ID;
+    if(in_array($id,fa_ids(fa_settings()['exclude_sources']),true))return false;
+    if(class_exists('ARC_Premium')&&is_callable(array('ARC_Premium','is_child'))&&ARC_Premium::is_child($id))return false;
+    foreach(array('woocommerce_myaccount_page_id','woocommerce_cart_page_id','woocommerce_checkout_page_id') as $opt)if($id===(int)get_option($opt,0))return false;
+    // Do not expose source of member-only app pages or dynamic shortcodes.
+    if(preg_match('/\[(?:arc_|ar_|fresh_community|woocommerce_my_account|woocommerce_checkout|woocommerce_cart)/i',$post->post_content))return false;
+    if($post->post_type==='product'){
+        if(!function_exists('wc_get_product'))return false;
+        $product=wc_get_product($id);if(!$product||!$product->is_visible())return false;
+    }
+    // Other membership/security plugins can deny access. Never elevate a denial.
+    return apply_filters('fresh_advisor_public_source',true,$post)===true;
+}
+function fa_source_row($post){
+    if(!fa_public_source($post))return null;
+    $url=fa_url(get_permalink($post));if(!$url)return null;
+    $content=wp_strip_all_tags(strip_shortcodes($post->post_excerpt?:$post->post_content));
+    $row=array('title'=>fa_safe_text($post->post_title,180),'url'=>$url,'type'=>$post->post_type,'excerpt'=>fa_safe_text(html_entity_decode($content,ENT_QUOTES,'UTF-8'),1000));
+    if($post->post_type==='product'){
+        $product=wc_get_product($post->ID);
+        $row['price']=fa_safe_text(html_entity_decode(wp_strip_all_tags($product->get_price_html())),120);
+        $row['in_stock']=$product->is_in_stock();
+    }
+    return $row;
+}
 add_action('admin_menu',function(){add_menu_page('Fresh Advisor','Fresh Advisor','manage_options','fresh-advisor','fa_admin','dashicons-format-chat');});
 function fa_admin(){
     if(!current_user_can('manage_options'))return;
@@ -113,8 +160,12 @@ function fa_admin(){
             $new['avatar']=absint($_POST['avatar']??0);
             $new['width']=max(360,min(640,absint($_POST['width']??460)));
             $new['position']=($_POST['position']??'')==='left'?'left':'right';
-            $ids=array_values(array_unique(array_filter(array_map('absint',preg_split('/[\s,;]+/',wp_unslash($_POST['sources']??''))))));
-            $new['sources']=implode(',',array_slice($ids,0,250));
+            $new['sources']=implode(',',fa_ids(wp_unslash($_POST['sources']??'')));
+            $new['exclude_sources']=implode(',',fa_ids(wp_unslash($_POST['exclude_sources']??'')));
+            $new['source_mode']=($_POST['source_mode']??'')==='public'&&!empty($_POST['public_confirm'])?'public':'selected';
+            $new['scenarios']=fa_safe_text(wp_unslash($_POST['scenarios']??''),3000);
+            foreach(array('header','welcome','launcher') as $slot)$new[$slot.'_html']=fa_html(wp_unslash($_POST[$slot.'_html']??''),$slot);
+            $new['web_search']=!empty($_POST['web_search'])?1:0;
             $new['enabled']=!empty($_POST['enabled'])&&fa_connected()?1:0;
             update_option('fa_settings',$new,false);
             $notice='Nastavení uloženo.';
@@ -139,10 +190,19 @@ function fa_admin(){
     <tr><th>Barva</th><td><input type="color" name="color" value="<?php echo esc_attr($s['color']);?>"></td></tr>
     <tr><th>Umístění okna</th><td><select name="position"><option value="right" <?php selected($s['position'],'right');?>>Vpravo</option><option value="left" <?php selected($s['position'],'left');?>>Vlevo</option></select> · šířka <input type="number" min="360" max="640" name="width" value="<?php echo esc_attr($s['width']);?>"> px</td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
-    <tr><th>Veřejné znalosti</th><td><textarea name="sources" rows="4" class="large-text" placeholder="123, 456, 789"><?php echo esc_textarea($s['sources']);?></textarea><p class="description">Pilot: ID veřejných stránek, článků a produktů, které smí poradce používat. Max. 250. Nevkládej chráněný, Premium ani osobní obsah. Používají se pouze publikované položky bez hesla; ruční výběr je záměrný.</p></td></tr>
+    <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků; podle dotazu se použijí nejrelevantnější řádky v limitu kontextu modelu.</p></td></tr>
+    <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko') as $slot=>$label):?>
+    <tr><th><?php echo esc_html($label);?></th><td><textarea name="<?php echo esc_attr($slot);?>_html" class="large-text code" rows="5"><?php echo esc_textarea($s[$slot.'_html']);?></textarea><p class="description">Volitelné. Bezpečné HTML, formátování, inline styly a obrázky z tohoto webu. Prázdné = původní vzhled. Bez skriptů, formulářů a obsluh událostí. <?php echo $slot==='launcher'?'Obsah tlačítka se stále otevírá jedním kliknutím.':'Ovládací prvky chatu zůstávají standardní.';?></p></td></tr>
+    <?php endforeach;?>
+    <tr><th>Znalostní zdroje</th><td><select name="source_mode"><option value="selected" <?php selected($s['source_mode'],'selected');?>>Pouze vybrané veřejné zdroje</option><option value="public" <?php selected($s['source_mode'],'public');?>>Automaticky vyhledávat veřejné články, stránky a produkty</option></select><p><label><input type="checkbox" name="public_confirm" value="1" <?php checked($s['source_mode'],'public');?>> Potvrzuji, že automatický režim smí používat publikovaný veřejný obsah. Případné další členské ochrany musím vyloučit.</label></p>
+    <p>Název, adresa a popis webu se předávají vždy. Zdroje vybereš podle názvu:</p>
+    <select id="fa-source-picker"><option value="">Vyber stránku, článek či produkt…</option><?php foreach(get_posts(array('post_type'=>array('page','post','product'),'post_status'=>'publish','has_password'=>false,'numberposts'=>250,'orderby'=>'modified','suppress_filters'=>false)) as $post):if(!fa_public_source($post))continue;?><option value="<?php echo esc_attr($post->ID);?>"><?php echo esc_html($post->post_title.' ['.$post->post_type.' #'.$post->ID.']');?></option><?php endforeach;?></select> <button type="button" class="button" id="fa-add-source">Přidat zdroj</button>
+    <textarea id="fa-sources" name="sources" rows="3" class="large-text" placeholder="123, 456, 789"><?php echo esc_textarea($s['sources']);?></textarea>
+    <label>Vyloučené zdroje (ID)<input name="exclude_sources" class="large-text" value="<?php echo esc_attr($s['exclude_sources']);?>"></label><p class="description">Fresh Community Premium podstránky, neveřejné a heslem chráněné položky i účtové stránky WooCommerce jsou automaticky vyloučené. Další pluginy mohou odmítnout přístup filtrem fresh_advisor_public_source. Automatický režim nezaručuje rozpoznání každého externího paywallu.</p></td></tr>
+    <tr><th>Internet</th><td><label><input type="checkbox" name="web_search" value="1" <?php checked($s['web_search'],1);?>> Nabídnout návštěvníkům vyhledávání na internetu (pokud je aktivní centrální konektor)</label><p class="description">Vyhledávání vyžaduje samostatný klíč vyhledávací služby v Fresh Chatu; použije se jen při výslovném zapnutí návštěvníkem. Dotaz se předává externí službě. Obecné znalosti modelu fungují i bez něj.</p></td></tr>
     <tr><th>Aktivace</th><td><label><input name="enabled" type="checkbox" value="1" <?php checked($s['enabled'],1);?>> Zobrazovat plovoucího poradce na webu</label><p class="description">Provozní limity nastav v superadministraci Chatu. Pilot je textový. Hosté: dočasná historie; přihlášení: historie v účtu tohoto webu.</p></td></tr></table>
     <?php submit_button('Uložit nastavení');?></form></div>
-    <script>document.getElementById('fa-media').addEventListener('click',function(){const picker=wp.media({title:'Avatar poradce',library:{type:'image'},multiple:false});picker.on('select',function(){document.getElementById('fa-avatar').value=picker.state().get('selection').first().get('id');});picker.open();});</script>
+    <script>document.getElementById('fa-add-source').addEventListener('click',function(){const id=document.getElementById('fa-source-picker').value;const field=document.getElementById('fa-sources');if(id)field.value=Array.from(new Set(field.value.split(/[\s,;]+/).filter(Boolean).concat(id))).join(', ');});document.getElementById('fa-media').addEventListener('click',function(){const picker=wp.media({title:'Avatar poradce',library:{type:'image'},multiple:false});picker.on('select',function(){document.getElementById('fa-avatar').value=picker.state().get('selection').first().get('id');});picker.open();});</script>
     <?php
 }
 function fa_uuid($id){return is_string($id)&&preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D',$id);}
@@ -152,7 +212,7 @@ function fa_url($url){
 }
 function fa_brand(){
     $s=fa_settings();$avatar=$s['avatar']?wp_get_attachment_image_url($s['avatar'],'thumbnail'):'';
-    return array('name'=>$s['name'],'claim'=>$s['claim'],'color'=>$s['color'],'avatar'=>fa_url($avatar));
+    return array('name'=>$s['name'],'claim'=>$s['claim'],'color'=>$s['color'],'avatar'=>fa_url($avatar),'origin'=>fa_origin(),'headerHtml'=>fa_html($s['header_html'],'header'),'welcomeHtml'=>fa_html($s['welcome_html'],'welcome'),'launcherHtml'=>fa_html($s['launcher_html'],'launcher'));
 }
 function fa_persona(){ $s=fa_settings();return array('assistant_name'=>$s['name'],'avatar_key'=>'partak','greeting'=>$s['greeting']); }
 function fa_guest($create=false){
@@ -177,31 +237,42 @@ function fa_login_url(){
     return fa_url($url)?:fa_url(wp_login_url(home_url('/')));
 }
 function fa_knowledge($message,$page_id){
-    $s=fa_settings();$ids=array_slice(array_filter(array_map('absint',explode(',',$s['sources']))),0,250);
-    $items=array();$page=null;
-    if(!$ids)return array('page'=>null,'sources'=>array(),'note'=>'Web neposkytl veřejné znalosti.');
-    // Explicit, owner-selected public IDs; no user-specific or Premium data.
-    $posts=get_posts(array('post__in'=>$ids,'post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'numberposts'=>250,'suppress_filters'=>false));
+    $s=fa_settings();$ids=fa_ids($s['sources']);$auto=$s['source_mode']==='public';
+    $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/','language'=>fa_safe_text(get_bloginfo('language'),20));
+    $args=array('post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'suppress_filters'=>false);
+    $posts=array();$page=null;
+    if($ids)$posts=get_posts(array_merge($args,array('post__in'=>$ids,'numberposts'=>250)));
+    if($auto){
+        // Bounded live WP search, no crawl, no private APIs or user data.
+        $query=fa_safe_text(preg_replace('/^\/web\s+/i','',$message),200);
+        $terms=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($query),-1,PREG_SPLIT_NO_EMPTY);
+        $stop=array('jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and');
+        $terms=array_slice(array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);}))),0,4);
+        foreach($terms as $term)$posts=array_merge($posts,get_posts(array_merge($args,array('s'=>$term,'numberposts'=>15))));
+        // Site overview and broad questions have a useful public baseline even without keyword hits.
+        $posts=array_merge($posts,get_posts(array_merge($args,array('numberposts'=>20,'orderby'=>'modified'))));
+    }
+    if($page_id&&($auto||in_array($page_id,$ids,true)))$page=fa_source_row(get_post($page_id));
+    // Public page identity only when approved by selected/auto policy, no browser-supplied title/body.
     $words=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($message),-1,PREG_SPLIT_NO_EMPTY);
+    $items=array();$seen=array();
     foreach($posts as $post){
-        if(!in_array((int)$post->ID,$ids,true)||$post->post_status!=='publish'||$post->post_password||!is_post_publicly_viewable($post))continue;
-        $url=fa_url(get_permalink($post));if(!$url)continue;
-        $title=fa_safe_text($post->post_title,180);
-        $excerpt=mb_substr(wp_strip_all_tags(strip_shortcodes($post->post_excerpt?:$post->post_content)),0,650);
-        $row=array('title'=>$title,'url'=>$url,'type'=>$post->post_type,'excerpt'=>$excerpt);
-        if($post->post_type==='product'){
-            if(!function_exists('wc_get_product'))continue;
-            $product=wc_get_product($post->ID);if(!$product||!$product->is_visible())continue;
-            $row['price']=fa_safe_text(html_entity_decode(wp_strip_all_tags($product->get_price_html())),120);
-            $row['in_stock']=$product->is_in_stock();
+        if(isset($seen[$post->ID]))continue;$seen[$post->ID]=true;
+        $row=fa_source_row($post);if(!$row)continue;
+        $score=0;$title=mb_strtolower($row['title']);$hay=mb_strtolower($row['excerpt']);
+        foreach(array_slice(array_unique($words),0,25) as $word)if(mb_strlen($word)>=3){
+            if(mb_strpos($title,$word)!==false)$score+=3;
+            if(mb_strpos($hay,$word)!==false)$score++;
         }
-        if((int)$post->ID===$page_id)$page=$row;
-        $score=0;$hay=mb_strtolower($title.' '.$excerpt);
-        foreach(array_slice(array_unique($words),0,25) as $word)if(mb_strlen($word)>=3&&mb_strpos($hay,$word)!==false)$score++;
-        if($score)$items[]=array('score'=>$score,'data'=>$row);
+        if((int)$post->ID===$page_id)$score+=4;
+        $items[]=array('score'=>$score,'data'=>$row);
     }
     usort($items,function($a,$b){return $b['score']<=>$a['score'];});
-    return array('page'=>$page,'sources'=>array_map(function($x){return $x['data'];},array_slice($items,0,5)),'note'=>'Pouze vybrané veřejné zdroje, aktuální při dotazu.');
+    $sources=array_map(function($x){return $x['data'];},array_slice($items,0,5));
+    $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
+    // Keep payload below the central byte cap even for non-ASCII text.
+    while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['sources']))array_pop($out['sources']);
+    return $out;
 }
 function fa_fail($message,$status=400){wp_send_json(array('ok'=>false,'error'=>$message),$status);}
 function fa_ok($data=array()){wp_send_json(array_merge(array('ok'=>true),$data));}
@@ -223,7 +294,7 @@ function fa_rpc(){
     if($op==='init'){
         $remote=fa_remote('/v2/advisor/status',fa_site_payload(),fa_pair()['secret']);
         if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
-        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
+        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
     }
     if($op!=='api'||!is_string($input['actor']??null)||!hash_equals($actor['hash'],$input['actor']))fa_fail('Identita se změnila. Otevři chat znovu.',403);
     $path=$input['path']??'';$method=$input['method']??'';$data=is_array($input['body']??null)?$input['body']:array();
@@ -302,7 +373,7 @@ function fa_rpc(){
         if($wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>$rid,'title'=>$title,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash']))===false){$wpdb->query('ROLLBACK');fa_fail('Požadavek nelze bezpečně uložit.',503);}
         if($wpdb->query('COMMIT')===false)fa_fail('Uložení požadavku nebylo potvrzeno.',503);
         $settings=fa_settings();
-        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>array_slice($history_before,-10),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0)),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'])));
+        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>array_slice($history_before,-10),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0)),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
         // No paid call is retried automatically, even if the HTTP response is lost.
         $remote=fa_remote('/v2/advisor/run',$payload,fa_pair()['secret'],115);
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);
@@ -321,7 +392,7 @@ add_action('wp_enqueue_scripts',function(){
     if(!fa_settings()['enabled']||!fa_connected()||is_admin()||!extension_loaded('mbstring'))return;
     $ajax=fa_url(admin_url('admin-ajax.php'));if(!$ajax)return;
     wp_enqueue_script('fresh-advisor-bridge',plugins_url('bridge.js',__FILE__),array(),FA_VERSION,true);
-    $cfg=array('siteId'=>fa_pair()['site_id'],'chatOrigin'=>FA_CHAT,'ajax'=>$ajax.'?action=fresh_advisor_rpc','brand'=>array_merge(fa_brand(),array('width'=>fa_settings()['width'],'position'=>fa_settings()['position'])),'pageId'=>is_singular()?get_queried_object_id():0);
+    $cfg=array('siteId'=>fa_pair()['site_id'],'chatOrigin'=>FA_CHAT,'ajax'=>$ajax.'?action=fresh_advisor_rpc','brand'=>array_merge(fa_brand(),array('width'=>fa_settings()['width'],'position'=>fa_settings()['position'])),'pageId'=>is_singular()?get_queried_object_id():(is_home()?absint(get_option('page_for_posts',0)):0));
     wp_add_inline_script('fresh-advisor-bridge','window.FreshAdvisorConfig='.wp_json_encode($cfg,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
 });
 add_action('delete_user',function($uid){
