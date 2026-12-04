@@ -122,7 +122,7 @@ jobs:
       - name: Python syntax and tests
         run: |
           python -m pip install -r requirements.txt
-          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_attachments.py chat_pdf_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
+          python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_advisor.py chat_attachments.py chat_pdf_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
           python scripts/build-brand.py
           node --check static/pwa.js
           node --check static/service-worker.js

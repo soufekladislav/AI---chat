@@ -106,7 +106,10 @@ def register_routes(app):
     @admin_required
     def advisors():
         rows=store.fetchall("""SELECT s.*, (SELECT COUNT(*) FROM chat_advisor_runs r WHERE r.site_id=s.id AND r.created_at>=UTC_DATE()) AS today,
-            (SELECT COUNT(*) FROM chat_advisor_runs r WHERE r.site_id=s.id) AS runs FROM chat_advisor_sites s ORDER BY created_at DESC""")
+            (SELECT COUNT(*) FROM chat_advisor_runs r WHERE r.site_id=s.id) AS runs,
+            (SELECT COUNT(*) FROM chat_advisor_runs r WHERE r.site_id=s.id AND r.state IN ('unknown','pending')) AS uncertain,
+            (SELECT COALESCE(SUM(cost_microusd),0) FROM chat_advisor_runs r WHERE r.site_id=s.id) AS known_cost
+            FROM chat_advisor_sites s ORDER BY created_at DESC""")
         return render_template("admin_advisors.html",sites=rows)
     @app.post("/admin/advisors/pair")
     @admin_required

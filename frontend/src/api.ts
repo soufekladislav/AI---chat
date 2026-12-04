@@ -1,5 +1,5 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {advisor?:boolean;guest?:boolean;brand?:{name:string;claim:string;color:string;avatar:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
+export type Config = {advisor?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;avatar:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
 export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[]}|null;request_state?:"pending"|"completed"|"unknown"|null};
@@ -49,5 +49,6 @@ export function makeApi(config:Config) {
     },
     status:()=>request<{engine_ok:boolean;authorization_verified:boolean;credits_verified:boolean}>("/api/status"),
     checkContext:()=>request("/api/context"),
+    claimGuest:()=>request<{moved:number}>("/api/advisor/claim",{method:"POST",body:JSON.stringify({confirmed:true})}),
   };
 }

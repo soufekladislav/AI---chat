@@ -8,7 +8,7 @@ import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
 const embedded=Boolean(config.accessToken)||Boolean(config.advisor);
-if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color))document.documentElement.style.setProperty("--fc-advisor-color",config.brand.color);
+if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color)){const color=config.brand.color;const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));document.documentElement.style.setProperty("--fc-advisor-color",color);document.documentElement.style.setProperty("--fc-advisor-ink",.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#17251a":"#fff");}
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
@@ -30,6 +30,7 @@ function App(){
   const [collapsed,setCollapsed]=useState(false);
   const [status,setStatus]=useState<"checking"|"online"|"offline"|"unverified">("checking");
   const [revoked,setRevoked]=useState(false);
+  const [canClaim,setCanClaim]=useState(Boolean(config.canClaimGuest));
   const [epoch,setEpoch]=useState(0);
   const [unsent,setUnsent]=useState("");
   const active=useRef<string|null>(null);
@@ -117,6 +118,7 @@ function App(){
       await refresh();
     }catch(e){setError(String(e));}finally{pending.current=false;setLoading(false);}
   };
+  const claimGuest=async()=>{if(busy||loading||!confirm("Převést dočasné rozhovory z tohoto prohlížeče do tvého přihlášeného účtu?"))return;setLoading(true);try{await api.claimGuest();setCanClaim(false);const list=await refresh();await select(list[0]?.id||null);}catch(e){setError(String(e));}finally{setLoading(false);}};
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
   if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
   return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor":"")+(config.guest?" fc-guest":"")}>
@@ -140,6 +142,7 @@ function App(){
       </header>
       {(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
       {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
+      {config.advisor&&canClaim&&<div className="fc-advisor-login"><button type="button" disabled={busy||loading} onClick={()=>void claimGuest()}>Převzít dočasné rozhovory</button></div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}

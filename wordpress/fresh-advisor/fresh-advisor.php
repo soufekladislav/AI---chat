@@ -38,7 +38,8 @@ function fa_activate(){
         created_at datetime NOT NULL,
         updated_at datetime NOT NULL,
         PRIMARY KEY  (id),
-        KEY owner_idx (owner,updated_at)
+        KEY owner_idx (owner,updated_at),
+        KEY guest_cleanup (kind,updated_at)
     ) ENGINE=InnoDB $charset;");
     if(!get_option('fa_installation_id'))add_option('fa_installation_id',wp_generate_uuid4(),'','no');
     if(!wp_next_scheduled('fa_cleanup'))wp_schedule_event(time()+3600,'hourly','fa_cleanup');
@@ -47,16 +48,24 @@ register_activation_hook(__FILE__,'fa_activate');
 register_deactivation_hook(__FILE__,function(){wp_clear_scheduled_hook('fa_cleanup');});
 add_action('fa_cleanup',function(){
     global $wpdb;
-    $wpdb->query("DELETE FROM ".fa_table()." WHERE kind='guest' AND updated_at < UTC_TIMESTAMP()-INTERVAL 1 DAY AND pending IS NULL");
-    // A process may have died during a paid call. Preserve receipt and never retry it.
-    $wpdb->query("UPDATE ".fa_table()." SET pending=NULL WHERE pending IS NOT NULL AND updated_at < UTC_TIMESTAMP()-INTERVAL 15 MINUTE");
+    $table=fa_table();
+    // If a PHP process died during a paid call, mark its receipt unknown before unlocking.
+    $rows=$wpdb->get_results("SELECT id,pending,messages FROM $table WHERE pending IS NOT NULL AND updated_at < UTC_TIMESTAMP()-INTERVAL 15 MINUTE LIMIT 100",ARRAY_A);
+    foreach($rows as $row){
+        $messages=fa_messages($row);
+        foreach($messages as &$m)if(($m['id']??'')===$row['pending'])$m['request_state']='unknown';
+        unset($m);
+        $wpdb->update($table,array('messages'=>wp_json_encode($messages),'pending'=>null),array('id'=>$row['id'],'pending'=>$row['pending']));
+    }
+    $wpdb->query("DELETE FROM $table WHERE kind='guest' AND updated_at < UTC_TIMESTAMP()-INTERVAL 1 DAY AND pending IS NULL");
+
 });
 function fa_origin(){
     $p=wp_parse_url(home_url('/'));
     if(!is_array($p)||($p['scheme']??'')!=='https'||empty($p['host'])||isset($p['port']))return '';
     return 'https://'.strtolower($p['host']);
 }
-function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','enabled'=>0));}
+function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','width'=>460,'position'=>'right','enabled'=>0));}
 function fa_pair(){return (array)get_option('fa_pair',array());}
 function fa_engine_key(){return defined('FRESH_ADVISOR_ENGINE_KEY')?(string)FRESH_ADVISOR_ENGINE_KEY:(string)get_option('fa_engine_key','');}
 function fa_remote($path,$payload,$secret,$timeout=15){
@@ -71,10 +80,11 @@ function fa_site_payload(){ $p=fa_pair();return array('site_id'=>$p['site_id']??
 function fa_connected(){
     $p=fa_pair();return !empty($p['site_id'])&&!empty($p['secret'])&&fa_origin()&&fa_engine_key();
 }
-function fa_safe_text($value,$length){return mb_substr(sanitize_textarea_field(is_string($value)?$value:''),0,$length);}
+function fa_safe_text($value,$length){return mb_substr(sanitize_textarea_field(is_string($value)?$value:''),0,$length,'UTF-8');}
 add_action('admin_menu',function(){add_menu_page('Fresh Advisor','Fresh Advisor','manage_options','fresh-advisor','fa_admin','dashicons-format-chat');});
 function fa_admin(){
     if(!current_user_can('manage_options'))return;
+    if(!extension_loaded('mbstring')){echo '<div class="notice notice-error"><p>Fresh Advisor vyžaduje rozšíření PHP mbstring.</p></div>';return;}
     $notice='';
     if($_SERVER['REQUEST_METHOD']==='POST'){
         check_admin_referer('fa_admin');
@@ -101,6 +111,8 @@ function fa_admin(){
             if(!$new['name'])$new['name']='Fresh Advisor';
             $new['color']=sanitize_hex_color(wp_unslash($_POST['color']??''))?:'#587900';
             $new['avatar']=absint($_POST['avatar']??0);
+            $new['width']=max(360,min(640,absint($_POST['width']??460)));
+            $new['position']=($_POST['position']??'')==='left'?'left':'right';
             $ids=array_values(array_unique(array_filter(array_map('absint',preg_split('/[\s,;]+/',wp_unslash($_POST['sources']??''))))));
             $new['sources']=implode(',',array_slice($ids,0,250));
             $new['enabled']=!empty($_POST['enabled'])&&fa_connected()?1:0;
@@ -125,6 +137,7 @@ function fa_admin(){
     <tr><th><label for="fa-<?php echo esc_attr($k);?>"><?php echo esc_html($label);?></label></th><td><textarea class="large-text" rows="<?php echo in_array($k,array('tone','instruction'),true)?4:2;?>" id="fa-<?php echo esc_attr($k);?>" name="<?php echo esc_attr($k);?>"><?php echo esc_textarea($s[$k]);?></textarea></td></tr>
     <?php endforeach;?>
     <tr><th>Barva</th><td><input type="color" name="color" value="<?php echo esc_attr($s['color']);?>"></td></tr>
+    <tr><th>Umístění okna</th><td><select name="position"><option value="right" <?php selected($s['position'],'right');?>>Vpravo</option><option value="left" <?php selected($s['position'],'left');?>>Vlevo</option></select> · šířka <input type="number" min="360" max="640" name="width" value="<?php echo esc_attr($s['width']);?>"> px</td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
     <tr><th>Veřejné znalosti</th><td><textarea name="sources" rows="4" class="large-text" placeholder="123, 456, 789"><?php echo esc_textarea($s['sources']);?></textarea><p class="description">Pilot: ID veřejných stránek, článků a produktů, které smí poradce používat. Max. 250. Nevkládej chráněný, Premium ani osobní obsah. Používají se pouze publikované položky bez hesla; ruční výběr je záměrný.</p></td></tr>
     <tr><th>Aktivace</th><td><label><input name="enabled" type="checkbox" value="1" <?php checked($s['enabled'],1);?>> Zobrazovat plovoucího poradce na webu</label><p class="description">Provozní limity nastav v superadministraci Chatu. Pilot je textový. Hosté: dočasná historie; přihlášení: historie v účtu tohoto webu.</p></td></tr></table>
@@ -142,8 +155,7 @@ function fa_brand(){
     return array('name'=>$s['name'],'claim'=>$s['claim'],'color'=>$s['color'],'avatar'=>fa_url($avatar));
 }
 function fa_persona(){ $s=fa_settings();return array('assistant_name'=>$s['name'],'avatar_key'=>'partak','greeting'=>$s['greeting']); }
-function fa_actor($create=false){
-    if(is_user_logged_in())return array('kind'=>'member','hash'=>hash_hmac('sha256','member:'.get_current_user_id(),wp_salt('auth')));
+function fa_guest($create=false){
     $raw=$_COOKIE['fresh_advisor_guest']??'';
     if(!is_string($raw)||!preg_match('/^[a-f0-9]{64}$/D',$raw)){
         if(!$create)return null;
@@ -151,6 +163,14 @@ function fa_actor($create=false){
         setcookie('fresh_advisor_guest',$raw,array('expires'=>time()+86400,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax'));
     }
     return array('kind'=>'guest','hash'=>hash_hmac('sha256','guest:'.$raw,wp_salt('auth')));
+}
+function fa_actor($create=false){
+    if(is_user_logged_in())return array('kind'=>'member','hash'=>hash_hmac('sha256','member:'.get_current_user_id(),wp_salt('auth')));
+    return fa_guest($create);
+}
+function fa_guest_count(){
+    global $wpdb;$guest=fa_guest(false);if(!$guest)return 0;
+    return (int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM ".fa_table()." WHERE owner=%s AND kind='guest' AND updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY",$guest['hash']));
 }
 function fa_login_url(){
     $url=function_exists('wc_get_page_permalink')?wc_get_page_permalink('myaccount'):wp_login_url(home_url('/'));
@@ -194,7 +214,7 @@ function fa_rpc(){
     global $wpdb;
     nocache_headers();
     if($_SERVER['REQUEST_METHOD']!=='POST'||!fa_origin()||($_SERVER['HTTP_ORIGIN']??'')!==fa_origin())fa_fail('Nepovolený původ.',403);
-    if(!fa_settings()['enabled']||!fa_connected())fa_fail('Poradce není aktivní.',403);
+    if(!fa_settings()['enabled']||!fa_connected()||!extension_loaded('mbstring'))fa_fail('Poradce není aktivní.',403);
     if((int)($_SERVER['CONTENT_LENGTH']??0)>70000)fa_fail('Příliš velký požadavek.',413);
     $input=json_decode(file_get_contents('php://input'),true);
     if(!is_array($input))fa_fail('Neplatný požadavek.');
@@ -203,7 +223,7 @@ function fa_rpc(){
     if($op==='init'){
         $remote=fa_remote('/v2/advisor/status',fa_site_payload(),fa_pair()['secret']);
         if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
-        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'guest'=>$actor['kind']==='guest','loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
+        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
     }
     if($op!=='api'||!is_string($input['actor']??null)||!hash_equals($actor['hash'],$input['actor']))fa_fail('Identita se změnila. Otevři chat znovu.',403);
     $path=$input['path']??'';$method=$input['method']??'';$data=is_array($input['body']??null)?$input['body']:array();
@@ -216,6 +236,20 @@ function fa_rpc(){
         fa_ok(array('engine_ok'=>true,'authorization_verified'=>true,'credits_verified'=>false));
     }
     $table=fa_table();
+    if($route==='/api/advisor/claim'&&$method==='POST'){
+        if($actor['kind']!=='member'||($data['confirmed']??false)!==true)fa_fail('Převod vyžaduje přihlášení a potvrzení.',403);
+        $guest=fa_guest(false);if(!$guest)fa_fail('Dočasná historie není dostupná.',404);
+        if($wpdb->query('START TRANSACTION')===false)fa_fail('Historie není dostupná.',503);
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT id,pending FROM $table WHERE owner=%s AND kind='guest' AND updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY FOR UPDATE",$guest['hash']),ARRAY_A);
+        if(!$rows){$wpdb->query('ROLLBACK');fa_fail('Dočasná historie není dostupná.',404);}
+        foreach($rows as $row)if($row['pending']){$wpdb->query('ROLLBACK');fa_fail('Počkej na dokončení předchozího požadavku.',409);}
+        $count=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE owner=%s",$actor['hash']));
+        if($count+count($rows)>100){$wpdb->query('ROLLBACK');fa_fail('Překročen limit historie.',429);}
+        $moved=$wpdb->query($wpdb->prepare("UPDATE $table SET owner=%s,kind='member' WHERE owner=%s AND kind='guest' AND pending IS NULL AND updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY",$actor['hash'],$guest['hash']));
+        if($moved!==count($rows)||$wpdb->query('COMMIT')===false){$wpdb->query('ROLLBACK');fa_fail('Převod nebyl potvrzen.',503);}
+        setcookie('fresh_advisor_guest','',array('expires'=>time()-3600,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax'));
+        fa_ok(array('moved'=>$moved));
+    }
     if($route==='/api/conversations'){
         if($method==='GET'){
             parse_str($parsed['query']??'',$query);
@@ -225,6 +259,8 @@ function fa_rpc(){
             fa_ok(array('conversations'=>$rows));
         }
         if($method==='POST'){
+            // Keep a finite amount of guest storage even if cookies are repeatedly reset.
+            if($actor['kind']==='guest'&&(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE kind='guest'")>=1000)fa_fail('Kapacita dočasných rozhovorů je vyčerpána.',429);
             $count=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE owner=%s",$actor['hash']));
             if($count>=($actor['kind']==='guest'?5:100))fa_fail('Limit rozhovorů. Smaž starší konverzaci.',429);
             $id=wp_generate_uuid4();$now=gmdate('Y-m-d H:i:s');
@@ -254,7 +290,7 @@ function fa_rpc(){
         $id=$data['conversation_id']??'';$rid=$data['request_id']??'';$message=$data['message']??'';
         if(!fa_uuid($id)||!fa_uuid($rid)||!is_string($message)||!trim($message)||mb_strlen($message)>4000)fa_fail('Neplatná zpráva.');
         $message=trim($message);
-        $wpdb->query('START TRANSACTION');
+        if($wpdb->query('START TRANSACTION')===false)fa_fail('Historie není dostupná.',503);
         $row=fa_get_thread($id,$actor,true);
         if(!$row||$row['archived']||$row['pending']){$wpdb->query('ROLLBACK');fa_fail('Rozhovor není dostupný nebo se již zpracovává.',409);}
         $history=fa_messages($row);
@@ -282,10 +318,10 @@ function fa_rpc(){
 add_action('wp_ajax_fresh_advisor_rpc','fa_rpc');
 add_action('wp_ajax_nopriv_fresh_advisor_rpc','fa_rpc');
 add_action('wp_enqueue_scripts',function(){
-    if(!fa_settings()['enabled']||!fa_connected()||is_admin())return;
+    if(!fa_settings()['enabled']||!fa_connected()||is_admin()||!extension_loaded('mbstring'))return;
     $ajax=fa_url(admin_url('admin-ajax.php'));if(!$ajax)return;
     wp_enqueue_script('fresh-advisor-bridge',plugins_url('bridge.js',__FILE__),array(),FA_VERSION,true);
-    $cfg=array('siteId'=>fa_pair()['site_id'],'chatOrigin'=>FA_CHAT,'ajax'=>$ajax.'?action=fresh_advisor_rpc','brand'=>fa_brand(),'pageId'=>is_singular()?get_queried_object_id():0);
+    $cfg=array('siteId'=>fa_pair()['site_id'],'chatOrigin'=>FA_CHAT,'ajax'=>$ajax.'?action=fresh_advisor_rpc','brand'=>array_merge(fa_brand(),array('width'=>fa_settings()['width'],'position'=>fa_settings()['position'])),'pageId'=>is_singular()?get_queried_object_id():0);
     wp_add_inline_script('fresh-advisor-bridge','window.FreshAdvisorConfig='.wp_json_encode($cfg,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
 });
 add_action('delete_user',function($uid){
