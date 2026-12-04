@@ -164,6 +164,8 @@ def register_routes(app):
         # Recheck expiry with database clock before any external request.
         allowed=store.fetchone("SELECT id FROM chat_advisor_sites WHERE id=%s AND pair_expires>UTC_TIMESTAMP() AND pair_hash=%s",(site["id"],sha(code)))
         if not allowed:return error("Párovací kód vypršel.",403)
+        duplicate=store.fetchone("SELECT id FROM chat_advisor_sites WHERE installation_id=%s AND id<>%s",(d["installation_id"],site["id"]))
+        if duplicate:return error("ID instalace patří jinému webu. Klon potřebuje nové ID.",409)
         try:status=verify_engine(key)
         except Exception:return error("Engine není dostupný.",503)
         if status!=200:return error("Engine klíč není ověřený nebo chybí kredity.",402 if status==402 else 403)
@@ -220,7 +222,10 @@ def register_routes(app):
             if result.get("status")!="completed" or not isinstance(result.get("output"),str) or not result["output"]:
                 finish(site,d,"failed",result);return error("AI odpověď nebyla dokončena.",502)
             if not isinstance(result.get("credits"),dict) or result["credits"].get("billing_applied") is not True:
-                finish(site,d,"unknown",result);return error("Vyúčtování nebylo potvrzeno. Provoz pozastav a ověř konektor.",502)
+                finish(site,d,"unknown",result)
+                with store.transaction() as cur:
+                    cur.execute("UPDATE chat_advisor_sites SET enabled=0 WHERE id=%s AND secret_hash=%s AND engine_hash=%s",(site["id"],site["secret_hash"],site["engine_hash"]))
+                return error("Vyúčtování nebylo potvrzeno. Provoz byl pozastaven; ověř konektor.",502)
             finish(site,d,"completed",result)
             if not site_auth(d):return error("Připojení bylo mezitím zrušeno.",403)
             return jsonify(ok=True,reply=result["output"][:16000],run_id=bounded(result.get("run_id"),80))

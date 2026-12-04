@@ -21,7 +21,7 @@ function CopyAction(){
 }
 function UserMessage(){
   const state=useAuiState(s=>s.message.metadata.custom?.requestState);
-  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble"><MessagePrimitive.Parts/></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
 function AssistantMessage(){
   return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">

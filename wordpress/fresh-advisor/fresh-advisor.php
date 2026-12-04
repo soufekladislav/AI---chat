@@ -306,7 +306,7 @@ function fa_rpc(){
         // No paid call is retried automatically, even if the HTTP response is lost.
         $remote=fa_remote('/v2/advisor/run',$payload,fa_pair()['secret'],115);
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);
-        $history[count($history)-1]['request_state']=$success?'completed':'unknown';
+        $history[count($history)-1]['request_state']=$success?'completed':(in_array((int)$remote['status'],array(400,402,403,429),true)?'failed':'unknown');
         if($success)$history[]=array('id'=>wp_generate_uuid4(),'role'=>'assistant','content'=>$remote['data']['reply'],'created_at'=>gmdate('c'));
         $saved=$wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>null,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash'],'pending'=>$rid));
         if($saved!==1)fa_fail('Výsledek historie nebyl potvrzen. Neopakuj požadavek.',503);

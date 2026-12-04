@@ -51,7 +51,7 @@ class AdvisorDatabase(unittest.TestCase):
         with patch("chat_advisor.verify_engine",return_value=200):
             result=self.client.post("/v2/advisor/pair",json=dict(site,pair_code=self.code,engine_key=self.key),headers={"X-Fresh-Advisor-Secret":self.secret})
         self.assertEqual(result.status_code,200,result.get_data(as_text=True))
-    def run(self,site,**overrides):
+    def run_turn(self,site,**overrides):
         data=dict(site,request_id=uid(),actor_hash="b"*64,actor_kind="guest",engine_key=self.key,message="test private text",knowledge={"sources":[{"title":"Test","url":site["origin"]+"/article"}]})
         data.update(overrides)
         return self.client.post("/v2/advisor/run",json=data,headers={"X-Fresh-Advisor-Secret":self.secret})
@@ -67,8 +67,8 @@ class AdvisorDatabase(unittest.TestCase):
         self.assertEqual(row["secret_hash"],advisor.sha(self.secret))
         self.assertNotEqual(row["engine_hash"],self.key)
         with patch("chat_advisor.httpx.Client") as engine:
-            self.assertEqual(self.run(site,engine_key="fae_"+"x"*43).status_code,403)
-            self.assertEqual(self.run(site,origin="https://evil.example").status_code,403)
+            self.assertEqual(self.run_turn(site,engine_key="fae_"+"x"*43).status_code,403)
+            self.assertEqual(self.run_turn(site,origin="https://evil.example").status_code,403)
             engine.assert_not_called()
     def test_quota_idempotence_and_receipt(self):
         site=self.site();self.pair(site);other=self.site();self.pair(other)
@@ -76,12 +76,12 @@ class AdvisorDatabase(unittest.TestCase):
         with patch("chat_advisor.httpx.Client") as engine:
             client=engine.return_value.__enter__.return_value
             response=client.post.return_value;response.status_code=200;response.json.return_value={"status":"completed","output":"answer","run_id":"run-test","estimated_cost_usd":.001,"input_tokens":42,"output_tokens":20,"credits":{"billing_applied":True,"charged":1.25}}
-            self.assertEqual(self.run(site,request_id=rid).status_code,200)
-            self.assertEqual(self.run(site,request_id=rid).status_code,409)
-            self.assertEqual(self.run(site).status_code,429)
-            self.assertEqual(self.run(other,request_id=rid).status_code,200)
-            self.assertEqual(self.run(site,actor_hash="c"*64).status_code,200)
-            self.assertEqual(self.run(site,actor_hash="d"*64).status_code,429)
+            self.assertEqual(self.run_turn(site,request_id=rid).status_code,200)
+            self.assertEqual(self.run_turn(site,request_id=rid).status_code,409)
+            self.assertEqual(self.run_turn(site).status_code,429)
+            self.assertEqual(self.run_turn(other,request_id=rid).status_code,200)
+            self.assertEqual(self.run_turn(site,actor_hash="c"*64).status_code,200)
+            self.assertEqual(self.run_turn(site,actor_hash="d"*64).status_code,429)
             self.assertEqual(client.post.call_count,3)
             args=client.post.call_args.kwargs
             self.assertEqual(args["headers"]["Authorization"],"Bearer "+self.key)
@@ -96,8 +96,8 @@ class AdvisorDatabase(unittest.TestCase):
         with patch("chat_advisor.httpx.Client") as engine:
             client=engine.return_value.__enter__.return_value
             client.post.side_effect=TimeoutError()
-            self.assertEqual(self.run(site,request_id=rid).status_code,502)
-            self.assertEqual(self.run(site,request_id=rid).status_code,409)
+            self.assertEqual(self.run_turn(site,request_id=rid).status_code,502)
+            self.assertEqual(self.run_turn(site,request_id=rid).status_code,409)
             client.post.assert_called_once()
         row=store.fetchone("SELECT state FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
         self.assertEqual(row["state"],"unknown")

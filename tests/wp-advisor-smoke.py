@@ -1,0 +1,64 @@
+"""Real WordPress AJAX + MariaDB smoke; paid backend stubbed only."""
+import json,sys,uuid,time,subprocess
+from pathlib import Path
+import httpx
+root=Path(sys.argv[1])
+fixture=json.loads(Path(sys.argv[2]).read_text())
+server=subprocess.Popen(["php","-S","127.0.0.1:8089","-t",str(root)],stdout=subprocess.DEVNULL,stderr=open("/tmp/fa-wp-server.log","w"))
+origin="https://advisor.example.test"
+url="http://127.0.0.1:8089/wp-admin/admin-ajax.php?action=fresh_advisor_rpc"
+def check(res,code=200):
+    assert res.status_code==code,(res.status_code,res.text[:1000])
+    data=res.json();assert data["ok"]==(code==200),data
+    return data
+try:
+    time.sleep(1)
+    with httpx.Client(timeout=15) as client:
+        headers={"Host":"advisor.example.test","Origin":origin}
+        def rpc(op,actor=None,path=None,method="GET",body=None,cookies=None,expected=200,origin_override=None):
+            h=dict(headers)
+            if origin_override:h["Origin"]=origin_override
+            if cookies:h["Cookie"]="; ".join(k+"="+v for k,v in cookies.items())
+            payload={"op":op,"actor":actor,"path":path,"method":method,"body":body,"page_id":fixture["page"]}
+            result=client.post(url,headers=h,json=payload)
+            data=check(result,expected)
+            client.cookies.clear()
+            return result,data
+        rpc("init",expected=403,origin_override="https://evil.example")
+        first,guest=rpc("init")
+        guest_cookie={"fresh_advisor_guest":first.cookies.get("fresh_advisor_guest")}
+        assert guest_cookie["fresh_advisor_guest"]
+        assert guest["config"]["guest"] and guest["config"]["brand"]["name"]=="Test Paja"
+        assert "secret" not in json.dumps(guest) and "engine_key" not in json.dumps(guest)
+        actor=guest["actor"]
+        _,thread=rpc("api",actor,"/api/conversations","POST",cookies=guest_cookie)
+        cid=thread["id"]
+        rid=str(uuid.uuid4())
+        _,answer=rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie)
+        assert answer["reply"]=="Verified test answer"
+        _,detail=rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie)
+        assert [x["role"] for x in detail["messages"]]==["user","assistant"]
+        rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie,409)
+        other_res,other=rpc("init")
+        other_cookie={"fresh_advisor_guest":other_res.cookies.get("fresh_advisor_guest")}
+        rpc("api",other["actor"],"/api/conversations/"+cid,cookies=other_cookie,expected=404)
+        rpc("api",actor,"/api/conversations/"+cid,cookies=other_cookie,expected=403)
+        member_cookies={**fixture["cookies"],**guest_cookie}
+        _,member=rpc("init",cookies=member_cookies)
+        assert not member["config"]["guest"],member
+        assert member["config"]["canClaimGuest"],member
+        member_actor=member["actor"]
+        rpc("api",member_actor,"/api/advisor/claim","POST",{"confirmed":False},member_cookies,403)
+        _,moved=rpc("api",member_actor,"/api/advisor/claim","POST",{"confirmed":True},member_cookies)
+        assert moved["moved"]==1
+        _,detail=rpc("api",member_actor,"/api/conversations/"+cid,cookies=member_cookies)
+        assert detail["messages"][-1]["content"]=="Verified test answer"
+        rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie,expected=404)
+        rpc("api",member_actor,"/api/conversations/"+cid,"PATCH",{"archived":True},member_cookies)
+        _,archived=rpc("api",member_actor,"/api/conversations?archived=1",cookies=member_cookies)
+        assert archived["conversations"][0]["id"]==cid
+        rpc("api",member_actor,"/api/conversations/"+cid,"DELETE",cookies=member_cookies)
+        rpc("api",member_actor,"/api/conversations/"+cid,cookies=member_cookies,expected=404)
+        print("WP AJAX smoke OK: origin, two guests, actual WP login, transfer, source ACL, storage, archive/delete")
+finally:
+    server.terminate();server.wait(timeout=5)

@@ -140,6 +140,8 @@ jobs:
           unzip -q preview/release/fresh-chat.zip -d /tmp/fresh-chat-release
           cd /tmp/fresh-chat-release
           python deploy_check.py
+      - name: Real WordPress pilot smoke (mock Engine only)
+        run: bash tests/wp-advisor-smoke.sh
       - name: Exercise actual release installer on disposable target
         run: |
           if ! command -v mariadb-dump && ! command -v mysqldump; then
