@@ -1,0 +1,34 @@
+/* First-party browser relay: never holds Engine or service keys. */
+(()=>{
+"use strict";
+const cfg=window.FreshAdvisorConfig;
+if(!cfg||!cfg.siteId||cfg.chatOrigin!=="https://chat.freshcrackers.cz"||window.top!==window||document.getElementById("fresh-advisor-launcher"))return;
+const ajax=new URL(cfg.ajax,location.href);if(ajax.origin!==location.origin)return;
+const color=/^#[0-9a-f]{6}$/i.test(cfg.brand.color)?cfg.brand.color:"#587900";
+const launcher=document.createElement("button"),panel=document.createElement("section"),header=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
+launcher.id="fresh-advisor-launcher";launcher.type="button";launcher.textContent=cfg.brand.name;launcher.style.cssText="position:fixed;bottom:18px;right:18px;z-index:99998;padding:12px 18px;border:0;border-radius:28px;display:flex;align-items:center;gap:8px;color:white;font:600 14px system-ui;cursor:pointer;box-shadow:0 3px 14px #0004;background:"+color;
+if(cfg.brand.avatar){const img=document.createElement("img");img.src=cfg.brand.avatar;img.alt="";img.width=36;img.height=36;img.style.cssText="border-radius:50%;object-fit:cover";launcher.prepend(img);}
+launcher.setAttribute("aria-expanded","false");launcher.setAttribute("aria-controls","fresh-advisor-panel");
+panel.id="fresh-advisor-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-label",cfg.brand.name);panel.hidden=true;panel.style.cssText="position:fixed;inset:0 0 0 auto;width:min(100vw,460px);height:100vh;height:100dvh;z-index:99999;background:#fff;box-shadow:-5px 0 24px #0003;display:none;flex-direction:column;overflow:hidden";
+header.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;color:#fff;font:600 14px system-ui;background:"+color;
+header.textContent=cfg.brand.name+(cfg.brand.claim?" – "+cfg.brand.claim:"");close.type="button";close.textContent="×";close.setAttribute("aria-label","Zavřít poradce");close.style.cssText="border:0;background:transparent;color:#fff;font:26px system-ui;cursor:pointer";header.append(close);body.style.cssText="flex:1;min-height:0";panel.append(header,body);document.body.append(launcher,panel);
+let iframe=null,nonce=null,actor=null,generation=0;
+function hide(){generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");launcher.focus();}
+function show(){if(iframe)return;generation++;panel.hidden=false;panel.style.display="flex";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId);body.replaceChildren(iframe);close.focus();}
+window.addEventListener("message",async event=>{
+  if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;
+  const d=event.data;
+  if(d.type==="fresh-advisor:ready"&&typeof d.nonce==="string"&&d.nonce.length<=100){if(!nonce)nonce=d.nonce;return;}
+  if(d.type!=="fresh-advisor:rpc"||!nonce||d.nonce!==nonce||typeof d.id!=="string"||!["init","api"].includes(d.op))return;
+  const current=generation;let status=503,result={ok:false,error:"Poradce není dostupný."};
+  try{
+    if(d.op==="api"&&!actor)throw Error("No session");
+    const data=d.op==="init"?{op:"init"}:{op:"api",actor,path:d.data?.path,method:d.data?.method,body:d.data?.body,page_id:cfg.pageId};
+    const response=await fetch(ajax.href,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    status=response.status;result=await response.json();
+    if(d.op==="init"&&result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}delete result.actor;}
+  }catch{result={ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
+  if(current===generation&&iframe)iframe.contentWindow.postMessage({type:"fresh-advisor:result",nonce,id:d.id,status,result},cfg.chatOrigin);
+});
+launcher.addEventListener("click",show);close.addEventListener("click",hide);window.addEventListener("keydown",e=>{if(iframe&&e.key==="Escape")hide();});window.addEventListener("pagehide",()=>{if(iframe)hide();});
+})();
