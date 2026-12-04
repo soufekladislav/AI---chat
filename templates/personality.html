@@ -1,15 +1,14 @@
 {% extends 'auth_base.html' %}
 {% block title %}Osobnost Chatu · Fresh AI Chat{% endblock %}
 {% block content %}
-<h1>Vytvoř si svého AI parťáka</h1>
-<p class="intro">Nejprve pojmenuj svého parťáka, potom zvol styl komunikace. Po uložení se nová osobnost použije také pro další odpověď ve stávajícím vlákně. Předchozí zprávy zůstanou v původní osobnosti.</p>
+<h1>Osobnost</h1>
+<p class="intro">Nastav jméno a komunikační styl. Změny platí od další odpovědi.</p>
 {% if error %}<div class="notice error">{{error}}</div>{% endif %}
 <form id="personaForm" method="post">
   <input type="hidden" name="csrf" value="{{csrf_token()}}">
-  <h2>1. Jak se bude jmenovat?</h2>
   <label for="assistantName">Jméno asistenta</label>
   <input id="assistantName" name="assistant_name" maxlength="36" minlength="2" required value="{{selected.assistant_name}}" placeholder="Např. Róza, Max, Fresh AI">
-  <h2>2. Vyber styl komunikace</h2>
+  <h2>Styl komunikace</h2>
   <div class="persona-grid" id="presetGrid">
   {% for key,profile in presets.items() %}
     <label class="persona-preset"><input type="radio" name="preset" value="{{key}}" {% if selected.preset==key %}checked{% endif %}>
@@ -17,29 +16,28 @@
     </label>
   {% endfor %}
   </div>
-  <h2>3. Dolaď způsob odpovídání</h2>
+  <h2>Způsob odpovídání</h2>
   <p class="hint">Můžeš upravit i přednastavený styl, nebo si napsat vlastní osobnost.</p>
   <button id="restorePreset" type="button" class="button outline">Obnovit ukázkový styl vybrané osobnosti</button>
-  <p class="hint">Pokud jsi osobnost nastavil ve starší verzi, stiskni obnovit vzor a poté ulož. Vlastní napsaný styl jinak zachováme.</p>
   <label for="tone">Jak má tvůj AI asistent mluvit?</label>
   <textarea id="tone" name="tone" rows="4" maxlength="800" minlength="10" required>{{selected.tone}}</textarea>
   <label for="greeting">Na co se tě má zeptat na začátku nového chatu?</label>
   <input id="greeting" name="greeting" maxlength="160" minlength="5" required value="{{selected.greeting}}">
-  <div class="softbox">
-    <h2>Vlastní osobnost s pomocí AI</h2>
+  <details class="softbox">
+    <summary>Vlastní osobnost s pomocí AI</summary>
     <p>Popiš, jak si svého parťáka představuješ. AI navrhne jeho jméno, tón komunikace a úvodní otázku. Před uložením vše můžeš upravit.</p>
     <label for="customBrief">Můj nápad na osobnost</label>
     <textarea id="customBrief" rows="3" minlength="12" maxlength="500" placeholder="Například: pohodový vědecký parťák, který tyká, má suchý humor a vysvětluje věci prakticky..."></textarea>
     <button id="suggestPersona" type="button" class="button outline">Navrhnout osobnost pomocí AI</button>
     <p id="suggestStatus" class="hint" role="status">Vytvoření návrhu používá AI Engine a může spotřebovat kredity.</p>
-  </div>
-  <div class="softbox">
-    <h2>Rychlý přístup v telefonu</h2>
+  </details>
+  <details class="softbox">
+    <summary>Rychlý přístup v telefonu</summary>
     <label class="check"><input type="checkbox" name="mobile_quick_button" value="1" {% if selected.mobile_quick_button %}checked{% endif %}>
       Zobrazit plovoucí tlačítko pro nový chat v mobilní aplikaci</label>
     <p class="hint">Ikonu na plochu telefonu můžeš přidat po otevření Chatu. Skutečný widget na domovské obrazovce Androidu nebo iPhonu není součástí této webové verze.</p>
-  </div>
-  {% if has_persona %}<p class="hint">Po uložení obnov Chat: jméno a styl se přepnou na nové nastavení; logo a ikona aplikace zůstávají stejné. Ve stávajícím vlákně nová osobnost převezme až další odpověď; předchozí bubliny a jejich jména se nemění.</p>{% endif %}
+  </details>
+  <p class="hint">Historie i původní odpovědi zůstanou zachované.</p>
   <button class="primary" type="submit">{{ 'Uložit změny' if has_persona else 'Uložit a otevřít Chat' }}</button>
 </form>
 <p class="bottom"><a href="/account/profile">← Zpět do profilu</a></p>

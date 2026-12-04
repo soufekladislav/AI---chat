@@ -1,0 +1,22 @@
+{% extends 'auth_base.html' %}
+{% block title %}Superadmin · Fresh Chat{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Superadmin</h1><p class="intro">Přehled a správa Fresh Chatu na jednom místě.</p></div><span class="version-label">v{{ app_version }}</span></div>
+<div class="admin-metrics">
+  <div class="metric"><span>Uživatelské účty</span><strong>{{ stats.users_total }}</strong><small>{{ stats.users_active }} aktivních</small></div>
+  <div class="metric"><span>Konverzace</span><strong>{{ stats.conversations_total }}</strong><small>Lokální Fresh Chat</small></div>
+  <div class="metric"><span>Povolené weby</span><strong>{{ stats.sites_total }}</strong><small>{{ stats.sites_active }} aktivně propojených</small></div>
+  <div class="metric"><span>Dotazy Advisor dnes</span><strong>{{ stats.advisor_today }}</strong><small>{{ stats.advisor_unconfirmed }} čekajících / nepotvrzených celkem</small></div>
+</div>
+<h2>Správa</h2>
+<div class="admin-modules">
+  <a class="module-link" href="/admin/users"><strong>Uživatelé a účty</strong><span>Role, aktivace účtů a počty konverzací.</span><small>Otevřít správu účtů →</small></a>
+  <a class="module-link" href="/admin/advisors"><strong>Připojené weby a aplikace</strong><span>Fresh Advisor, párování, provoz a limity.</span><small>Spravovat připojení →</small></a>
+</div>
+<h2>Provoz a aktualizace</h2>
+<div class="admin-modules">
+  <div class="module-link"><strong>Fresh Advisor</strong><span>Instalační balíček pro WordPress a aktualizační manifest.</span><div class="inline-actions"><a class="button secondary" href="/admin/advisors/plugin">Stáhnout plugin</a><a class="button outline" href="/admin/advisors/update">Manifest</a></div></div>
+  <div class="module-link"><strong>Technická kontrola</strong><span>Stav backendu, databáze, veřejný manifest a instalace PWA.</span><div class="inline-actions"><a href="/health" target="_blank" rel="noopener">Health</a><a href="/ready" target="_blank" rel="noopener">Readiness</a><a href="/fresh-manifest.json" target="_blank" rel="noopener">Manifest</a><a href="/install">Instalace PWA</a></div></div>
+</div>
+<p class="hint">Počty vycházejí z lokální databáze. Dotazy Advisor za dnešek se počítají od 00:00 UTC. Účtování AI a kredity nadále spravuje Fresh AI Engine. Nástěnka nespouští AI požadavky ani nečte obsah konverzací.</p>
+{% endblock %}

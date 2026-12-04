@@ -271,6 +271,22 @@ def profile():
 @bp.get('/admin')
 @admin_required
 def admin_index():
+    # Aggregate operational counts only; no credentials, message contents or paid Engine calls.
+    stats=store.fetchone("""SELECT
+        (SELECT COUNT(*) FROM chat_users) AS users_total,
+        (SELECT COUNT(*) FROM chat_users WHERE is_active=1) AS users_active,
+        (SELECT COUNT(*) FROM chat_conversations) AS conversations_total,
+        (SELECT COUNT(*) FROM chat_advisor_sites) AS sites_total,
+        (SELECT COUNT(*) FROM chat_advisor_sites WHERE enabled=1 AND secret_hash IS NOT NULL AND engine_hash IS NOT NULL) AS sites_active,
+        (SELECT COUNT(*) FROM chat_advisor_runs WHERE created_at>=UTC_DATE()) AS advisor_today,
+        (SELECT COUNT(*) FROM chat_advisor_runs WHERE state IN ('pending','unknown')) AS advisor_unconfirmed
+    """)
+    return render_template('admin_dashboard.html',stats=stats)
+
+
+@bp.get('/admin/users')
+@admin_required
+def admin_users():
     users=store.fetchall('''SELECT u.*, (SELECT COUNT(*) FROM chat_conversations c WHERE c.user_id=u.id) AS conversation_count
                              FROM chat_users u ORDER BY created_at DESC LIMIT 500''')
     return render_template('admin.html',users=users)
@@ -291,7 +307,7 @@ def admin_user(user_id):
             else:
                 with store.transaction() as cur:
                     cur.execute('DELETE FROM chat_users WHERE id=%s',(user_id,))
-                return redirect(url_for('account.admin_index'))
+                return redirect(url_for('account.admin_users'))
         else:
             role=request.form.get('role','user')
             name=request.form.get('display_name','').strip()[:160]
