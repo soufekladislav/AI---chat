@@ -7,7 +7,8 @@ import {ChatThread} from "./Thread";
 import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
-const embedded=Boolean(config.accessToken);
+const embedded=Boolean(config.accessToken)||Boolean(config.advisor);
+if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color))document.documentElement.style.setProperty("--fc-advisor-color",config.brand.color);
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
@@ -73,6 +74,7 @@ function App(){
     if(locked.current||pending.current)return;
     const text=message.content.map(p=>p.type==="text"?p.text:"").join("").trim();
     if(!text)return;
+    if(config.advisor&&text.length>4000){setError("Zpráva může mít nejvýše 4000 znaků.");setUnsent(text);return;}
     if(text.length>12000){setError("Zpráva je příliš dlouhá.");setUnsent(text);return;}
     locked.current=true;setBusy(true);setError("");setUnsent("");
     let threadId=active.current;
@@ -117,10 +119,10 @@ function App(){
   };
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
   if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
-  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")}>
+  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor":"")+(config.guest?" fc-guest":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
-      <div className="fc-brand"><img className="fc-brand-logo" src="/static/brand/fresh-crackers-logo.png" alt="Fresh Crackers"/><strong>{embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
+      <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button><a className="fc-user-name" href="/account/profile">{config.displayName}</a></div>}
       <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
@@ -130,13 +132,14 @@ function App(){
     <main className="fc-main">
       <header className="fc-header">
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
-        <span className="fc-heading">{config.persona.assistant_name}</span>
-        <span className="fc-status"><i data-status={status}/>{status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
+        <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
+        <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
         <button className="fc-icon" aria-label="Přejmenovat konverzaci" title="Přejmenovat" disabled={!id||busy||loading} onClick={()=>void editThread("rename")}><Pencil size={18}/></button>
         <button className="fc-icon" aria-label={currentArchived?"Obnovit z archivu":"Archivovat"} title={currentArchived?"Obnovit z archivu":"Archivovat"} disabled={!id||busy||loading} onClick={()=>void editThread("archive")}>{currentArchived?<ArchiveRestore size={18}/>:<Archive size={18}/>}</button>
         <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
       </header>
       {(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
+      {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}
@@ -145,6 +148,6 @@ function App(){
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
-  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download}/></AssistantRuntimeProvider>;
+  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);

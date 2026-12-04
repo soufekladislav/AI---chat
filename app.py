@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.4.6"
+APP_VERSION = "0.5.0"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -46,6 +46,7 @@ SYSTEM_INSTRUCTION = os.getenv(
 import chat_store as store
 import personality as personas
 import chat_connector as connector
+import chat_advisor
 import chat_attachments as attachment_service
 from chat_auth import bp as account_bp, login_required, csrf_required, token
 
@@ -61,6 +62,7 @@ app.config["JSON_AS_ASCII"] = False
 app.config["MAX_CONTENT_LENGTH"] = 7 * 1024 * 1024
 app.config["CHAT_VERSION"] = APP_VERSION
 connector.register_routes(app)
+chat_advisor.register_routes(app)
 
 
 def _clean_history(raw_history):

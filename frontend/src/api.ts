@@ -1,5 +1,5 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
+export type Config = {advisor?:boolean;guest?:boolean;brand?:{name:string;claim:string;color:string;avatar:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
 export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[]}|null;request_state?:"pending"|"completed"|"unknown"|null};
@@ -11,9 +11,11 @@ export function getConfig():Config {
 }
 export function makeApi(config:Config) {
   const embedded=Boolean(config.accessToken);
+  const rpc=(window as Window & {FreshAdvisorRpc?:(op:string,data?:Record<string,unknown>)=>Promise<unknown>}).FreshAdvisorRpc;
   let revoked=false;
   async function request<T>(path:string, init:RequestInit={}):Promise<T> {
     if(revoked)throw new Error("Relace vypršela. Otevři chat znovu.");
+    if(config.advisor){if(!rpc)throw Error("Chybí hostitelský adaptér.");return await rpc("api",{path,method:init.method||"GET",body:typeof init.body==="string"?JSON.parse(init.body):null}) as T;}
     const headers=new Headers(init.headers);
     if(embedded) headers.set("Authorization","Bearer "+config.accessToken);
     else headers.set("X-CSRF-Token",config.csrf);
@@ -34,6 +36,7 @@ export function makeApi(config:Config) {
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
     remove:(id:string)=>request("/api/conversations/"+encodeURIComponent(id),{method:"DELETE"}),
     send:(id:string,message:string,requestId:string,files:File[]=[])=>{
+      if(config.advisor)return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
       const body=new FormData();body.set("conversation_id",id);body.set("message",message);body.set("request_id",requestId);files.forEach(file=>body.append("attachments",file));
       return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
     },
