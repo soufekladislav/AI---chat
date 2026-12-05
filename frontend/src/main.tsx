@@ -9,6 +9,7 @@ import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
 const embedded=Boolean(config.accessToken)||Boolean(config.advisor);
+if(config.advisor)document.documentElement.dataset.advisorTheme=config.brand?.theme==="dark"?"dark":"light";
 if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color)){const color=config.brand.color;const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));document.documentElement.style.setProperty("--fc-advisor-color",color);document.documentElement.style.setProperty("--fc-advisor-ink",.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#17251a":"#fff");}
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);

@@ -7,23 +7,49 @@ const ajax=new URL(cfg.ajax,location.href);if(ajax.origin!==location.origin)retu
 const color=/^#[0-9a-f]{6}$/i.test(cfg.brand.color)?cfg.brand.color:"#587900";
 const side=cfg.brand.position==="left"?"left":"right",width=Math.max(360,Math.min(640,Number(cfg.brand.width)||460));
 const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));const ink=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#17251a":"#fff";
+const dark=cfg.brand.theme==="dark";
 const launcher=document.createElement("button"),panel=document.createElement("section"),header=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
 launcher.id="fresh-advisor-launcher";launcher.type="button";launcher.textContent=cfg.brand.name;launcher.style.cssText="position:fixed;bottom:18px;"+side+":18px;z-index:2147483646!important;padding:12px 18px;border:0;border-radius:28px;display:flex;align-items:center;gap:8px;color:"+ink+";font:600 14px system-ui;cursor:pointer;box-shadow:0 3px 14px #0004;background:"+color;
 if(cfg.brand.launcherHtml){launcher.innerHTML=cfg.brand.launcherHtml;launcher.style.padding="0";launcher.style.background="transparent";launcher.style.boxShadow="none";launcher.setAttribute("aria-label",cfg.brand.name+" – otevřít chat");}
 else if(cfg.brand.avatar){const img=document.createElement("img");img.src=cfg.brand.avatar;img.alt="";img.width=36;img.height=36;img.style.cssText="border-radius:50%;object-fit:cover";launcher.prepend(img);}
 launcher.setAttribute("aria-expanded","false");launcher.setAttribute("aria-controls","fresh-advisor-panel");
-panel.id="fresh-advisor-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-label",cfg.brand.name);panel.hidden=true;panel.style.cssText="position:fixed;top:0;bottom:0;left:auto;right:auto;"+side+":0;width:min(100vw,"+width+"px);height:100vh;height:100dvh;z-index:2147483647!important;margin:0;padding:0;border:0;background:#fff;box-shadow:-5px 0 24px #0003;display:none;flex-direction:column;overflow:hidden";
+panel.id="fresh-advisor-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-label",cfg.brand.name);panel.hidden=true;panel.style.cssText="position:fixed;top:0;bottom:0;left:auto;right:auto;"+side+":0;width:min(100vw,"+width+"px);height:100vh;height:100dvh;z-index:2147483647!important;margin:0;padding:0;border:0;background:"+(dark?"#161616":"#fff")+";color-scheme:"+(dark?"dark":"light")+";box-shadow:-5px 0 24px #0003;display:none;flex-direction:column;overflow:hidden";
 header.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;color:"+ink+";font:600 14px system-ui;background:"+color;
 if(cfg.brand.headerHtml){const custom=document.createElement("div");custom.style.cssText="flex:1;min-width:0;overflow-wrap:anywhere";custom.innerHTML=cfg.brand.headerHtml;header.append(custom);}
 else{const label=document.createElement("div");label.style.cssText="display:flex;align-items:center;gap:8px";if(cfg.brand.avatar){const img=document.createElement("img");img.src=cfg.brand.avatar;img.alt="";img.width=40;img.height=40;img.style.cssText="object-fit:cover;border-radius:50%";label.append(img);}const words=document.createElement("div");const name=document.createElement("strong");name.textContent=cfg.brand.name;words.append(name);if(cfg.brand.claim){const claim=document.createElement("div");claim.style.cssText="font-size:11px;font-weight:400";claim.textContent=cfg.brand.claim;words.append(claim);}label.append(words);header.append(label);}close.type="button";close.textContent="×";close.setAttribute("aria-label","Zavřít poradce");close.style.cssText="border:0;background:transparent;color:"+ink+";font:26px system-ui;cursor:pointer";header.append(close);body.style.cssText="flex:1;min-height:0";panel.append(header,body);document.body.append(launcher,panel);
 if(typeof header.querySelectorAll==="function")for(const a of header.querySelectorAll("a[href]")){
   try{const u=new URL(a.getAttribute("href"),location.origin);if(!["http:","https:"].includes(u.protocol)||u.username||u.password){a.removeAttribute("href");continue;}a.href=u.href;a.target=u.origin===location.origin?"_self":"_blank";a.rel="noopener noreferrer";}catch{a.removeAttribute("href");}
 }
+// Keep launcher above an actually visible Fresh Community bottom control.
+function positionLauncher(){
+  if(!window.matchMedia)return;
+  const mobile=window.matchMedia("(max-width:767px)").matches;
+  let bottom=18;
+  if(mobile&&document.querySelectorAll){
+    for(const nav of document.querySelectorAll(".arc-floating-nav,.arc-mobile-community-return")){
+      if(!nav.getClientRects().length)continue;
+      const rect=nav.getBoundingClientRect();
+      if(rect.height>0&&rect.top<window.innerHeight&&rect.bottom>window.innerHeight/2){
+        bottom=Math.max(bottom,Math.ceil(window.innerHeight-rect.top+12));
+      }
+    }
+  }
+  launcher.style.bottom=mobile?"max("+bottom+"px, calc(12px + env(safe-area-inset-bottom)))":"18px";
+  launcher.style[side]=mobile?"12px":"18px";
+}
+positionLauncher();
+window.addEventListener("resize",positionLauncher,{passive:true});
+window.addEventListener("load",positionLauncher,{once:true});
+window.addEventListener("pageshow",positionLauncher);
+if(typeof ResizeObserver==="function"&&document.querySelectorAll){
+  const observer=new ResizeObserver(positionLauncher);
+  for(const nav of document.querySelectorAll(".arc-floating-nav,.arc-mobile-community-return"))observer.observe(nav);
+}
 let iframe=null,nonce=null,actor=null,generation=0;
 const stateKey="fresh-advisor:open:"+cfg.siteId;
 function saveOpen(open){try{sessionStorage.setItem(stateKey,open?"1":"0");}catch{}}
 function wasOpen(){try{return sessionStorage.getItem(stateKey)==="1";}catch{return false;}}
-function hide(persist=true){if(persist)saveOpen(false);if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");if(persist)launcher.focus();}
+function hide(persist=true){if(persist)saveOpen(false);if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";positionLauncher();launcher.setAttribute("aria-expanded","false");if(persist)launcher.focus();}
 function show(focus=true){if(iframe)return;saveOpen(true);generation++;panel.hidden=false;panel.style.display="flex";if(typeof panel.showPopover==="function"){panel.setAttribute("popover","manual");try{panel.showPopover();}catch{panel.removeAttribute("popover");}}launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId);body.replaceChildren(iframe);if(focus)close.focus();}
 window.addEventListener("message",async event=>{
   if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;
