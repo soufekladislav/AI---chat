@@ -240,6 +240,10 @@ function fa_login_url(){
     $url=function_exists('wc_get_page_permalink')?wc_get_page_permalink('myaccount'):wp_login_url(home_url('/'));
     return fa_url($url)?:fa_url(wp_login_url(home_url('/')));
 }
+function fa_registration_url(){
+    if(function_exists('wc_get_page_permalink')&&get_option('woocommerce_enable_myaccount_registration')==='yes')return fa_login_url();
+    return get_option('users_can_register')?fa_url(wp_registration_url()):'';
+}
 function fa_search_terms($text){
     $text=mb_strtolower(fa_safe_text($text,600));
     $terms=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);
@@ -275,7 +279,12 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
                 if($taxonomies){
                     $matches=get_terms(array('taxonomy'=>$taxonomies,'name__like'=>$term,'hide_empty'=>true,'number'=>8));
                     if(!is_wp_error($matches)&&$matches){
-                        $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>'product','numberposts'=>15,'tax_query'=>array(array('taxonomy'=>'product_cat','field'=>'term_id','terms'=>array_map(function($t){return $t->term_id;},array_filter($matches,function($t){return $t->taxonomy==='product_cat';}))?:array(0)))))));
+                        $clauses=array('relation'=>'OR');
+                        foreach($taxonomies as $taxonomy){
+                            $matching_ids=array_map(function($t){return (int)$t->term_id;},array_filter($matches,function($t)use($taxonomy){return $t->taxonomy===$taxonomy;}));
+                            if($matching_ids)$clauses[]=array('taxonomy'=>$taxonomy,'field'=>'term_id','terms'=>$matching_ids);
+                        }
+                        if(count($clauses)>1)$posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>'product','numberposts'=>15,'tax_query'=>$clauses))));
                     }
                 }
                 $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>'product','numberposts'=>8,'meta_query'=>array(array('key'=>'_sku','value'=>$term,'compare'=>'LIKE'))))));
@@ -308,7 +317,7 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     }
     usort($items,function($a,$b){return $b['score']<=>$a['score'];});
     $sources=array_map(function($x){return $x['data'];},array_slice($items,0,8));
-    $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'guide'=>$guide,'visitor'=>array('kind'=>$actor_kind,'login_url'=>$actor_kind==='guest'?fa_login_url():'','registration_enabled'=>$actor_kind==='guest'&&(get_option('woocommerce_enable_myaccount_registration')==='yes'||get_option('users_can_register'))),'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
+    $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'guide'=>$guide,'visitor'=>array('kind'=>$actor_kind,'login_url'=>$actor_kind==='guest'?fa_login_url():'','registration_enabled'=>$actor_kind==='guest'&&!!fa_registration_url(),'registration_url'=>$actor_kind==='guest'?fa_registration_url():''),'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
     // Keep payload below the central byte cap even for non-ASCII text.
     while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['sources']))array_pop($out['sources']);
     while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['guide']))array_pop($out['guide']);

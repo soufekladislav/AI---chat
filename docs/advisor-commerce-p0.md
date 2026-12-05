@@ -25,3 +25,5 @@ Vyber ručně veřejné rozcestníky Premium, instalace aplikace, komunita, maga
 - Karty jen s ověřenými URL a fotografiemi; zachovat mobilní navigaci, historii. 
 - Guest/member registrace, převod historie, opakovaný přístup, Premium a instalace podle ověřených rozcestníků. 
 - Další práce: efektivní index/synonyma/facety pro velké katalogy a bezpečná reuse relace; integrace obecného web search a externích karet samostatně #22/#11.
+
+Registrace: používat skutečnou registration_url z WooCommerce nebo WordPressu, nikoli odhad URL. Karta v historii je snímek ceny a dostupnosti v době odpovědi; aktuální údaj ověří produktová stránka.

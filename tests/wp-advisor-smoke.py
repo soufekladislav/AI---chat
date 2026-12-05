@@ -43,11 +43,14 @@ try:
         rid=str(uuid.uuid4())
         _,answer=rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie)
         assert answer["reply"]=="Verified test answer"
+        assert answer["meta"]["cards"][0]["title"].startswith("Public backpack")
         _,detail=rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie)
         assert [x["role"] for x in detail["messages"]]==["user","assistant"]
+        assert detail["messages"][-1]["meta"]["cards"]==answer["meta"]["cards"]
         _,restored=rpc("init",cookies=guest_cookie)
         assert restored["config"]["initial"]["latest"]["id"]==cid
         assert restored["config"]["initial"]["latest"]["messages"][-1]["content"]=="Verified test answer"
+        assert restored["config"]["initial"]["latest"]["messages"][-1]["meta"]["cards"]==answer["meta"]["cards"]
         rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie,409)
         other_res,other=rpc("init")
         other_cookie={"fresh_advisor_guest":other_res.cookies.get("fresh_advisor_guest")}
