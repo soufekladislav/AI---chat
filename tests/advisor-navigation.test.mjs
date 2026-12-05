@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 const script=fs.readFileSync(new URL("../wordpress/fresh-advisor/bridge.js",import.meta.url),"utf8");
-function boot(state){
+function boot(state,{theme="light",mobile=false,nav=false}={}){
   const events={},nodes={};
   function element(tag){return {tag,style:{},listeners:{},children:[],setAttribute(k,v){this[k]=v;},append(...x){this.children.push(...x);},prepend(...x){this.children.unshift(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,v){this.listeners[k]=v;},remove(){this.removed=true;},focus(){},contentWindow:{postMessage(){}}};}
-  const document={createElement:element,getElementById:()=>null,body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
-  const window={FreshAdvisorConfig:{siteId:"site-a",chatOrigin:"https://chat.freshcrackers.cz",ajax:"https://example.com/ajax",brand:{name:"Paja",claim:"Test",color:"#587900"},pageId:1},addEventListener(k,v){events[k]=v;}};
+  const document={createElement:element,getElementById:()=>null,querySelectorAll:()=>nav?[{getClientRects:()=>[{}],getBoundingClientRect:()=>({height:65,top:735,bottom:800})}]:[],body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
+  const window={FreshAdvisorConfig:{siteId:"site-a",chatOrigin:"https://chat.freshcrackers.cz",ajax:"https://example.com/ajax",brand:{name:"Paja",claim:"Test",color:"#587900",theme},pageId:1},innerHeight:800,matchMedia:()=>({matches:mobile}),addEventListener(k,v){events[k]=v;}};
   window.top=window;
   const sessionStorage={getItem:k=>state.get(k)??null,setItem:(k,v)=>state.set(k,v)};
   vm.runInNewContext(script,{window,document,URL,location:{origin:"https://example.com",href:"https://example.com/page"},sessionStorage});
@@ -24,3 +24,13 @@ test("navigation preserves open state, explicit close persists",()=>{
 });
 
 test("advisor overlay is above community header",()=>{const {panel,launcher}=boot(new Map());assert.match(panel.style.cssText,/z-index:2147483647/);assert.match(panel.style.cssText,/left:auto;right:auto;right:0/);assert.match(launcher.style.cssText,/z-index:2147483646/);});
+
+test("site theme and mobile launcher above visible community navigation",()=>{
+  const dark=boot(new Map(),{theme:"dark",mobile:true,nav:true});
+  assert.match(dark.panel.style.cssText,/background:#161616;color-scheme:dark/);
+  assert.match(dark.launcher.style.bottom,/77px/);
+  const light=boot(new Map(),{mobile:true});
+  assert.match(light.panel.style.cssText,/background:#fff;color-scheme:light/);
+  assert.match(light.launcher.style.bottom,/18px/);
+  assert.equal(boot(new Map(),{nav:true}).launcher.style.bottom,"18px");
+});

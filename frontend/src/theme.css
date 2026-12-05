@@ -41,3 +41,34 @@
 .fc-file{min-width:0}.fc-file>span{min-width:0;overflow-wrap:anywhere}.fc-file-preview{width:42px;height:42px;object-fit:contain;flex-shrink:0;border-radius:4px;background:#fff}.fc-file-hint,.fc-file-state{font-size:11px;color:var(--fc-muted);overflow-wrap:anywhere}.fc-composer>.fc-files{max-height:24vh;overflow-y:auto;overscroll-behavior:contain}.fc-drawer .fc-composer{padding:9px}.fc-drawer .fc-file{max-width:100%}.fc-drawer .fc-composer-actions{gap:4px}.fc-drawer .fc-send{margin-left:auto}
 
 .fc-feedback-tab{position:absolute;right:0;top:42%;z-index:12;writing-mode:vertical-rl;transform:rotate(180deg);background:#E40058;color:#fff;border:0;border-radius:0 10px 10px 0;padding:12px 7px;font:600 11px Poppins,system-ui,sans-serif}.fc-feedback-dialog{width:min(420px,calc(100vw - 24px));max-height:85dvh;border:1px solid #d5d5d5;border-radius:15px;padding:20px;color:#202124;background:#fff}.fc-feedback-dialog::backdrop{background:#0005}.fc-feedback-title{display:flex;justify-content:space-between;align-items:center}.fc-feedback-dialog p{font-size:13px;overflow-wrap:anywhere}.fc-feedback-dialog label{display:grid;gap:5px;margin:12px 0;font-size:13px}.fc-feedback-dialog select,.fc-feedback-dialog textarea{font:inherit;border:1px solid #ccc;border-radius:7px;padding:9px;width:100%;resize:vertical}.fc-feedback-submit{background:#9EC415;color:#17251a;border:0;border-radius:8px;padding:10px;width:100%;font-weight:600}
+
+/* Advisor-only theme, independently selected in each site's WordPress admin.
+   First-party Fresh Chat remains unchanged. Explicit custom HTML colors are respected. */
+:root[data-advisor-theme="dark"]{color-scheme:dark;background:#161616;color:#f5f5f5;--fc-muted:#b8c0b5;--fc-line:#424642;--fc-sidebar:#232523}
+:root[data-advisor-theme="dark"] .fc-advisor{background:#161616;color:#f5f5f5}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-sidebar{background:#202220;color:#f5f5f5;border-color:#424642}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-header{background:#232523;border-top-color:var(--fc-advisor-color,#9ec415);border-bottom-color:#424642}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-heading,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-welcome h1{color:#f5f5f5}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-context,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-advisor-login{background:#292c29;color:#e3e8df;border-color:#424642}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-footer{background:#161616}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-composer{background:#222522;border-color:#555d51;box-shadow:none}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-composer:focus-within{border-color:var(--fc-advisor-color,#9ec415);box-shadow:0 0 0 2px #a0c52730}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-input::placeholder{color:#b8c0b5}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-send:disabled{background:#464b46;color:#d0d5ce}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-user .fc-bubble{border-color:var(--fc-advisor-color,#9ec415)}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-message-time,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-actions .fc-icon,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-context small{color:#b8c0b5}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-markdown a{color:#c7e66b}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-user-markdown a{color:inherit}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-markdown pre,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-markdown code,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-markdown th,
+:root[data-advisor-theme="dark"] .fc-advisor .fc-scroll{background:#292c29;color:#f5f5f5;border-color:#424642}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-icon:hover:not(:disabled){background:#383d38;color:#fff}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-error{background:#40252e;color:#ffdce6;border-color:#805360}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-request-state{color:#f2d394}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-recovery textarea{background:#292c29;color:#f5f5f5;border-color:#424642}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-web-search{border-color:#555d51}

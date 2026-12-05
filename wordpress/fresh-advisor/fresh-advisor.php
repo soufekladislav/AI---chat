@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.1
+ * Version: 0.2.2
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.1');
+define('FA_VERSION','0.2.2');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -65,7 +65,7 @@ function fa_origin(){
     if(!is_array($p)||($p['scheme']??'')!=='https'||empty($p['host'])||isset($p['port']))return '';
     return 'https://'.strtolower($p['host']);
 }
-function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','source_mode'=>'selected','exclude_sources'=>'','scenarios'=>'','header_html'=>'','welcome_html'=>'','launcher_html'=>'','web_search'=>0,'width'=>460,'position'=>'right','enabled'=>0));}
+function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','source_mode'=>'selected','exclude_sources'=>'','scenarios'=>'','header_html'=>'','welcome_html'=>'','launcher_html'=>'','web_search'=>0,'width'=>460,'position'=>'right','theme'=>'light','enabled'=>0));}
 function fa_pair(){return (array)get_option('fa_pair',array());}
 function fa_engine_key(){return defined('FRESH_ADVISOR_ENGINE_KEY')?(string)FRESH_ADVISOR_ENGINE_KEY:(string)get_option('fa_engine_key','');}
 function fa_remote($path,$payload,$secret,$timeout=15){
@@ -160,6 +160,7 @@ function fa_admin(){
             $new['avatar']=absint($_POST['avatar']??0);
             $new['width']=max(360,min(640,absint($_POST['width']??460)));
             $new['position']=($_POST['position']??'')==='left'?'left':'right';
+            $new['theme']=($_POST['theme']??'')==='dark'?'dark':'light';
             $new['sources']=implode(',',fa_ids(wp_unslash($_POST['sources']??'')));
             $new['exclude_sources']=implode(',',fa_ids(wp_unslash($_POST['exclude_sources']??'')));
             $new['source_mode']=($_POST['source_mode']??'')==='public'&&!empty($_POST['public_confirm'])?'public':'selected';
@@ -189,6 +190,7 @@ function fa_admin(){
     <?php endforeach;?>
     <tr><th>Barva</th><td><input type="color" name="color" value="<?php echo esc_attr($s['color']);?>"></td></tr>
     <tr><th>Umístění okna</th><td><select name="position"><option value="right" <?php selected($s['position'],'right');?>>Vpravo</option><option value="left" <?php selected($s['position'],'left');?>>Vlevo</option></select> · šířka <input type="number" min="360" max="640" name="width" value="<?php echo esc_attr($s['width']);?>"> px</td></tr>
+    <tr><th><label for="fa-theme">Režim vzhledu chatu</label></th><td><select id="fa-theme" name="theme"><option value="light" <?php selected($s['theme'],'light');?>>Světlý</option><option value="dark" <?php selected($s['theme'],'dark');?>>Tmavý</option></select><p class="description">Platí pro celý panel a historii poradce. Vlastní HTML může obsahovat explicitní barvy. Na mobilu se tlačítko automaticky posune nad viditelné spodní menu Fresh Community.</p></td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
     <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků; podle dotazu se použijí nejrelevantnější řádky v limitu kontextu modelu.</p></td></tr>
     <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko') as $slot=>$label):?>
@@ -212,7 +214,7 @@ function fa_url($url){
 }
 function fa_brand(){
     $s=fa_settings();$avatar=$s['avatar']?wp_get_attachment_image_url($s['avatar'],'thumbnail'):'';
-    return array('name'=>$s['name'],'claim'=>$s['claim'],'color'=>$s['color'],'avatar'=>fa_url($avatar),'origin'=>fa_origin(),'headerHtml'=>fa_html($s['header_html'],'header'),'welcomeHtml'=>fa_html($s['welcome_html'],'welcome'),'launcherHtml'=>fa_html($s['launcher_html'],'launcher'));
+    return array('name'=>$s['name'],'claim'=>$s['claim'],'color'=>$s['color'],'theme'=>$s['theme']==='dark'?'dark':'light','avatar'=>fa_url($avatar),'origin'=>fa_origin(),'headerHtml'=>fa_html($s['header_html'],'header'),'welcomeHtml'=>fa_html($s['welcome_html'],'welcome'),'launcherHtml'=>fa_html($s['launcher_html'],'launcher'));
 }
 function fa_persona(){ $s=fa_settings();return array('assistant_name'=>$s['name'],'avatar_key'=>'partak','greeting'=>$s['greeting']); }
 function fa_guest($create=false){
