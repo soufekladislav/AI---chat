@@ -69,3 +69,19 @@ class AccountDrawerTests(unittest.TestCase):
             result=self.client.get("/account/chat-panel?page=personality")
             self.assertEqual(result.status_code,409)
             self.assertNotIn(b"fresh-account-drawer-config",result.data)
+
+    def test_panel_multipart_and_followup_share_history(self):
+        from io import BytesIO
+        previous={"id":"old","name":"old.txt","mime_type":"text/plain","size_bytes":3,"status":"text_extracted","text":"old"}
+        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",return_value={"state":"claimed","history":[],"previous_attachments":[previous]}) as begin,patch("chat_store.relevant_notes",return_value=[]),patch("chat_store.finish_turn"),patch.object(chat,"_engine_request",return_value={"output":"test"}) as engine:
+            headers={"X-CSRF-Token":"test-csrf","X-Fresh-Chat-Page":"profile"}
+            data={"message":"Zpracuj soubor","conversation_id":CID,"request_id":RID,"attachments":(BytesIO(b"Fresh panel 42"),"panel.txt")}
+            result=self.client.post("/api/chat",data=data,headers=headers,content_type="multipart/form-data")
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(begin.call_args.kwargs["scope"],"")
+            self.assertEqual(begin.call_args.kwargs["attachments"][0]["text"],"Fresh panel 42")
+            self.assertEqual([a["text"] for a in engine.call_args.kwargs["attachments"]],["Fresh panel 42","old"])
+            result=self.client.post("/api/chat",json={"message":"Co bylo v souboru?","conversation_id":CID,"request_id":RID},headers={"X-CSRF-Token":"test-csrf"})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(begin.call_args.kwargs["attachments"],[])
+            self.assertEqual(engine.call_args.kwargs["attachments"],[previous])

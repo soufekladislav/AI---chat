@@ -36,3 +36,6 @@
 
 /* Compact circular identity on first-party Chat only; advisor branding stays unchanged. */
 .fc-shell:not(.fc-advisor) .fc-brand .fc-brand-logo{width:42px;height:42px;max-width:42px;flex:0 0 42px;border-radius:50%;padding:6px;border:1px solid #d5e6ae;object-fit:contain;background:#fff}.fc-shell:not(.fc-advisor) .fc-brand{gap:10px}.fc-shell:not(.fc-advisor) .fc-brand strong{font-size:14px;letter-spacing:0}.fc-drawer:not(.fc-advisor) .fc-brand .fc-brand-logo{width:34px;height:34px;max-width:34px;flex-basis:34px;padding:4px}
+
+/* Shared composer: attachment chips remain usable in narrow floating panels. */
+.fc-file{min-width:0}.fc-file>span{min-width:0;overflow-wrap:anywhere}.fc-file-preview{width:42px;height:42px;object-fit:contain;flex-shrink:0;border-radius:4px;background:#fff}.fc-file-hint,.fc-file-state{font-size:11px;color:var(--fc-muted);overflow-wrap:anywhere}.fc-composer>.fc-files{max-height:24vh;overflow-y:auto;overscroll-behavior:contain}.fc-drawer .fc-composer{padding:9px}.fc-drawer .fc-file{max-width:100%}.fc-drawer .fc-composer-actions{gap:4px}.fc-drawer .fc-send{margin-left:auto}

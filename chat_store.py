@@ -181,6 +181,13 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         if cur.fetchone()['n']>=20: return {'state':'rate_limit'}
         cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
+        # Keep the most recent text-bearing attachments available for follow-up
+        # questions, without reading binary content or crossing thread boundaries.
+        cur.execute("""SELECT a.id,a.original_name AS name,a.mime_type,a.size_bytes,a.status,a.extracted_text AS text
+                       FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id
+                       WHERE m.conversation_id=%s AND a.extracted_text IS NOT NULL AND a.extracted_text<>''
+                       ORDER BY m.id DESC,a.id LIMIT 8""",(conversation_id,))
+        previous_attachments=list(cur.fetchall())
         cur.execute('INSERT INTO chat_messages (conversation_id,role,content,metadata_json) VALUES (%s,%s,%s,%s)',
                     (conversation_id,'user',prompt,json.dumps({'request_id':request_id,'attachments':[attachments_module.public(a) for a in attachments],**({'page_context':page_context_key} if page_context_key else {})},ensure_ascii=False)))
         mid=cur.lastrowid
@@ -193,7 +200,7 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
                         (prompt[:90].replace('\n',' '),conversation_id))
         else:
             cur.execute('UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s',(conversation_id,))
-        return {'state':'claimed','history':history}
+        return {'state':'claimed','history':history,'previous_attachments':previous_attachments}
 
 
 def request_status(user_id, conversation_id, request_id, scope=''):

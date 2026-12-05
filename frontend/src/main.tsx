@@ -69,6 +69,11 @@ function App(){
     document.addEventListener("keydown",close);return()=>document.removeEventListener("keydown",close);
   },[mobileOpen]);
   useEffect(()=>{
+    if(!drawer||loading||!window.matchMedia("(pointer:fine)").matches)return;
+    // Focus only on first panel readiness, not after every message or thread.
+    if(document.activeElement===document.body)document.querySelector<HTMLTextAreaElement>(".fc-input")?.focus({preventScroll:true});
+  },[loading]);
+  useEffect(()=>{
     if(!localPanel||window.parent===window)return;
     const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!mobileOpen){window.parent.postMessage({type:"fresh-chat:close"},location.origin);}};
     document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape);
@@ -104,7 +109,7 @@ function App(){
     const current=active.current;
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
     pending.current=true;setLoading(true);
-    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
+    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
     catch(e){setError(String(e));}
     finally{pending.current=false;setLoading(false);}
   },[refresh]);

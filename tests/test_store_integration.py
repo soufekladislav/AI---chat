@@ -96,3 +96,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.change_conversation(self.uid,cid,scope,archived=False),'ok')
         self.assertEqual(store.delete_conversation(self.uid,cid,scope),1)
         self.assertIsNone(store.attachment_for_user(self.uid,files[0]['id'],scope))
+
+    def test_panel_attachment_followup_and_isolation(self):
+        import chat_attachments as a
+        from io import BytesIO
+        from werkzeug.datastructures import FileStorage
+        cid=store.new_conversation(self.uid,self.persona)
+        other=store.new_conversation(self.uid,self.persona)
+        files=a.prepare([FileStorage(stream=BytesIO(b"private panel value"),filename="panel.txt")])
+        rid=str(uuid.uuid4())
+        self.assertEqual(store.begin_turn(self.uid,cid,rid,"Soubor",attachments=files,page_context_key="profile")["state"],"claimed")
+        store.finish_turn(self.uid,cid,rid,{"output":"ok"},{"ok":True})
+        self.assertEqual(store.attachment_for_user(self.uid,files[0]["id"])["content"],b"private panel value")
+        self.assertEqual(store.get_messages(self.uid,cid)[0]["meta"]["attachments"][0]["id"],files[0]["id"])
+        follow=store.begin_turn(self.uid,cid,str(uuid.uuid4()),"Co je v souboru?")
+        self.assertEqual(follow["previous_attachments"][0]["text"],"private panel value")
+        self.assertEqual(store.begin_turn(self.uid,other,str(uuid.uuid4()),"Dotaz")["previous_attachments"],[])
+        self.assertIsNone(store.attachment_for_user(self.uid,files[0]["id"],"c"*64))
