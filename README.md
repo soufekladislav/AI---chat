@@ -1,6 +1,6 @@
 # Fresh Chat
 
-Centrální AI chat Fresh Crackers s Assistant UI (React/TypeScript/Vite, Flask, MariaDB). AI odpovědi a routing zajišťuje Fresh AI Engine. Aktuální main je **0.4.2**; produkce 0.4.1 byla potvrzena uživatelem. 0.4.2 má ověřené CI, ještě čeká na produkční přejímku.
+Centrální AI chat Fresh Crackers s Assistant UI (React/TypeScript/Vite, Flask, MariaDB). AI odpovědi a routing zajišťuje Fresh AI Engine. Aktuální vydání **0.5.3** (přílohy DOCX/XLSX a plovoucí chat). Produkční přejímka Fresh Advisoru 0.2.0 a funkční aktualizace potvrzeny uživatelem; provozní náklady a druhý web se ověřují následně.
 
 ## Vývoj
 - [Architektura, audit a roadmapa](docs/fresh-chat-architecture.md)
@@ -47,3 +47,6 @@ Na přihlášených stránkách Osobnost, Profil, Paměť a Administrace je stej
 
 ## 0.5.2
 Sjednocený účet s designem Chatu, kompaktní mobilní navigace, kruhové logo a PWA ikony. Superadmin: `/admin` nástěnka, `/admin/users` účty, `/admin/advisors` weby/Fresh Advisor, plugin a manifest, provozní odkazy. Bez změny oprávnění nebo nové DB migrace; WordPress plugin zdrojově beze změny.
+
+## 0.5.3 – přílohy a plovoucí chat
+Stejný composer a privátní úložiště v hlavním a interním plovoucím chatu. Výběr, Ctrl+V v aktivním chatu, přetažení, náhled před odesláním, zpracování DOCX/XLSX a stažení po obnově historie. Po odeslání se nejvýše osm nedávných čitelných příloh stejného vlákna předává pro návazné otázky v dosavadním společném limitu 12 000 znaků; nové soubory mají přednost. 2 MB/soubor, 6 MB/zpráva, 100 MB/uživatel. Neodeslané soubory nejsou trvale uloženy. Obrazová analýza blokována AI Engine #2. Word: tělo a tabulky; Excel: nejvýše 20 listů, 200 řádků a 50 sloupců/list, vzorce jako text. Bez nové DB migrace, nové závislosti instaluje standardní updater. Fresh Advisor 0.2.0 na veřejných webech zůstává textový. Ověřit browser Ctrl+V, drag/drop, mobilní panel a stažení z hlavního chatu po nasazení.

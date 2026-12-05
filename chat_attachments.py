@@ -34,6 +34,20 @@ def extract_pdf(raw):
     except (OSError,ValueError,KeyError,subprocess.TimeoutExpired):
         return 'extract_error',None
 
+OFFICE_TYPES={'.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              '.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+
+def extract_office(raw, ext):
+    try:
+        proc=subprocess.run([sys.executable,str(Path(__file__).with_name('chat_office_worker.py')),ext[1:]],
+                            input=raw,capture_output=True,timeout=12,check=False)
+        if proc.returncode or len(proc.stdout)>100000:
+            return 'extract_error',None
+        result=json.loads(proc.stdout)
+        return result['status'],result.get('text')
+    except (OSError,ValueError,KeyError,subprocess.TimeoutExpired):
+        return 'extract_error',None
+
 def prepare(files):
     if len(files)>MAX_FILES: raise AttachmentError('Nejvýše osm příloh na zprávu.')
     out=[];total=0
@@ -61,6 +75,13 @@ def prepare(files):
             mime='application/pdf'
             if not raw.startswith(b'%PDF-'): raise AttachmentError('Neplatný PDF soubor.')
             status,text=extract_pdf(raw)
+        elif ext in OFFICE_TYPES:
+            mime=OFFICE_TYPES[ext]
+            if not raw.startswith(b'PK\x03\x04'):
+                raise AttachmentError('Neplatný DOCX/XLSX soubor.')
+            status,text=extract_office(raw,ext)
+            if status=='invalid_office':
+                raise AttachmentError('Neplatný nebo nepodporovaný Office soubor (např. makra, vložené objekty či překročený limit).')
         elif ext in IMAGE_TYPES:
             try: from PIL import Image
             except ImportError as exc: raise AttachmentError('Zpracování obrázků není připravené. Kontaktuj správce.') from exc
@@ -72,7 +93,7 @@ def prepare(files):
                 with Image.open(io.BytesIO(raw)) as im: im.load()
             except (OSError,ValueError,Image.DecompressionBombError) as exc: raise AttachmentError('Obrázek není platný nebo překračuje limit.') from exc
             status='needs_vision'
-        else: raise AttachmentError('Podporujeme PDF, TXT, CSV, JSON, MD, JPG, PNG a WebP.')
+        else: raise AttachmentError('Podporujeme PDF, TXT, CSV, JSON, MD, DOCX, XLSX, JPG, PNG a WebP.')
         out.append(dict(id=str(uuid.uuid4()),name=name,mime_type=mime,size_bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
                         status=status,text=text,content=raw))
     return out

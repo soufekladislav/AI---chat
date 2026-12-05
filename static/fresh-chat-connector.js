@@ -39,7 +39,9 @@ mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",paren
   function show(){if(open)return;open=true;panel.hidden=false;panel.style.display="flex";panel.style.flexDirection="column";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");
     if(!active&&localPage){
       const iframe=document.createElement("iframe");iframe.title=label;iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.referrerPolicy="no-referrer";
-      iframe.src=origin+"/account/chat-panel?page="+encodeURIComponent(localPage);body.replaceChildren(iframe);
+      iframe.src=origin+"/account/chat-panel?page="+encodeURIComponent(localPage);
+      iframe.addEventListener("load",()=>{if(open&&window.matchMedia("(pointer:fine)").matches)iframe.contentWindow?.focus();},{once:true});
+      body.replaceChildren(iframe);
       active={destroy(){iframe.remove();},iframe};
     }else if(!active){active=window.FreshChatConnector.mount({container:body,appCode,grantUrl,context:currentContext,mode:"drawer",csrfHeaders});}
     close.focus();}

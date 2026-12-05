@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parent
 
 def check(database=True):
     if sys.version_info[:2]!=(3,11):raise RuntimeError("Požadován Python 3.11 (Passenger).")
-    for module in ("flask","httpx","dotenv","pymysql","PIL.Image","pypdf"):
+    for module in ("flask","httpx","dotenv","pymysql","PIL.Image","pypdf","docx","openpyxl","defusedxml.ElementTree"):
         importlib.import_module(module)
     for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","templates/assistant.html","templates/embed.html","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest","static/advisor-frame.js","templates/advisor_frame.html","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json"):
         if not (ROOT/name).is_file() or not (ROOT/name).stat().st_size:raise RuntimeError("Chybí soubor "+name)
