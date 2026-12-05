@@ -217,15 +217,22 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         # A crashed worker has an unknown outcome, not a confirmed failure. No automatic replay.
         cur.execute("""UPDATE chat_requests SET state='unknown' WHERE conversation_id=%s
                        AND state='pending' AND created_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE""",(conversation_id,))
+        tester_key=None
         if actor['fresh_user_id'] is None:
-            cur.execute("""SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
-                           WHERE c.user_id=%s AND m.role='user' AND m.created_at>=UTC_DATE()""",(user_id,))
-            if cur.fetchone()['n']>=30:return {'state':'tester_daily_limit'}
+            tester_key=hashlib.sha256(('tester-turns:'+str(user_id)).encode()).hexdigest()
+            day=int(datetime.now(timezone.utc).timestamp())//86400*86400
+            cur.execute("INSERT IGNORE INTO chat_auth_limits(key_hash,window_start,attempts) VALUES(%s,%s,0)",(tester_key,day))
+            cur.execute("SELECT window_start,attempts FROM chat_auth_limits WHERE key_hash=%s FOR UPDATE",(tester_key,))
+            row=cur.fetchone()
+            count=int(row['attempts']) if int(row['window_start'])==day else 0
+            if count>=30:return {'state':'tester_daily_limit'}
         cur.execute("""SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
                        WHERE c.user_id=%s AND m.role='user' AND m.created_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE""",(user_id,))
         if cur.fetchone()['n']>=20: return {'state':'rate_limit'}
         cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
+        if tester_key:
+            cur.execute("UPDATE chat_auth_limits SET window_start=%s,attempts=%s WHERE key_hash=%s",(day,count+1,tester_key))
         # Keep the most recent text-bearing attachments available for follow-up
         # questions, without reading binary content or crossing thread boundaries.
         cur.execute("""SELECT a.id,a.original_name AS name,a.mime_type,a.size_bytes,a.status,a.extracted_text AS text

@@ -48,6 +48,8 @@ def verify(cur):
     actual=columns(cur)
     missing=[t+"."+c for t,cs in required_columns().items() for c in sorted(cs-actual.get(t,set()))]
     if missing:raise RuntimeError("Chybí databázová struktura: "+", ".join(missing))
+    cur.execute("SELECT IS_NULLABLE AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='chat_users' AND COLUMN_NAME='fresh_user_id'")
+    if cur.fetchone()["nullable"]!="YES":raise RuntimeError("Chybí migrace lokální identity.")
     return True
 
 def validate_target(cur):
