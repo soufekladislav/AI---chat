@@ -56,7 +56,9 @@ class PWATests(unittest.TestCase):
         self.assertIn(b'href="/manifest.webmanifest"',result.data)
         self.assertIn(b'data-fc-install',result.data)
         self.assertNotIn(b'fresh-chat-config',result.data)
-        self.assertIn(b'data-fc-install',client.get("/account/login").data)
+        # Tester login deliberately offers only login and registration.
+        self.assertNotIn(b'data-fc-install',client.get("/account/login").data)
+        self.assertIn(b'data-fc-install',client.get("/install").data)
 
     def test_round_brand_icons_and_opaque_maskable(self):
         for name in ("icon-192.png","icon-512.png"):
