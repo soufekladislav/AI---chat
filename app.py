@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.5.4"
+APP_VERSION = "0.5.5"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -117,10 +117,11 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
     # Identity is taken exclusively from the authenticated server-side session,
     # not from the browser request. Only Engine's dedicated trusted Chat key
     # may accept and store it. Do not send chat text to the reporting directory.
-    if chat_user and chat_user.get('id') and chat_user.get('fresh_user_id'):
+    if chat_user and chat_user.get('id'):
         payload['context']['chat_identity'] = {
             'chat_user_id': int(chat_user['id']),
-            'fresh_user_id': int(chat_user['fresh_user_id']),
+            'fresh_user_id': int(chat_user['fresh_user_id']) if chat_user.get('fresh_user_id') else None,
+            'account_kind': 'central' if chat_user.get('fresh_user_id') else 'local',
             'display_name': str(chat_user.get('display_name') or '')[:160],
             'email': str(chat_user.get('email') or '')[:190],
         }
@@ -155,9 +156,10 @@ def engine_usage_directory():
     if not CHAT_REPORTING_SECRET or len(CHAT_REPORTING_SECRET)<32 or not key.startswith(prefix) or not hmac.compare_digest(key[len(prefix):],CHAT_REPORTING_SECRET):
         return jsonify(ok=False,error='Unauthorized'),401
     rows=store.fetchall("""SELECT id,fresh_user_id,email,display_name FROM chat_users
-                          WHERE is_active=1 AND fresh_user_id IS NOT NULL ORDER BY id ASC LIMIT 5000""")
+                          WHERE is_active=1 ORDER BY id ASC LIMIT 5000""")
     return jsonify(ok=True,users=[dict(chat_user_id=int(r['id']),
-        fresh_user_id=int(r['fresh_user_id']),display_name=r['display_name'],email=r['email']) for r in rows])
+        fresh_user_id=int(r['fresh_user_id']) if r['fresh_user_id'] else None,
+        account_kind='central' if r['fresh_user_id'] else 'local',display_name=r['display_name'],email=r['email']) for r in rows])
 
 
 @app.after_request
@@ -653,7 +655,7 @@ def personality_generate():
     try:
         result=_engine_request(prompt,[],
              "Jsi pomocník pro návrh komunikačních stylů; vrať pouze požadovaný krátký JSON v češtině. "
-             "Nevydávej se za skutečného člověka a nevymýšlej údaje o uživateli.")
+             "Nevydávej se za skutečného člověka a nevymýšlej údaje o uživateli.",chat_user=g.user)
         raw=str(result.get("output") or "").strip()
         if raw.startswith("```"):
             raw=re.sub(r"^```(?:json)?\s*|\s*```$","",raw,flags=re.I).strip()

@@ -6,8 +6,9 @@ import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download} from "lu
 import remarkGfm from "remark-gfm";
 import type {Persona,Attachment} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
-import {safeHref} from "./chat-links";
-function ChatText(){return <MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const url=safeHref(href);return url?<a href={url} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>}}}/>;}
+import {safeHref,linkDestination} from "./chat-links";
+const LinkContext=createContext({origin:location.origin,framed:window.parent!==window});
+function ChatText(){const ctx=useContext(LinkContext);return <MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const dest=linkDestination(href,ctx.origin,ctx.framed);return dest?<a {...dest}>{children}</a>:<span>{children}</span>}}}/>;}
 function BrandWelcome({html,origin}:{html:string;origin?:string}){
   // Inert template parsing; never insert untrusted HTML or allow interactive/active tags.
   const template=document.createElement('template');template.innerHTML=html.slice(0,6000);
@@ -18,7 +19,7 @@ function BrandWelcome({html,origin}:{html:string;origin?:string}){
     const tag=n.tagName.toLowerCase();if(!tags.has(tag))return null;
     const style:Record<string,string>={};for(const property of styles){const v=(n.style as unknown as Record<string,string>)[property];if(v&&v.length<=120&&!/url\s*\(|expression|var\s*\(|javascript|@|[{}]/i.test(v))style[property]=v;}
     const props:Record<string,unknown>={key,style:style as CSSProperties};
-    if(tag==='a'){const href=safeHref(n.getAttribute('href')||'');if(!href)return n.textContent;Object.assign(props,{href,target:'_blank',rel:'noopener noreferrer'});}
+    if(tag==='a'){const dest=linkDestination(n.getAttribute('href')||'',origin||location.origin,window.parent!==window);if(!dest)return n.textContent;Object.assign(props,dest);}
     if(tag==='img'){const src=safeHref(n.getAttribute('src')||'');if(!src||!origin||new URL(src).origin!==origin||new URL(src).protocol!=='https:')return null;return createElement('img',{...props,src,alt:n.getAttribute('alt')||'',loading:'lazy',referrerPolicy:'no-referrer'});}
     if(tag==='br')return createElement('br',{key});
     return createElement(tag,props,Array.from(n.childNodes).map((child,i)=>node(child,i,depth+1)));
@@ -96,7 +97,7 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSea
   </ComposerPrimitive.Root>;
 }
 export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean}){
-  return <ThreadPrimitive.Root className="fc-thread">
+  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window}}><ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}><div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div></AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
@@ -108,5 +109,5 @@ export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,
         <p>Fresh AI může chybovat. Ověřuj důležité informace.</p>
       </ThreadPrimitive.ViewportFooter>
     </ThreadPrimitive.Viewport>
-  </ThreadPrimitive.Root>;
+  </ThreadPrimitive.Root></LinkContext.Provider>;
 }

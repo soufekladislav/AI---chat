@@ -327,12 +327,69 @@ def admin_index():
     return render_template('admin_dashboard.html',stats=stats)
 
 
+@bp.post('/api/feedback')
+@login_required
+@csrf_required
+def feedback():
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):return jsonify(ok=False,error='Neplatná zpráva.'),400
+    category=data.get('category')
+    message=data.get('message')
+    if category not in ('bug','idea','other') or not isinstance(message,str) or not 5<=len(message.strip())<=3000:
+        return jsonify(ok=False,error='Vyber typ a napiš 5 až 3000 znaků.'),400
+    try:
+        if not _throttle('feedback-user',str(g.user['id']),3600,10):
+            return jsonify(ok=False,error='Příliš mnoho zpráv. Zkus to později.'),429
+        with store.transaction() as cur:
+            cur.execute("INSERT INTO chat_feedback(user_id,category,message) VALUES(%s,%s,%s)",(g.user['id'],category,message.strip()))
+        return jsonify(ok=True)
+    except Exception:
+        current_app.logger.exception('Feedback storage failed')
+        return jsonify(ok=False,error='Zpětnou vazbu nyní nelze uložit.'),503
+
+
+@bp.get('/admin/feedback')
+@admin_required
+def admin_feedback():
+    rows=store.fetchall("""SELECT f.*,u.display_name,u.email FROM chat_feedback f JOIN chat_users u ON u.id=f.user_id
+                            ORDER BY (f.status='new') DESC,f.id DESC LIMIT 300""")
+    return render_template('admin_feedback.html',rows=rows)
+
+
+@bp.post('/admin/feedback/<int:feedback_id>')
+@admin_required
+@csrf_required
+def feedback_status(feedback_id):
+    status=request.form.get('status')
+    if status not in ('new','resolved'):abort(400)
+    with store.transaction() as cur:
+        cur.execute("UPDATE chat_feedback SET status=%s WHERE id=%s",(status,feedback_id))
+    return redirect(url_for('account.admin_feedback'))
+
+
+def engine_usage():
+    # Server-only call. Missing endpoint/key must not display false zero costs.
+    key=os.getenv('FRESH_ENGINE_API_KEY','').strip()
+    root=os.getenv('FRESH_ENGINE_URL','https://aiengine.freshcrackers.cz').rstrip('/')
+    if not key or not root.startswith('https://'):return None
+    try:
+        with httpx.Client(timeout=httpx.Timeout(5.0,connect=2.0),follow_redirects=False) as client:
+            response=client.get(root+'/v1/internal/chat/usage',headers={'Authorization':'Bearer '+key})
+            response.raise_for_status()
+            data=response.json()
+        if data.get('ok') is True and data.get('basis')=='completed_jobs_estimated_cost' and isinstance(data.get('accounts'),dict):
+            return data['accounts']
+    except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+        pass
+    return None
+
+
 @bp.get('/admin/users')
 @admin_required
 def admin_users():
     users=store.fetchall('''SELECT u.*, (SELECT COUNT(*) FROM chat_conversations c WHERE c.user_id=u.id) AS conversation_count
                              FROM chat_users u ORDER BY created_at DESC LIMIT 500''')
-    return render_template('admin.html',users=users)
+    return render_template('admin.html',users=users,usage=engine_usage())
 
 
 @bp.route('/admin/users/<int:user_id>',methods=['GET','POST'])
@@ -364,4 +421,5 @@ def admin_user(user_id):
                                 (name,role,active,user_id))
                 return redirect(url_for('account.admin_user',user_id=user_id))
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
-    return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'])
+    usage=engine_usage()
+    return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None)

@@ -22,3 +22,5 @@ test("navigation preserves open state, explicit close persists",()=>{
   second.events.keydown({key:"Escape"});assert.equal(state.get("fresh-advisor:open:site-a"),"0");
   assert.equal(boot(state).panel.hidden,true);
 });
+
+test("advisor overlay is above community header",()=>{const {panel,launcher}=boot(new Map());assert.match(panel.style.cssText,/z-index:2147483647/);assert.match(panel.style.cssText,/left:auto;right:auto;right:0/);assert.match(launcher.style.cssText,/z-index:2147483646/);});

@@ -1,12 +1,12 @@
 {% extends 'auth_base.html' %}{% block title %}Správa účtů · Fresh Chat{% endblock %}{% block content %}
 <h1>Uživatelé a účty</h1><p class="intro">Správa účtů Chatu včetně samostatných testovacích účtů.</p>
 <p class="hint">Zobrazeno {{ users|length }} účtů, nejnovější první (max. 500).</p>
-<div class="account-users">
+<p class="hint">Náklady: odhady dokončených úloh z AI Engine, nikoli faktura. {% if usage is none %}Náklady nyní nedostupné (ověř propojení Engine).{% endif %}</p><div class="account-users">
 {% for u in users %}
 <article class="account-user-row">
 <div class="user-identity"><strong>{{ u.display_name or u.email }}</strong>{% if u.display_name and u.display_name!=u.email %}<small>{{ u.email }}</small>{% endif %}<small>{{ 'Testovací účet' if not u.fresh_user_id else 'Stávající účet' }} · Založen {{ u.created_at.strftime('%d.%m.%Y') }}</small></div>
 <div class="user-status"><span class="status-text {{ 'status-active' if u.is_active else 'status-inactive' }}">{{ 'Aktivní' if u.is_active else 'Deaktivován' }}</span><small>{{ 'Superadmin' if u.role=='admin' else 'Uživatel' }}</small></div>
-<div class="user-count"><strong>{{ u.conversation_count }}</strong><small>konverzací</small></div>
+<div class="user-count"><strong>{{ u.conversation_count }}</strong><small>konverzací</small>{% set cost=usage.get(u.id|string) if usage is not none else none %}{% if cost is not none %}<strong>{{ '%.4f'|format(cost.cost_usd) }} USD</strong><small>{{ cost.jobs }} AI úloh</small>{% else %}<small>Náklady —</small>{% endif %}</div>
 <a class="button outline user-edit" href="/admin/users/{{ u.id }}">Upravit</a>
 </article>
 {% else %}<p>Žádné účty.</p>{% endfor %}
