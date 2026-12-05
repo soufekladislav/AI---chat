@@ -1,16 +1,19 @@
 """Browser authentication and customer/admin pages for Fresh AI Chat.
 
-Central Fresh Crackers verifies credentials. The Chat keeps only a scoped user ID,
-profile display data, role and chat data; never a copy of the central password.
+Local tester credentials are independent. Legacy Fresh Crackers accounts retain
+their existing central authentication; no central password is copied.
 """
 from __future__ import annotations
 import hmac
+import hashlib
+import re
 import os
 import secrets
 from functools import wraps
 from urllib.parse import urlencode
 
 import httpx
+from werkzeug.security import generate_password_hash, check_password_hash
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
 import chat_store as store
@@ -130,6 +133,30 @@ def _accept_remote(remote):
     return redirect('/')
 
 
+def _local_session(uid):
+    session.clear()
+    session['chat_user_id']=int(uid)
+    session.permanent=True
+    token()
+    return redirect('/')
+
+
+def _throttle(kind, value, seconds, limit):
+    key=hmac.new(current_app.secret_key.encode() if isinstance(current_app.secret_key,str) else current_app.secret_key,
+                 (kind+'\0'+value).encode(),hashlib.sha256).hexdigest()
+    return store.auth_attempt(key,seconds,limit)
+
+
+def _email(value):
+    email=value.strip().lower()
+    return email if len(email)<=254 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) else ''
+
+
+def _tester_capacity():
+    try:return max(0,min(1000,int(os.getenv('CHAT_TESTER_MAX_ACCOUNTS','25'))))
+    except ValueError:return 25
+
+
 def _check_password(request_data):
     return central_request('auth/password',{'email':request_data.get('email','').strip(),
                                             'password':request_data.get('password','')})
@@ -143,6 +170,16 @@ def login():
         if not csrf_valid(): abort(403)
         email=request.form.get('email','').strip().lower()
         try:
+            password=request.form.get('password','')
+            if not _email(email) or not password or len(password.encode('utf-8'))>1024:
+                raise ValueError('E-mail nebo heslo nesouhlasí.')
+            if not _throttle('login-ip',request.remote_addr or 'unknown',900,60) or not _throttle('login-email',email,900,10):
+                return render_template('login.html',error='Příliš mnoho pokusů. Zkus to později.',unverified=False,email=email),429
+            local=store.local_credentials(email)
+            if local:
+                if local['is_active'] and check_password_hash(local['password_hash'],password):
+                    return _local_session(local['id'])
+                raise ValueError('E-mail nebo heslo nesouhlasí.')
             remote=_check_password(request.form)
             return _accept_remote(remote)
         except CentralError as exc:
@@ -156,25 +193,28 @@ def login():
 def register():
     if g.user: return redirect('/')
     error=None; email=''
+    invite=os.getenv('CHAT_TESTER_INVITE_CODE','').strip()
     if request.method=='POST':
         if not csrf_valid(): abort(403)
         email=request.form.get('email','').strip().lower()
         password=request.form.get('password',''); again=request.form.get('password_confirm','')
-        if password!=again: error='Hesla se neshodují.'
-        elif len(password)<10: error='Heslo musí obsahovat alespoň 10 znaků.'
+        if not _email(email): error='Zadej platný e-mail.'
+        elif password!=again: error='Hesla se neshodují.'
+        elif len(password)<10 or len(password.encode('utf-8'))>1024: error='Heslo musí obsahovat alespoň 10 znaků, maximálně 1024 bajtů.'
         elif request.form.get('privacy')!='1': error='Potvrď prosím seznámení se zásadami ochrany osobních údajů.'
-        elif not request.form.get('email','').strip() or '@' not in email: error='Zadej platný e-mail.'
         else:
             try:
-                remote=central_request('account/register',{'email':email,'password':password,
-                    'privacy_ack':True,'return_url':f'{PUBLIC_ORIGIN}/account/login?verified=1'})
-                if remote.get('existing_account') and remote.get('verified') and remote.get('user'):
-                    return _accept_remote(remote['user'])
-                return render_template('register_done.html',email=email)
-            except CentralError as exc:
-                error='Na Fresh Crackers už máš účet. Přihlas se jeho heslem nebo využij obnovení hesla.' if exc.code=='account_exists' else str(exc)
-            except (RuntimeError,ValueError) as exc: error=str(exc)
-    return render_template('register.html',error=error,email=email)
+                if not _throttle('register-ip',request.remote_addr or 'unknown',3600,10):
+                    return render_template('register.html',error='Příliš mnoho pokusů. Zkus to později.',email=email,invite_required=bool(invite)),429
+                if invite and not hmac.compare_digest(invite.encode(),request.form.get('invite','').encode()):
+                    raise ValueError('Pozvánkový kód nesouhlasí.')
+                uid=store.create_local_user(email,generate_password_hash(password,method='scrypt:32768:8:1'),_tester_capacity())
+                return _local_session(uid)
+            except ValueError as exc:error=str(exc)
+            except Exception:
+                current_app.logger.exception('Local registration failed')
+                error='Registrace nyní není dostupná. Zkus to později.'
+    return render_template('register.html',error=error,email=email,invite_required=bool(invite))
 
 
 @bp.post('/account/verification/resend')
@@ -193,7 +233,10 @@ def forgot():
     sent=False
     if request.method=='POST':
         if not csrf_valid(): abort(403)
-        try: central_request('account/password/forgot',{'email':request.form.get('email','').strip()})
+        try:
+            email=_email(request.form.get('email',''))
+            if email and _throttle('forgot-ip',request.remote_addr or 'unknown',3600,10) and not store.local_credentials(email):
+                central_request('account/password/forgot',{'email':email})
         except Exception: current_app.logger.warning('Could not request password reset',exc_info=True)
         sent=True
     return render_template('forgot.html',sent=sent)

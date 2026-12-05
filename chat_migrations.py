@@ -6,7 +6,7 @@ import pymysql
 import os
 
 ROOT=Path(__file__).resolve().parent
-MIGRATIONS=("upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql")
+MIGRATIONS=("upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql","upgrade-0.5.4.sql")
 CORE={"chat_users","chat_conversations","chat_messages","chat_personas","chat_persona_generation_limits"}
 LEDGER="chat_schema_migrations"
 
@@ -23,6 +23,9 @@ def statements(path):
     for stmt in sql.split(";"):
         stmt=stmt.strip()
         if not stmt:continue
+        if path.name=="upgrade-0.5.4.sql" and stmt=="ALTER TABLE chat_users MODIFY COLUMN fresh_user_id BIGINT UNSIGNED NULL":
+            yield stmt
+            continue
         if not re.match(r"^(CREATE TABLE IF NOT EXISTS chat_[a-z_]+\s*\(|ALTER TABLE chat_[a-z_]+ ADD COLUMN IF NOT EXISTS [a-z_]+\s)",stmt,re.I):
             raise RuntimeError("Nepovolená migrace: "+path.name)
         yield stmt

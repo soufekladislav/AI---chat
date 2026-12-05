@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.5.3"
+APP_VERSION = "0.5.4"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -155,7 +155,7 @@ def engine_usage_directory():
     if not CHAT_REPORTING_SECRET or len(CHAT_REPORTING_SECRET)<32 or not key.startswith(prefix) or not hmac.compare_digest(key[len(prefix):],CHAT_REPORTING_SECRET):
         return jsonify(ok=False,error='Unauthorized'),401
     rows=store.fetchall("""SELECT id,fresh_user_id,email,display_name FROM chat_users
-                          WHERE is_active=1 ORDER BY id ASC LIMIT 5000""")
+                          WHERE is_active=1 AND fresh_user_id IS NOT NULL ORDER BY id ASC LIMIT 5000""")
     return jsonify(ok=True,users=[dict(chat_user_id=int(r['id']),
         fresh_user_id=int(r['fresh_user_id']),display_name=r['display_name'],email=r['email']) for r in rows])
 
@@ -515,8 +515,8 @@ def api_chat():
         state=attempt['state']
         if state=='completed': return jsonify(attempt['response'])
         if state!='claimed':
-            code=404 if state=='missing' else 429 if state=='rate_limit' else 409
-            msg={'missing':'Konverzace neexistuje.','rate_limit':'Dosáhl jsi krátkodobého limitu zpráv.',
+            code=404 if state=='missing' else 429 if state in ('rate_limit','tester_daily_limit') else 409
+            msg={'missing':'Konverzace neexistuje.','rate_limit':'Dosáhl jsi krátkodobého limitu zpráv.','tester_daily_limit':'Dosáhl jsi denního limitu 30 zpráv testovacího účtu.',
                  'busy':'V této konverzaci již běží požadavek.','archived':'Nejdřív obnov archivovanou konverzaci.','quota':'Limit úložiště příloh 100 MB byl dosažen.','conflict':'ID požadavku již bylo použito pro jiný obsah.'}.get(state,'Požadavek již byl přijat; výsledek ověř v historii. Automaticky se neopakuje.')
             return jsonify(ok=False,error=msg,request_state=state),code
         claimed=True

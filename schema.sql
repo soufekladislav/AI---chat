@@ -3,7 +3,7 @@
 -- Existing AI Engine and WordPress tables are not modified.
 CREATE TABLE IF NOT EXISTS chat_users (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  fresh_user_id BIGINT UNSIGNED NOT NULL,
+  fresh_user_id BIGINT UNSIGNED NULL,
   email VARCHAR(254) NOT NULL,
   display_name VARCHAR(160) NOT NULL DEFAULT '',
   role VARCHAR(16) NOT NULL DEFAULT 'user',
@@ -177,3 +177,20 @@ CREATE TABLE IF NOT EXISTS chat_advisor_runs (
     KEY advisor_actor (site_id,actor_hash,created_at),
     CONSTRAINT advisor_site_fk FOREIGN KEY (site_id) REFERENCES chat_advisor_sites(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_local_credentials (
+ user_id BIGINT UNSIGNED NOT NULL,
+ email VARCHAR(254) NOT NULL,
+ password_hash VARCHAR(255) NOT NULL,
+ PRIMARY KEY (user_id),
+ UNIQUE KEY uq_chat_local_email (email),
+ CONSTRAINT fk_chat_local_user FOREIGN KEY (user_id) REFERENCES chat_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS chat_auth_limits (
+ key_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ window_start BIGINT UNSIGNED NOT NULL,
+ attempts INT UNSIGNED NOT NULL DEFAULT 0,
+ PRIMARY KEY (key_hash),
+ KEY ix_chat_auth_window (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
