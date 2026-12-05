@@ -37,3 +37,51 @@ class AttachmentsTests(unittest.TestCase):
         item=a.prepare([self.file('text.pdf',out.getvalue())])[0]
         self.assertEqual(item['status'],'text_extracted')
         self.assertIn('Fresh Chat test',item['text'])
+
+    def test_docx_body_and_table(self):
+        from docx import Document
+        doc=Document()
+        doc.add_paragraph('Fresh Crackers – obchodní plán')
+        table=doc.add_table(rows=1,cols=2)
+        table.cell(0,0).text='Produkt'
+        table.cell(0,1).text='Poradce'
+        out=BytesIO();doc.save(out)
+        item=a.prepare([self.file('plan.docx',out.getvalue())])[0]
+        self.assertEqual(item['status'],'text_extracted')
+        self.assertIn('obchodní plán',item['text'])
+        self.assertIn('Produkt | Poradce',item['text'])
+        self.assertIn('wordprocessingml',item['mime_type'])
+
+    def test_xlsx_multiple_sheets_and_formula(self):
+        from openpyxl import Workbook
+        wb=Workbook()
+        wb.active.title='Tržby'
+        wb.active.append(['Produkt',1200,'=B1*2'])
+        wb.create_sheet('Náklady').append(['Hosting',200])
+        out=BytesIO();wb.save(out)
+        item=a.prepare([self.file('rozpocet.xlsx',out.getvalue())])[0]
+        self.assertEqual(item['status'],'text_extracted')
+        for value in ('Tržby','1200','=B1*2','Náklady','Hosting','200'):
+            self.assertIn(value,item['text'])
+
+    def test_xlsx_reports_row_limit(self):
+        from openpyxl import Workbook
+        wb=Workbook()
+        wb.active['A1']='První'
+        wb.active['A250']='Mimo limit'
+        out=BytesIO();wb.save(out)
+        item=a.prepare([self.file('long.xlsx',out.getvalue())])[0]
+        self.assertEqual(item['status'],'text_truncated')
+        self.assertIn('První',item['text'])
+        self.assertNotIn('Mimo limit',item['text'])
+
+    def test_office_invalid_and_expansion(self):
+        from zipfile import ZipFile, ZIP_DEFLATED
+        for name,raw in [('fake.docx',b'no'),('fake.xlsx',b'PK\x03\x04notzip')]:
+            with self.assertRaises(a.AttachmentError):
+                a.prepare([self.file(name,raw)])
+        out=BytesIO()
+        with ZipFile(out,'w',compression=ZIP_DEFLATED) as z:
+            z.writestr('huge.xml',b'x'*(25*1024*1024))
+        with self.assertRaises(a.AttachmentError):
+            a.prepare([self.file('bomb.xlsx',out.getvalue())])
