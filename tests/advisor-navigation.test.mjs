@@ -34,3 +34,5 @@ test("site theme and mobile launcher above visible community navigation",()=>{
   assert.match(light.launcher.style.bottom,/18px/);
   assert.equal(boot(new Map(),{nav:true}).launcher.style.bottom,"18px");
 });
+
+test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.3/);});

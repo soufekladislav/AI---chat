@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.2
+ * Version: 0.2.3
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.2');
+define('FA_VERSION','0.2.3');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';

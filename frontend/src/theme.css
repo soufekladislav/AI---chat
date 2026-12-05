@@ -72,3 +72,28 @@
 :root[data-advisor-theme="dark"] .fc-advisor .fc-request-state{color:#f2d394}
 :root[data-advisor-theme="dark"] .fc-advisor .fc-recovery textarea{background:#292c29;color:#f5f5f5;border-color:#424642}
 :root[data-advisor-theme="dark"] .fc-advisor .fc-web-search{border-color:#555d51}
+
+/* Advisor uses its own neutral palette. Brand color is an accent, not a menu skin. */
+.fc-advisor{--fa-surface:#fff;--fa-menu:#f4f4f5;--fa-ink:#222;--fa-secondary:#626262;--fa-line:#dedede;--fa-hover:#e6e6e7;--fa-button:#343434;--fa-button-ink:#fff}
+.fc-advisor.fc-advisor-dark{--fa-surface:#161616;--fa-menu:#242424;--fa-ink:#f4f4f4;--fa-secondary:#bbb;--fa-line:#424242;--fa-hover:#383838;--fa-button:#ededed;--fa-button-ink:#222}
+.fc-advisor .fc-sidebar,.fc-advisor.fc-advisor-dark .fc-sidebar{width:min(82vw,300px);background:var(--fa-menu);color:var(--fa-ink);border-right:1px solid var(--fa-line)}
+.fc-advisor .fc-brand{color:var(--fa-ink);gap:10px}
+.fc-advisor .fc-brand .fc-brand-logo{width:38px;max-width:38px;height:38px;flex:0 0 38px;object-fit:cover;padding:0;border-radius:10px;background:transparent}
+.fc-advisor .fc-brand strong{font-size:14px;white-space:normal;overflow-wrap:normal}
+.fc-advisor .fc-nav,.fc-advisor .fc-sidebar .fc-nav:hover{background:var(--fa-button);color:var(--fa-button-ink);box-shadow:none}
+.fc-advisor .fc-sidebar .fc-search{border-color:var(--fa-line);color:var(--fa-secondary)}
+.fc-advisor .fc-sidebar .fc-search input,.fc-advisor .fc-sidebar .fc-history-item{color:var(--fa-ink)}
+.fc-advisor .fc-sidebar .fc-search input::placeholder,.fc-advisor .fc-sidebar .fc-history small,.fc-advisor .fc-sidebar .fc-history p,.fc-advisor .fc-history-filter{color:var(--fa-secondary)}
+.fc-advisor .fc-sidebar .fc-icon:hover:not(:disabled),.fc-advisor .fc-sidebar .fc-history-item:hover,.fc-advisor .fc-sidebar .fc-account a:hover{background:var(--fa-hover)}
+.fc-advisor .fc-sidebar .fc-active{background:var(--fa-hover)!important;color:var(--fa-ink);border-left:3px solid var(--fc-advisor-color,#777)}
+.fc-advisor .fc-header{background:var(--fa-surface);border-color:var(--fa-line);border-top:0}
+.fc-advisor .fc-heading{color:var(--fa-ink)}
+.fc-advisor .fc-heading::before{display:none}
+.fc-advisor .fc-welcome{align-items:center;padding:8px 0}
+.fc-advisor .fc-status i[data-status=online]{background:var(--fc-advisor-color,#9ec415)}
+/* Class fallback and explicit root attribute both come from the site's saved preference. */
+.fc-advisor.fc-advisor-dark,.fc-advisor.fc-advisor-dark .fc-main,.fc-advisor.fc-advisor-dark .fc-footer{background:#161616;color:#f5f5f5}
+.fc-advisor.fc-advisor-dark .fc-header{background:#242424;border-bottom-color:#424242}
+.fc-advisor.fc-advisor-dark .fc-composer{background:#242424;border-color:#555;color:#f5f5f5}
+.fc-advisor.fc-advisor-dark .fc-input{color:#f5f5f5}
+.fc-advisor.fc-advisor-dark .fc-input::placeholder{color:#bbb}

@@ -25,7 +25,7 @@ $markup=fa_html('<span style="color:red" onclick="alert(1)">Hello</span><script>
 if(strpos($markup,'onclick')!==false||strpos($markup,'<script')!==false||strpos($markup,'evil.example')!==false||strpos($markup,'advisor.example.test/image.png')===false)throw new RuntimeException('HTML sanitizer failed');
 update_option('fa_pair',array('site_id'=>'11111111-1111-4111-8111-111111111111','secret'=>str_repeat('a',64)),false);
 update_option('fa_engine_key','fae_'.str_repeat('k',43),false);
-update_option('fa_settings',array_merge(fa_settings(),array('enabled'=>1,'name'=>'Test Paja','claim'=>'Test claim','color'=>'#1268b3','sources'=>implode(',',array($public,$private,$locked,$premium,$excluded)),'source_mode'=>'public','exclude_sources'=>(string)$excluded,'scenarios'=>'Backpack: advise first.','welcome_html'=>'<p><strong>Ahoj!</strong></p>','header_html'=>'<span>Test header</span>','launcher_html'=>'<span style="color:red">Test launcher</span>')),false);
+update_option('fa_settings',array_merge(fa_settings(),array('enabled'=>1,'name'=>'Test Paja','claim'=>'Test claim','color'=>'#1268b3','theme'=>'dark','sources'=>implode(',',array($public,$private,$locked,$premium,$excluded)),'source_mode'=>'public','exclude_sources'=>(string)$excluded,'scenarios'=>'Backpack: advise first.','welcome_html'=>'<p><strong>Ahoj!</strong></p>','header_html'=>'<span>Test header</span>','launcher_html'=>'<span style="color:red">Test launcher</span>')),false);
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));

@@ -144,6 +144,11 @@ jobs:
           unzip -q preview/release/fresh-chat.zip -d /tmp/fresh-chat-release
           cd /tmp/fresh-chat-release
           python deploy_check.py
+      - name: Advisor neutral theme browser regression
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=3000 --dump-dom "file://$PWD/tests/advisor-theme.html" > /tmp/advisor-theme-result.html
+          grep -q '<p id="result" data-result="pass">' /tmp/advisor-theme-result.html
       - name: Real WordPress pilot smoke (mock Engine only)
         run: bash tests/wp-advisor-smoke.sh
       - name: Exercise actual release installer on disposable target
