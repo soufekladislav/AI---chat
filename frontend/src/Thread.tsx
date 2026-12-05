@@ -4,7 +4,7 @@ import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePri
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
 import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download} from "lucide-react";
 import remarkGfm from "remark-gfm";
-import type {Persona,Attachment} from "./api";
+import type {Persona,Attachment,SourceCard} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
 import {safeHref,linkDestination} from "./chat-links";
 const LinkContext=createContext({origin:location.origin,framed:window.parent!==window});
@@ -42,10 +42,27 @@ function UserMessage(){
   const state=useAuiState(s=>s.message.metadata.custom?.requestState);
   return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble fc-user-markdown"><MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
+function MessageCards(){
+  const cards=useAuiState(s=>s.message.metadata.custom?.cards) as SourceCard[]|undefined;
+  const ctx=useContext(LinkContext);
+  if(!Array.isArray(cards)||!cards.length)return null;
+  return <div className="fc-source-cards">{cards.slice(0,4).map((card,i)=>{
+    if(!card||typeof card.title!=="string"||card.source_origin!==ctx.origin)return null;
+    const dest=linkDestination(card.url,ctx.origin,ctx.framed);
+    if(!dest||new URL(dest.href).origin!==ctx.origin)return null;
+    const image=safeHref(card.image);
+    const thumbnail=image&&new URL(image).origin===ctx.origin&&new URL(image).protocol==="https:"?image:null;
+    return <a key={i} className="fc-source-card" {...dest}>
+      {thumbnail&&<img src={thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
+      <span className="fc-source-card-copy"><small>{card.type==="product"?"Produkt":card.type==="post"?"Článek":"Stránka"}</small><strong>{card.title}</strong>{card.price&&<b>{card.price}</b>}{typeof card.in_stock==="boolean"&&<small>{card.in_stock?"Skladem":"Není skladem"}</small>}
+      {card.excerpt&&<span className="fc-source-excerpt">{card.excerpt}</span>}<span className="fc-source-cta">{card.type==="product"?"Prohlédnout produkt":card.type==="post"?"Přečíst článek":"Zjistit více"} →</span></span>
+    </a>;
+  })}</div>;
+}
 function AssistantMessage(){
   return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">
     <MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts>
-    </div><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+    </div><MessageCards/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
 }
 function PendingImage({file}:{file:File}){
   const [url,setUrl]=useState("");
@@ -99,7 +116,7 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSea
 export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean}){
   return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window}}><ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
-      <AuiIf condition={s=>s.thread.isEmpty}><div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div></AuiIf>
+      <AuiIf condition={s=>s.thread.isEmpty}>{!disabled&&<div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div>}</AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
       {busy&&<div className="fc-progress" role="status"><LoaderCircle size={17} className="fc-spin"/> Fresh AI Engine zpracovává požadavek…</div>}
       {error&&<div role="alert" className="fc-error">{error}</div>}

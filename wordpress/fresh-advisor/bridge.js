@@ -65,12 +65,41 @@ if(typeof ResizeObserver==="function"&&document.querySelectorAll){
   const observer=new ResizeObserver(positionLauncher);
   for(const nav of document.querySelectorAll(".arc-floating-nav,.arc-mobile-community-return"))observer.observe(nav);
 }
-let iframe=null,nonce=null,actor=null,generation=0;
+let iframe=null,nonce=null,actor=null,generation=0,opening=false;
 const stateKey="fresh-advisor:open:"+cfg.siteId;
 function saveOpen(open){try{sessionStorage.setItem(stateKey,open?"1":"0");}catch{}}
 function wasOpen(){try{return sessionStorage.getItem(stateKey)==="1";}catch{return false;}}
-function hide(persist=true){if(persist)saveOpen(false);if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();generation++;iframe?.remove();iframe=null;nonce=null;actor=null;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";positionLauncher();launcher.setAttribute("aria-expanded","false");if(persist)launcher.focus();}
-function show(focus=true){if(iframe)return;saveOpen(true);generation++;fitPanel();panel.hidden=false;panel.style.display="flex";if(typeof panel.showPopover==="function"){panel.setAttribute("popover","manual");try{panel.showPopover();}catch{panel.removeAttribute("popover");}}launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.3";body.replaceChildren(iframe);if(focus)close.focus();}
+function discard(){generation++;opening=false;iframe?.remove();iframe=null;nonce=null;actor=null;}
+function hide(persist=true,retain=false){
+  if(persist)saveOpen(false);
+  if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();
+  // Retain a fully authenticated frame only for an ordinary close on this page.
+  // Never reuse it across navigation or expose it before rechecking host identity.
+  if(!retain||!actor||!nonce||opening)discard();
+  panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";positionLauncher();launcher.setAttribute("aria-expanded","false");launcher.setAttribute("aria-busy","false");if(persist)launcher.focus();
+}
+function reveal(focus){
+  saveOpen(true);fitPanel();panel.hidden=false;panel.style.display="flex";
+  if(typeof panel.showPopover==="function"){panel.setAttribute("popover","manual");try{panel.showPopover();}catch{panel.removeAttribute("popover");}}
+  launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");launcher.setAttribute("aria-busy","false");if(focus)close.focus();
+}
+function fresh(focus){
+  discard();iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
+  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.4";
+  body.replaceChildren(iframe);reveal(focus);
+}
+async function resume(focus){
+  opening=true;launcher.setAttribute("aria-busy","true");const current=generation;
+  try{
+    const response=await fetch(ajax.href,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({op:"api",actor,path:"/api/status",method:"GET",body:null})});
+    const result=await response.json();
+    if(current!==generation)return;
+    if(response.ok&&result.ok&&result.authorization_verified){opening=false;reveal(focus);return;}
+  }catch{if(current!==generation)return;}
+  // Expired session, changed account or transport failure: discard and init again.
+  if(current===generation){opening=false;fresh(focus);}
+}
+function show(focus=true){if(opening||!panel.hidden)return;if(iframe&&actor&&nonce){void resume(focus);return;}fresh(focus);}
 window.addEventListener("message",async event=>{
   if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;
   const d=event.data;
@@ -78,6 +107,7 @@ window.addEventListener("message",async event=>{
   // A verified frame may navigate only to its own host. Host width, not
   // the narrow desktop iframe, determines whether the drawer should close.
   if(d.type==="fresh-advisor:link"&&nonce&&d.nonce===nonce){
+    if(panel.hidden)return;
     if(d.kind==="internal"){
       let target;
       try{target=new URL(d.href,location.origin);if(!["http:","https:"].includes(target.protocol)||target.origin!==location.origin||target.username||target.password)return;}catch{return;}
@@ -95,7 +125,10 @@ window.addEventListener("message",async event=>{
     status=response.status;result=await response.json();
     if(d.op==="init"&&result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}delete result.actor;}
   }catch{result={ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
-  if(current===generation&&iframe)iframe.contentWindow.postMessage({type:"fresh-advisor:result",nonce,id:d.id,status,result},cfg.chatOrigin);
+  if(current===generation&&iframe){
+    if(panel.hidden&&(status===401||status===403)){discard();launcher.setAttribute("aria-busy","false");return;}
+    iframe.contentWindow.postMessage({type:"fresh-advisor:result",nonce,id:d.id,status,result},cfg.chatOrigin);
+  }
 });
 header.addEventListener("click",e=>{
   const a=e.target?.closest?.("a[href]");
@@ -103,7 +136,7 @@ header.addEventListener("click",e=>{
   saveOpen(false);
   window.setTimeout(()=>{if(iframe)hide(false);},0);
 });
-launcher.addEventListener("click",()=>show());close.addEventListener("click",()=>hide());window.addEventListener("keydown",e=>{if(iframe&&e.key==="Escape")hide();});
+launcher.addEventListener("click",()=>show());close.addEventListener("click",()=>hide(true,true));window.addEventListener("keydown",e=>{if(iframe&&!panel.hidden&&e.key==="Escape")hide(true,true);});
 // Page navigation is not a user close. Session storage is scoped to this site and browser tab.
 window.addEventListener("pagehide",()=>{if(iframe)hide(false);});window.addEventListener("pageshow",()=>{if(wasOpen())show(false);});if(wasOpen())show(false);
 })();

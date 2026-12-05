@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.3
+ * Version: 0.2.4
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.3');
+define('FA_VERSION','0.2.4');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -121,6 +121,8 @@ function fa_source_row($post){
     $url=fa_url(get_permalink($post));if(!$url)return null;
     $content=wp_strip_all_tags(strip_shortcodes($post->post_excerpt?:$post->post_content));
     $row=array('title'=>fa_safe_text($post->post_title,180),'url'=>$url,'type'=>$post->post_type,'excerpt'=>fa_safe_text(html_entity_decode($content,ENT_QUOTES,'UTF-8'),1000));
+    $image=fa_url(get_the_post_thumbnail_url($post,'medium'));
+    if($image&&strpos($image,fa_origin().'/')===0)$row['image']=$image;
     if($post->post_type==='product'){
         $product=wc_get_product($post->ID);
         $row['price']=fa_safe_text(html_entity_decode(wp_strip_all_tags($product->get_price_html())),120);
@@ -238,26 +240,61 @@ function fa_login_url(){
     $url=function_exists('wc_get_page_permalink')?wc_get_page_permalink('myaccount'):wp_login_url(home_url('/'));
     return fa_url($url)?:fa_url(wp_login_url(home_url('/')));
 }
-function fa_knowledge($message,$page_id){
+function fa_registration_url(){
+    if(function_exists('wc_get_page_permalink')&&get_option('woocommerce_enable_myaccount_registration')==='yes')return fa_login_url();
+    return get_option('users_can_register')?fa_url(wp_registration_url()):'';
+}
+function fa_search_terms($text){
+    $text=mb_strtolower(fa_safe_text($text,600));
+    $terms=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);
+    $stop=array('jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and','něco','potřebuji','chtěl','bych','mohu','mám','ano','díky');
+    return array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);})));
+}
+function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     $s=fa_settings();$ids=fa_ids($s['sources']);$auto=$s['source_mode']==='public';
     $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/','language'=>fa_safe_text(get_bloginfo('language'),20));
     $args=array('post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'suppress_filters'=>false);
     $posts=array();$page=null;
+    $words=fa_search_terms($message);
+    if(count($words)<3){
+        foreach(array_reverse(array_slice($history,-6)) as $previous){
+            if(($previous['role']??'')==='user'&&is_string($previous['content']??null)){
+                $words=array_values(array_unique(array_merge($words,fa_search_terms($previous['content']))));
+                break;
+            }
+        }
+    }
+    $words=array_slice($words,0,12);
     if($ids)$posts=get_posts(array_merge($args,array('post__in'=>$ids,'numberposts'=>250)));
     if($auto){
-        // Bounded live WP search, no crawl, no private APIs or user data.
-        $query=fa_safe_text(preg_replace('/^\/web\s+/i','',$message),200);
-        $terms=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($query),-1,PREG_SPLIT_NO_EMPTY);
-        $stop=array('jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and');
-        $terms=array_slice(array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);}))),0,4);
-        foreach($terms as $term)$posts=array_merge($posts,get_posts(array_merge($args,array('s'=>$term,'numberposts'=>15))));
-        // Site overview and broad questions have a useful public baseline even without keyword hits.
-        $posts=array_merge($posts,get_posts(array_merge($args,array('numberposts'=>20,'orderby'=>'modified'))));
+        // Search the entire public WP catalogue, not a recently exported slice.
+        // Bound results per query; search products separately so blog hits cannot crowd them out.
+        $types=array('post','page','product');
+        foreach(array_slice($words,0,5) as $term){
+            foreach($types as $type){
+                $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>$type,'s'=>$term,'numberposts'=>12,'orderby'=>'relevance'))));
+            }
+            if(post_type_exists('product')){
+                $taxonomies=array_values(array_filter(array('product_cat','product_tag'),function($t){return taxonomy_exists($t);}));
+                if($taxonomies){
+                    $matches=get_terms(array('taxonomy'=>$taxonomies,'name__like'=>$term,'hide_empty'=>true,'number'=>8));
+                    if(!is_wp_error($matches)&&$matches){
+                        $clauses=array('relation'=>'OR');
+                        foreach($taxonomies as $taxonomy){
+                            $matching_ids=array_map(function($t){return (int)$t->term_id;},array_filter($matches,function($t)use($taxonomy){return $t->taxonomy===$taxonomy;}));
+                            if($matching_ids)$clauses[]=array('taxonomy'=>$taxonomy,'field'=>'term_id','terms'=>$matching_ids);
+                        }
+                        if(count($clauses)>1)$posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>'product','numberposts'=>15,'tax_query'=>$clauses))));
+                    }
+                }
+                $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>'product','numberposts'=>8,'meta_query'=>array(array('key'=>'_sku','value'=>$term,'compare'=>'LIKE'))))));
+            }
+        }
+        // Broad introductions use the site guide and current page; no random products.
     }
     if($page_id&&($auto||in_array($page_id,$ids,true)))$page=fa_source_row(get_post($page_id));
     // Public page identity only when approved by selected/auto policy, no browser-supplied title/body.
-    $words=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($message),-1,PREG_SPLIT_NO_EMPTY);
-    $items=array();$seen=array();
+    $items=array();$seen=array();$guide=array();
     foreach($posts as $post){
         if(isset($seen[$post->ID]))continue;$seen[$post->ID]=true;
         $row=fa_source_row($post);if(!$row)continue;
@@ -266,14 +303,24 @@ function fa_knowledge($message,$page_id){
             if(mb_strpos($title,$word)!==false)$score+=3;
             if(mb_strpos($hay,$word)!==false)$score++;
         }
+        if($post->post_type==='product'){
+            $product=wc_get_product($post->ID);
+            $sku=mb_strtolower((string)$product->get_sku());
+            $terms=wp_get_post_terms($post->ID,array('product_cat','product_tag'),array('fields'=>'names'));
+            $tax=is_wp_error($terms)?'':mb_strtolower(implode(' ',$terms));
+            foreach($words as $word){if($sku&&mb_strpos($sku,$word)!==false)$score+=8;if(mb_strpos($tax,$word)!==false)$score+=3;}
+        }
         if((int)$post->ID===$page_id)$score+=4;
-        $items[]=array('score'=>$score,'data'=>$row);
+        if(in_array((int)$post->ID,$ids,true)&&$post->post_type==='page'&&count($guide)<12)
+            $guide[]=array('title'=>$row['title'],'url'=>$row['url'],'excerpt'=>fa_safe_text($row['excerpt'],220),'type'=>'page');
+        if($score>0||(!$auto&&in_array((int)$post->ID,$ids,true)))$items[]=array('score'=>$score,'data'=>$row);
     }
     usort($items,function($a,$b){return $b['score']<=>$a['score'];});
-    $sources=array_map(function($x){return $x['data'];},array_slice($items,0,5));
-    $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
+    $sources=array_map(function($x){return $x['data'];},array_slice($items,0,8));
+    $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'guide'=>$guide,'visitor'=>array('kind'=>$actor_kind,'login_url'=>$actor_kind==='guest'?fa_login_url():'','registration_enabled'=>$actor_kind==='guest'&&!!fa_registration_url(),'registration_url'=>$actor_kind==='guest'?fa_registration_url():''),'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
     // Keep payload below the central byte cap even for non-ASCII text.
     while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['sources']))array_pop($out['sources']);
+    while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['guide']))array_pop($out['guide']);
     return $out;
 }
 function fa_fail($message,$status=400){wp_send_json(array('ok'=>false,'error'=>$message),$status);}
@@ -283,6 +330,15 @@ function fa_get_thread($id,$actor,$lock=false){
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM ".fa_table()." WHERE id=%s AND owner=%s AND (kind='member' OR updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY)".($lock?" FOR UPDATE":""),$id,$actor['hash']),ARRAY_A);
 }
 function fa_messages($row){$data=json_decode($row['messages'],true);return is_array($data)?$data:array();}
+function fa_bootstrap($actor){
+    global $wpdb;$table=fa_table();
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT id,title,archived,updated_at FROM $table WHERE owner=%s AND archived=0 AND (kind='member' OR updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY) ORDER BY updated_at DESC LIMIT 80",$actor['hash']),ARRAY_A);
+    if(!is_array($rows))fa_fail('Historie není dostupná.',503);
+    foreach($rows as &$row)$row['archived']=(bool)$row['archived'];unset($row);
+    $last=null;
+    if($rows){$row=fa_get_thread($rows[0]['id'],$actor);if($row)$last=array('id'=>$row['id'],'persona'=>fa_persona(),'messages'=>fa_messages($row));}
+    return array('conversations'=>$rows,'latest'=>$last);
+}
 function fa_rpc(){
     global $wpdb;
     nocache_headers();
@@ -296,7 +352,7 @@ function fa_rpc(){
     if($op==='init'){
         $remote=fa_remote('/v2/advisor/status',fa_site_payload(),fa_pair()['secret']);
         if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
-        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
+        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'initial'=>fa_bootstrap($actor),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
     }
     if($op!=='api'||!is_string($input['actor']??null)||!hash_equals($actor['hash'],$input['actor']))fa_fail('Identita se změnila. Otevři chat znovu.',403);
     $path=$input['path']??'';$method=$input['method']??'';$data=is_array($input['body']??null)?$input['body']:array();
@@ -375,16 +431,17 @@ function fa_rpc(){
         if($wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>$rid,'title'=>$title,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash']))===false){$wpdb->query('ROLLBACK');fa_fail('Požadavek nelze bezpečně uložit.',503);}
         if($wpdb->query('COMMIT')===false)fa_fail('Uložení požadavku nebylo potvrzeno.',503);
         $settings=fa_settings();
-        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>array_slice($history_before,-10),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0)),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
+        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>array_slice($history_before,-10),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0),$history_before,$actor['kind']),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
         // No paid call is retried automatically, even if the HTTP response is lost.
         $remote=fa_remote('/v2/advisor/run',$payload,fa_pair()['secret'],115);
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);
         $history[count($history)-1]['request_state']=$success?'completed':(in_array((int)$remote['status'],array(400,402,403,429),true)?'failed':'unknown');
-        if($success)$history[]=array('id'=>wp_generate_uuid4(),'role'=>'assistant','content'=>$remote['data']['reply'],'created_at'=>gmdate('c'));
+        $cards=$success&&is_array($remote['data']['cards']??null)?array_slice($remote['data']['cards'],0,4):array();
+        if($success)$history[]=array('id'=>wp_generate_uuid4(),'role'=>'assistant','content'=>$remote['data']['reply'],'created_at'=>gmdate('c'),'meta'=>array('cards'=>$cards));
         $saved=$wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>null,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash'],'pending'=>$rid));
         if($saved!==1)fa_fail('Výsledek historie nebyl potvrzen. Neopakuj požadavek.',503);
         if(!$success)fa_fail($remote['data']['error']??'Výsledek není potvrzen.',max(400,min(599,(int)$remote['status'])));
-        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona()));
+        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona(),'meta'=>array('cards'=>$cards)));
     }
     fa_fail('Nepodporovaná operace.',404);
 }

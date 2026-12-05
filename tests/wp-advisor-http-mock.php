@@ -11,6 +11,8 @@ add_filter('pre_http_request',function($pre,$args,$url){
         if(($payload['engine_key']??'')!=='fae_'.str_repeat('k',43)||strpos($knowledge,'Public backpack')===false||strpos($knowledge,'PRIVATE_SENTINEL')!==false||strpos($knowledge,'LOCKED_SENTINEL')!==false||strpos($knowledge,'PREMIUM_SENTINEL')!==false||strpos($knowledge,'EXCLUDED_SENTINEL')!==false||strpos($knowledge,'Public backpack guide')===false||strpos($knowledge,'Advisor integration test')===false||($payload['advisor']['scenarios']??'')!=='Backpack: advise first.')return new WP_Error('test_scope','Wrong key or knowledge scope');
         $response['reply']='Verified test answer';
         $response['run_id']='test-run';
+        $row=$payload['knowledge']['sources'][0];
+        $response['cards']=array(array('type'=>$row['type'],'title'=>$row['title'],'url'=>$row['url'],'source_origin'=>'https://advisor.example.test','image'=>'','excerpt'=>'Public source'));
     }
     return array('headers'=>array(),'body'=>json_encode($response),'response'=>array('code'=>200,'message'=>'OK'),'cookies'=>array(),'filename'=>null);
 },10,3);
