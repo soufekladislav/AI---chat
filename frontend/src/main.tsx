@@ -13,7 +13,30 @@ if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color)){con
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
-  return {id:m.id,role:m.role,content:normalizeChatLinks(m.content),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
+  return {id:m.id,role:m.role,content:normalizeChatLinks(m.content,config.advisor?config.brand?.origin:location.origin),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
+}
+function Feedback(){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [category,setCategory]=useState("bug");
+  const [message,setMessage]=useState("");
+  const [result,setResult]=useState("");
+  const [sending,setSending]=useState(false);
+  async function submit(){
+    if(sending||message.trim().length<5)return;
+    setSending(true);setResult("");
+    try{
+      const response=await fetch("/api/feedback",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":config.csrf},body:JSON.stringify({category,message})});
+      const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Odeslání selhalo.");
+      setMessage("");setResult("Děkujeme. Zpětná vazba byla uložena.");
+    }catch(e){setResult(e instanceof Error?e.message:"Odeslání selhalo.");}finally{setSending(false);}
+  }
+  return <><button type="button" className="fc-feedback-tab" onClick={()=>dialog.current?.showModal()}>Zpětná vazba</button>
+    <dialog ref={dialog} className="fc-feedback-dialog"><form onSubmit={e=>{e.preventDefault();void submit();}}>
+    <div className="fc-feedback-title"><strong>Zpětná vazba</strong><button type="button" className="fc-icon" aria-label="Zavřít" onClick={()=>dialog.current?.close()}><X size={20}/></button></div>
+    <p>Co nefunguje nebo co můžeme zlepšit? Zpráva jde do administrace, nikoli do AI. Historie chatu se neposílá.</p>
+    <label>Typ<select value={category} onChange={e=>setCategory(e.target.value)}><option value="bug">Chyba</option><option value="idea">Nápad / zlepšení</option><option value="other">Ostatní</option></select></label>
+    <label>Zpráva<textarea required minLength={5} maxLength={3000} rows={5} value={message} onChange={e=>setMessage(e.target.value)}/></label>
+    <button className="fc-feedback-submit" type="submit" disabled={sending||message.trim().length<5}>{sending?"Odesílám…":"Odeslat"}</button><p role="status">{result}</p></form></dialog></>;
 }
 function App(){
   const [threads,setThreads]=useState<Thread[]>([]);
@@ -89,11 +112,11 @@ function App(){
     try{
       if(!threadId){const created=await api.create();threadId=created.id;active.current=threadId;remember(threadId);setId(threadId);try{sessionStorage.setItem('fc:draft:'+config.draftNamespace+':'+threadId,sessionStorage.getItem('fc:draft:'+config.draftNamespace+':new')||text);sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':new');}catch{}}
       const uid=crypto.randomUUID();
-      setMessages(prev=>[...prev,{id:uid,role:"user",content:normalizeChatLinks(text)}]);
+      setMessages(prev=>[...prev,{id:uid,role:"user",content:normalizeChatLinks(text,config.advisor?config.brand?.origin:location.origin)}]);
       const result=await api.send(threadId,text,uid,files);
       setFiles([]);
       try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
-      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply)}]);
+      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply,config.advisor?config.brand?.origin:location.origin)}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
     }catch(e){
@@ -152,6 +175,7 @@ function App(){
       {config.advisor&&canClaim&&<div className="fc-advisor-login"><button type="button" disabled={busy||loading} onClick={()=>void claimGuest()}>Převzít dočasné rozhovory</button></div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
+      {!embedded&&<Feedback/>}
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}
     </main>
   </div>;

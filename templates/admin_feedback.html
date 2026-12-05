@@ -1,0 +1,4 @@
+{% extends 'auth_base.html' %}{% block title %}Zpětná vazba · Fresh Chat{% endblock %}{% block content %}
+<h1>Zpětná vazba</h1><p class="intro">Dobrovolné podněty testerů. Historie chatu se automaticky nepřipojuje. Nejvýše 300 záznamů, nové první.</p>
+{% for row in rows %}<article class="softbox"><strong>{{ {'bug':'Chyba','idea':'Nápad','other':'Ostatní'}.get(row.category,row.category) }} · {{ 'Nové' if row.status=='new' else 'Vyřešeno' }}</strong><p>{{ row.display_name }} · {{ row.email }} · {{ row.created_at }}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.message }}</p><form method="post" action="/admin/feedback/{{ row.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="secondary" name="status" value="{{ 'resolved' if row.status=='new' else 'new' }}">{{ 'Označit za vyřešené' if row.status=='new' else 'Znovu otevřít' }}</button></form></article>{% else %}<p>Zatím žádná zpětná vazba.</p>{% endfor %}
+{% endblock %}
