@@ -45,6 +45,6 @@ else{
     data.config.brand={...data.config.brand,theme};
     const config=document.createElement("script");config.type="application/json";config.id="fresh-chat-config";
     config.textContent=JSON.stringify({...data.config,advisor:true,mode:"drawer",version:cfg.version,csrf:"",showModelMeta:false});
-    document.head.append(config);await import("/static/fresh-chat-ui/entry.js?v="+encodeURIComponent(cfg.version)+"-advisor3");config.remove();
+    document.head.append(config);await import("/static/fresh-chat-ui/entry.js?v="+encodeURIComponent(cfg.version)+"-advisor4");config.remove();
   }catch(e){root.textContent=e.message||"Poradce není dostupný.";}
 }

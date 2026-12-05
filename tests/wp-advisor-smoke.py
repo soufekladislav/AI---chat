@@ -36,6 +36,7 @@ try:
         assert "Test launcher" in guest["config"]["brand"]["launcherHtml"]
         assert guest["config"]["webSearch"] is False
         assert "secret" not in json.dumps(guest) and "engine_key" not in json.dumps(guest)
+        assert guest["config"]["initial"]=={"conversations":[],"latest":None}
         actor=guest["actor"]
         _,thread=rpc("api",actor,"/api/conversations","POST",cookies=guest_cookie)
         cid=thread["id"]
@@ -44,9 +45,13 @@ try:
         assert answer["reply"]=="Verified test answer"
         _,detail=rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie)
         assert [x["role"] for x in detail["messages"]]==["user","assistant"]
+        _,restored=rpc("init",cookies=guest_cookie)
+        assert restored["config"]["initial"]["latest"]["id"]==cid
+        assert restored["config"]["initial"]["latest"]["messages"][-1]["content"]=="Verified test answer"
         rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie,409)
         other_res,other=rpc("init")
         other_cookie={"fresh_advisor_guest":other_res.cookies.get("fresh_advisor_guest")}
+        assert other["config"]["initial"]["latest"] is None
         rpc("api",other["actor"],"/api/conversations/"+cid,cookies=other_cookie,expected=404)
         rpc("api",actor,"/api/conversations/"+cid,cookies=other_cookie,expected=403)
         # Exercise the actual WordPress login, including PHP's cookie encoding.

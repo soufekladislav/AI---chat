@@ -1,8 +1,9 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
-export type Config = {isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
+export type SourceCard={type:"product"|"post"|"page";title:string;url:string;image?:string;excerpt?:string;price?:string;in_stock?:boolean;source_origin:string};
+export type Config = {initial?:{conversations:Thread[];latest:Detail|null};isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
-export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[]}|null;request_state?:"pending"|"completed"|"unknown"|"failed"|null};
+export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[];cards?:SourceCard[]}|null;request_state?:"pending"|"completed"|"unknown"|"failed"|null};
 export type Detail = {id:string;persona:Persona;messages:StoredMessage[]};
 export function getConfig():Config {
   const element=document.getElementById("fresh-chat-config");

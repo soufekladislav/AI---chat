@@ -147,3 +147,16 @@ class AdvisorDatabase(unittest.TestCase):
             client.post.assert_called_once()
         row=store.fetchone("SELECT state FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
         self.assertEqual(row["state"],"unknown")
+
+
+class SourceCardTests(unittest.TestCase):
+    def test_exact_verified_source_cards(self):
+        base="https://advisor.example.test"
+        row={"type":"product","url":base+"/bag","title":"Batoh","image":base+"/bag.jpg","price":"500 Kč","in_stock":True}
+        knowledge={"sources":[row,dict(row,url="https://evil.example/bag"),dict(row,url=base+"/other",image="https://evil.example/pixel")]}
+        self.assertEqual(advisor.source_cards(knowledge,"[Batoh]("+base+"/bag-long)",base),[])
+        cards=advisor.source_cards(knowledge,"[Batoh]("+base+"/bag) [Další]("+base+"/other)",base)
+        self.assertEqual(len(cards),2)
+        self.assertEqual(cards[0]["price"],"500 Kč")
+        self.assertEqual(cards[0]["image"],base+"/bag.jpg")
+        self.assertEqual(cards[1]["image"],"")

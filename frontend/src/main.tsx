@@ -14,7 +14,7 @@ if(config.advisor&&config.brand&&/^#[a-f0-9]{6}$/i.test(config.brand.color)){con
 const drawer=config.mode==="drawer";
 const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
-  return {id:m.id,role:m.role,content:normalizeChatLinks(m.content,config.advisor?config.brand?.origin:location.origin),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[]}}};
+  return {id:m.id,role:m.role,content:normalizeChatLinks(m.content,config.advisor?config.brand?.origin:location.origin),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[],cards:m.meta?.cards||[]}}};
 }
 function Feedback(){
   const dialog=useRef<HTMLDialogElement>(null);
@@ -40,7 +40,7 @@ function Feedback(){
     <button className="fc-feedback-submit" type="submit" disabled={sending||message.trim().length<5}>{sending?"Odesílám…":"Odeslat"}</button><p role="status">{result}</p></form></dialog></>;
 }
 function App(){
-  const [threads,setThreads]=useState<Thread[]>([]);
+  const [threads,setThreads]=useState<Thread[]>(config.initial?.conversations||[]);
   const [id,setId]=useState<string|null>(null);
   const [messages,setMessages]=useState<ThreadMessageLike[]>([]);
   const [busy,setBusy]=useState(false);
@@ -74,12 +74,17 @@ function App(){
   },[]);
   useEffect(()=>{
     let live=true;
-    api.list().then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;let saved:{id:string|null;archived:boolean}|null=null;if(config.advisor){try{const raw=sessionStorage.getItem("fc:advisor-thread:"+config.draftNamespace);if(raw){const value=JSON.parse(raw);if(value.id===null||typeof value.id==="string"&&items.some(t=>t.id===value.id))saved=value;}}catch{}}void select(saved?saved.id:new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null,!!saved?.archived);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
-    api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
+    (config.initial?Promise.resolve(config.initial):api.list()).then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;let saved:{id:string|null;archived:boolean}|null=null;if(config.advisor){try{const raw=sessionStorage.getItem("fc:advisor-thread:"+config.draftNamespace);if(raw){const value=JSON.parse(raw);if((value.id===null&&config.guest)||typeof value.id==="string"&&items.some(t=>t.id===value.id))saved=value;}}catch{}}const next=saved?saved.id:new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null;
+      if(config.initial&&(next===null||config.initial.latest?.id===next)){
+        active.current=next;remember(next);setId(next);setMessages(next&&config.initial.latest?config.initial.latest.messages.map(toMessage):[]);setLoading(false);
+      }else void select(next,!!saved?.archived);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
+    if(config.advisor&&config.initial)setStatus("online");
+    else api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
     // PWA registration and update lifecycle are owned by the shared top-level helper.
     return()=>{live=false;};
   },[select]);
-  useEffect(()=>{const timer=window.setTimeout(()=>{void refresh().catch(e=>setError(String(e)));},250);return()=>window.clearTimeout(timer);},[refresh]);
+  const initialRefresh=useRef(true);
+  useEffect(()=>{if(initialRefresh.current){initialRefresh.current=false;if(config.initial)return;}const timer=window.setTimeout(()=>{void refresh().catch(e=>setError(String(e)));},250);return()=>window.clearTimeout(timer);},[refresh]);
   useEffect(()=>{
     if(!embedded)return;
     const revoke=()=>{setRevoked(true);setMessages([]);setThreads([]);setUnsent("");setFiles([]);try{for(let i=sessionStorage.length-1;i>=0;i--){const key=sessionStorage.key(i);if(key?.startsWith("fc:draft:"+config.draftNamespace+":"))sessionStorage.removeItem(key);}}catch{}};
@@ -123,7 +128,7 @@ function App(){
       const result=await api.send(threadId,text,uid,files);
       setFiles([]);
       try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
-      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply,config.advisor?config.brand?.origin:location.origin)}]);
+      setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply,config.advisor?config.brand?.origin:location.origin),metadata:{custom:{cards:result.meta?.cards||[]}}}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
       try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
     }catch(e){
