@@ -86,6 +86,46 @@ def update_identity(user_id, remote):
         cur.execute('UPDATE chat_users SET email=%s WHERE id=%s AND is_active=1',(email,user_id))
 
 
+def local_credentials(email):
+    return fetchone("""SELECT u.id,u.is_active,c.password_hash
+                       FROM chat_local_credentials c JOIN chat_users u ON u.id=c.user_id
+                       WHERE c.email=%s""",(email,))
+
+
+def auth_attempt(key_hash, seconds, limit):
+    """Fixed-window DB throttle, shared by Passenger processes; no raw IP/email."""
+    import time
+    now=int(time.time())
+    start=now-now%seconds
+    with transaction() as cur:
+        cur.execute("DELETE FROM chat_auth_limits WHERE window_start>0 AND window_start<%s LIMIT 100",(now-86400,))
+        cur.execute("INSERT IGNORE INTO chat_auth_limits(key_hash,window_start,attempts) VALUES(%s,%s,0)",(key_hash,start))
+        cur.execute("SELECT window_start,attempts FROM chat_auth_limits WHERE key_hash=%s FOR UPDATE",(key_hash,))
+        row=cur.fetchone()
+        count=int(row['attempts']) if int(row['window_start'])==start else 0
+        if count>=limit:return False
+        cur.execute("UPDATE chat_auth_limits SET window_start=%s,attempts=%s WHERE key_hash=%s",(start,count+1,key_hash))
+        return True
+
+
+def create_local_user(email, password_hash, max_accounts):
+    """Separate identity, never link by email or assign a fake Fresh user ID."""
+    guard=hashlib.sha256(b'fresh-chat-local-registration-guard').hexdigest()
+    with transaction() as cur:
+        cur.execute("INSERT IGNORE INTO chat_auth_limits(key_hash,window_start,attempts) VALUES(%s,0,0)",(guard,))
+        cur.execute("SELECT key_hash FROM chat_auth_limits WHERE key_hash=%s FOR UPDATE",(guard,))
+        cur.fetchone()
+        cur.execute("SELECT id FROM chat_users WHERE email=%s LIMIT 1",(email,))
+        if cur.fetchone():raise ValueError('Účet nelze vytvořit. Zkus se přihlásit nebo kontaktuj správce.')
+        cur.execute("SELECT COUNT(*) AS n FROM chat_local_credentials")
+        if cur.fetchone()['n']>=max_accounts:raise ValueError('Kapacita testovacích účtů je naplněna. Kontaktuj správce.')
+        cur.execute("""INSERT INTO chat_users(fresh_user_id,email,display_name,role,is_active,privacy_ack_at)
+                       VALUES(NULL,%s,%s,'user',1,UTC_TIMESTAMP())""",(email,email.split('@')[0][:160]))
+        uid=cur.lastrowid
+        cur.execute("INSERT INTO chat_local_credentials(user_id,email,password_hash) VALUES(%s,%s,%s)",(uid,email,password_hash))
+        return uid
+
+
 def list_conversations(user_id, limit=80, scope='', archived=False, search=''):
     sql='SELECT id,title,created_at,updated_at,archived_at FROM chat_conversations WHERE user_id=%s AND scope_key=%s'
     args=[user_id,scope]
@@ -154,8 +194,9 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         digest=hashlib.sha256(json.dumps([digest,page_context_key],ensure_ascii=False).encode("utf-8")).hexdigest()
     with transaction() as cur:
         # Serialize requests for this user, including different browser tabs.
-        cur.execute('SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
-        if not cur.fetchone(): return {'state':'missing'}
+        cur.execute('SELECT id,fresh_user_id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE', (user_id,))
+        actor=cur.fetchone()
+        if not actor: return {'state':'missing'}
         cur.execute('SELECT id,title,archived_at FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
                     (conversation_id,user_id,scope))
         convo=cur.fetchone()
@@ -176,11 +217,22 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         # A crashed worker has an unknown outcome, not a confirmed failure. No automatic replay.
         cur.execute("""UPDATE chat_requests SET state='unknown' WHERE conversation_id=%s
                        AND state='pending' AND created_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE""",(conversation_id,))
+        tester_key=None
+        if actor['fresh_user_id'] is None:
+            tester_key=hashlib.sha256(('tester-turns:'+str(user_id)).encode()).hexdigest()
+            day=int(datetime.now(timezone.utc).timestamp())//86400*86400
+            cur.execute("INSERT IGNORE INTO chat_auth_limits(key_hash,window_start,attempts) VALUES(%s,%s,0)",(tester_key,day))
+            cur.execute("SELECT window_start,attempts FROM chat_auth_limits WHERE key_hash=%s FOR UPDATE",(tester_key,))
+            row=cur.fetchone()
+            count=int(row['attempts']) if int(row['window_start'])==day else 0
+            if count>=30:return {'state':'tester_daily_limit'}
         cur.execute("""SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
                        WHERE c.user_id=%s AND m.role='user' AND m.created_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE""",(user_id,))
         if cur.fetchone()['n']>=20: return {'state':'rate_limit'}
         cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
+        if tester_key:
+            cur.execute("UPDATE chat_auth_limits SET window_start=%s,attempts=%s WHERE key_hash=%s",(day,count+1,tester_key))
         # Keep the most recent text-bearing attachments available for follow-up
         # questions, without reading binary content or crossing thread boundaries.
         cur.execute("""SELECT a.id,a.original_name AS name,a.mime_type,a.size_bytes,a.status,a.extracted_text AS text

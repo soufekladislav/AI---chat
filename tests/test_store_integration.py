@@ -113,3 +113,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(follow["previous_attachments"][0]["text"],"private panel value")
         self.assertEqual(store.begin_turn(self.uid,other,str(uuid.uuid4()),"Dotaz")["previous_attachments"],[])
         self.assertIsNone(store.attachment_for_user(self.uid,files[0]["id"],"c"*64))
+
+    def test_local_accounts_separate_and_unique(self):
+        import chat_migrations
+        from werkzeug.security import generate_password_hash,check_password_hash
+        chat_migrations.migrate()
+        email='local-'+uuid.uuid4().hex+'@example.test'
+        hashed=generate_password_hash('test-local-password',method='scrypt:32768:8:1')
+        uid=store.create_local_user(email,hashed,10000)
+        try:
+            self.assertIsNone(store.user_by_id(uid)['fresh_user_id'])
+            self.assertEqual(store.user_by_id(uid)['role'],'user')
+            self.assertTrue(check_password_hash(store.local_credentials(email)['password_hash'],'test-local-password'))
+            with self.assertRaises(ValueError):store.create_local_user(email,hashed,10000)
+            central=store.user_by_id(self.uid)
+            with self.assertRaises(ValueError):store.create_local_user(central['email'],hashed,10000)
+            cid=store.new_conversation(uid,self.persona)
+            for i in range(30):
+                # Deleting history cannot reset the tester daily counter.
+                rid=str(uuid.uuid4())
+                self.assertEqual(store.begin_turn(uid,cid,rid,'Test')['state'],'claimed')
+                store.finish_turn(uid,cid,rid,{'output':'ok'},{'ok':True})
+                store.delete_conversation(uid,cid)
+                cid=store.new_conversation(uid,self.persona)
+            self.assertEqual(store.begin_turn(uid,cid,str(uuid.uuid4()),'Test')['state'],'tester_daily_limit')
+        finally:
+            with store.transaction() as cur:cur.execute('DELETE FROM chat_users WHERE id=%s',(uid,))
