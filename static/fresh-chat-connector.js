@@ -33,10 +33,21 @@ mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",paren
   panel.style.cssText="position:fixed;inset:0 0 0 auto;width:min(100vw,460px);height:100vh;height:100dvh;z-index:10000;background:#fff;box-shadow:-5px 0 24px #0003;border-radius:16px 0 0 0;overflow:hidden";
   bar.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#17251a;color:#d2ed82;font:600 14px Poppins,system-ui,sans-serif;border-bottom:3px solid #9ec415";
   bar.append(document.createTextNode(label));close.type="button";close.textContent="×";close.setAttribute("aria-label","Zavřít chat");close.style.cssText="background:transparent;color:#fff;border:0;font-size:26px;cursor:pointer";bar.append(close);
-  body.style.cssText="min-height:0;flex:1;overflow:hidden";
+  body.style.cssText="min-height:0;min-width:0;flex:1 1 0;overflow:hidden";
   panel.append(bar,body);parent.append(launcher,panel);
+  function mobileHost(){return Boolean(window.matchMedia?.("(max-width:767px)").matches);}
+  function fitPanel(){
+    const mobile=mobileHost(),vp=window.visualViewport;
+    panel.style.boxSizing="border-box";panel.style.maxWidth="100%";
+    panel.style.width=mobile?"100%":"min(100vw,460px)";
+    panel.style.top=mobile&&vp?Math.max(0,vp.offsetTop)+"px":"0";
+    panel.style.bottom="auto";panel.style.height=mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
+    panel.style.maxHeight="100dvh";panel.style.left=mobile?"0":"auto";panel.style.right="0";
+    panel.style.borderRadius=mobile?"0":"16px 0 0 0";
+    bar.style.flex="0 0 auto";bar.style.paddingTop="max(8px, env(safe-area-inset-top))";
+  }
   function hide(){if(active&&!localPage){active.destroy();active=null;}open=false;panel.hidden=true;panel.style.display="none";launcher.hidden=false;launcher.style.display="flex";launcher.setAttribute("aria-expanded","false");launcher.focus();}
-  function show(){if(open)return;open=true;panel.hidden=false;panel.style.display="flex";panel.style.flexDirection="column";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");
+  function show(){if(open)return;open=true;fitPanel();panel.hidden=false;panel.style.display="flex";panel.style.flexDirection="column";launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");
     if(!active&&localPage){
       const iframe=document.createElement("iframe");iframe.title=label;iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.referrerPolicy="no-referrer";
       iframe.src=origin+"/account/chat-panel?page="+encodeURIComponent(localPage);
@@ -46,8 +57,8 @@ mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",paren
     }else if(!active){active=window.FreshChatConnector.mount({container:body,appCode,grantUrl,context:currentContext,mode:"drawer",csrfHeaders});}
     close.focus();}
   function escape(e){if(open&&e.key==="Escape")hide();}
-  function frameClose(e){if(open&&localPage&&e.origin===origin&&e.source===active?.iframe?.contentWindow&&e.data?.type==="fresh-chat:close")hide();}
-  launcher.addEventListener("click",show);close.addEventListener("click",hide);window.addEventListener("keydown",escape);window.addEventListener("message",frameClose);
-  return {open:show,close:hide,setContext(next){currentContext=next;const wasOpen=open;if(wasOpen){hide();show();}},destroy(){if(active)active.destroy();window.removeEventListener("keydown",escape);window.removeEventListener("message",frameClose);launcher.remove();panel.remove();}};
+  function frameClose(e){if(open&&localPage&&e.origin===origin&&e.source===active?.iframe?.contentWindow&&(e.data?.type==="fresh-chat:close"||(e.data?.type==="fresh-chat:link"&&mobileHost())))hide();}
+  launcher.addEventListener("click",show);close.addEventListener("click",hide);window.addEventListener("keydown",escape);window.addEventListener("message",frameClose);window.addEventListener("resize",fitPanel);window.visualViewport?.addEventListener("resize",fitPanel);window.visualViewport?.addEventListener("scroll",fitPanel);
+  return {open:show,close:hide,setContext(next){currentContext=next;const wasOpen=open;if(wasOpen){hide();show();}},destroy(){if(active)active.destroy();window.removeEventListener("keydown",escape);window.removeEventListener("message",frameClose);window.removeEventListener("resize",fitPanel);window.visualViewport?.removeEventListener("resize",fitPanel);window.visualViewport?.removeEventListener("scroll",fitPanel);launcher.remove();panel.remove();}};
 }};
 })();

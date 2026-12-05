@@ -21,6 +21,20 @@ else{
     if(e.data.result?.ok)p.resolve(e.data.result);
     else{if(e.data.status===401||e.data.status===403)window.dispatchEvent(new Event("fc-embed-revoked"));p.reject(Error(e.data.result?.error||"Poradce není dostupný."));}
   });
+  // Use native external-tab opening (preserves the user gesture). For same
+  // origin host links, let the verified parent save its drawer state BEFORE
+  // navigating. Applies also to welcome HTML and the WordPress login link.
+  document.addEventListener("click",event=>{
+    const a=event.target?.closest?.("a[href]");
+    if(!a||!event.isTrusted||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    let url;try{url=new URL(a.href);if(!["http:","https:"].includes(url.protocol)||url.username||url.password)return;}catch{return;}
+    if(url.origin===cfg.origin&&a.target==="_top"){
+      event.preventDefault();
+      window.parent.postMessage({type:"fresh-advisor:link",nonce,kind:"internal",href:url.href},cfg.origin);
+    }else if(a.target==="_blank"){
+      window.parent.postMessage({type:"fresh-advisor:link",nonce,kind:"external"},cfg.origin);
+    }
+  });
   window.FreshAdvisorRpc=rpc;
   window.parent.postMessage({type:"fresh-advisor:ready",nonce},cfg.origin);
   try{

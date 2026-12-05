@@ -100,7 +100,13 @@ function App(){
   useEffect(()=>{
     if(!localPanel||window.parent===window)return;
     const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!mobileOpen){window.parent.postMessage({type:"fresh-chat:close"},location.origin);}};
-    document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape);
+    const link=(event:MouseEvent)=>{
+      const a=(event.target instanceof Element)?event.target.closest<HTMLAnchorElement>("a[href]"):null;
+      if(!a||!event.isTrusted||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      if(a.target==="_top"||a.target==="_blank")window.parent.postMessage({type:"fresh-chat:link"},location.origin);
+    };
+    document.addEventListener("keydown",escape);document.addEventListener("click",link);
+    return()=>{document.removeEventListener("keydown",escape);document.removeEventListener("click",link);};
   },[mobileOpen]);
   const send=useCallback(async(message:AppendMessage)=>{
     if(locked.current||pending.current)return;

@@ -59,3 +59,5 @@ Zpětná vazba v hlavním a interním plovoucím Chatu (chyba/nápad/ostatní, n
 
 ## 0.5.6 / Fresh Advisor 0.2.2
 WordPress nastavení Režim vzhledu chatu (světlý výchozí / tmavý) se předává v existujícím brand config do centrálního iframe, bez změny identity, historie a účtování. Tmavá paleta pokrývá sidebar, konverzaci, composer, odkazy a stavové prvky; explicitní barvy vlastního HTML zůstávají. Launcher na mobilu (do 767px) měří viditelnou spodní navigaci Fresh Community a zůstává 12px nad ní; mimo menu standardní odstup, desktop beze změny. Vyžaduje současný Chat 0.5.6 a plugin 0.2.2, bez nové DB migrace. Ověřit po nasazení na konkrétní šabloně.
+
+0.5.7 / Advisor 0.2.3: shared drawer inner padding 20px (16px for <=360px), responsive visualViewport sizing, mobile link closes the Advisor before host navigation and after native external-tab opening; desktop preserves existing behavior. Same-origin and nonce checks on navigation messages. No custom HTML or DB changes.

@@ -103,3 +103,15 @@
 :root[data-advisor-theme="dark"] .fc-advisor.fc-advisor-dark .fc-header{background:var(--fa-menu);border-color:var(--fa-line)}
 :root[data-advisor-theme="dark"] .fc-advisor.fc-advisor-dark .fc-composer{background:var(--fa-menu);border-color:#555;color:var(--fa-ink)}
 :root[data-advisor-theme="dark"] .fc-advisor .fc-sidebar .fc-icon:hover:not(:disabled){background:var(--fa-hover)}
+
+/* Shared drawer spacing: safe-area aware, no horizontal overflow even at 320px.
+   Standalone Chat retains its existing spacing. */
+.fc-drawer .fc-viewport{padding:16px max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left));overflow-x:hidden;min-width:0}
+.fc-drawer .fc-footer{padding-left:0;padding-right:0;max-width:100%}
+.fc-drawer .fc-message{font-size:14px;line-height:1.75;max-width:100%}
+.fc-drawer .fc-markdown ul,.fc-drawer .fc-markdown ol{padding-inline-start:22px}
+.fc-drawer .fc-welcome-html{min-width:0}
+.fc-drawer .fc-welcome-html img{max-width:100%;height:auto}
+.fc-drawer .fc-header{padding-inline:12px}
+.fc-drawer .fc-sidebar{max-width:85vw}
+@media(max-width:360px){.fc-drawer .fc-viewport{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}.fc-drawer .fc-header{padding-inline:8px}.fc-drawer .fc-message{font-size:13px}}
