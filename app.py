@@ -655,7 +655,7 @@ def personality_generate():
     try:
         result=_engine_request(prompt,[],
              "Jsi pomocník pro návrh komunikačních stylů; vrať pouze požadovaný krátký JSON v češtině. "
-             "Nevydávej se za skutečného člověka a nevymýšlej údaje o uživateli.")
+             "Nevydávej se za skutečného člověka a nevymýšlej údaje o uživateli.",chat_user=g.user)
         raw=str(result.get("output") or "").strip()
         if raw.startswith("```"):
             raw=re.sub(r"^```(?:json)?\s*|\s*```$","",raw,flags=re.I).strip()
