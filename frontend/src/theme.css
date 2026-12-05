@@ -97,3 +97,9 @@
 .fc-advisor.fc-advisor-dark .fc-composer{background:#242424;border-color:#555;color:#f5f5f5}
 .fc-advisor.fc-advisor-dark .fc-input{color:#f5f5f5}
 .fc-advisor.fc-advisor-dark .fc-input::placeholder{color:#bbb}
+
+/* Root selector specificity must match the preceding dark theme declarations. */
+:root[data-advisor-theme="dark"] .fc-advisor.fc-advisor-dark .fc-sidebar{background:var(--fa-menu);color:var(--fa-ink);border-color:var(--fa-line)}
+:root[data-advisor-theme="dark"] .fc-advisor.fc-advisor-dark .fc-header{background:var(--fa-menu);border-color:var(--fa-line)}
+:root[data-advisor-theme="dark"] .fc-advisor.fc-advisor-dark .fc-composer{background:var(--fa-menu);border-color:#555;color:var(--fa-ink)}
+:root[data-advisor-theme="dark"] .fc-advisor .fc-sidebar .fc-icon:hover:not(:disabled){background:var(--fa-hover)}
