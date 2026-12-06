@@ -19,3 +19,27 @@ class DialogueTests(unittest.TestCase):
         self.assertTrue(result.startswith(DIALOGUE_POLICY))
         self.assertIn("END_OF_BUSINESS_RULE",result)
         self.assertLessEqual(len(result),3900)
+
+    def test_long_context_keeps_referenced_old_user_fact(self):
+        from chat_dialogue import context_bundle
+        history=[{"id":1,"role":"user","content":"Rozpočet pro dárky 1000 Kč na osobu."}]
+        history.extend({"id":i,"role":"assistant" if i%2==0 else "user","content":"Jiná zpráva "+str(i)} for i in range(2,65))
+        recent,work=context_bundle("Kolik byl rozpočet na dárky?",history)
+        self.assertLessEqual(len(recent),10)
+        self.assertEqual(work["older_messages"][0]["message_ref"],"1")
+        self.assertIn("1000 Kč",work["older_messages"][0]["excerpt"])
+        self.assertGreater(work["omitted_older_count"],0)
+        self.assertLessEqual(len(work["older_messages"]),6)
+    def test_short_followup_preserves_previous_user_goal_without_inference(self):
+        from chat_dialogue import context_bundle
+        history=[{"id":"old","role":"user","content":"Dárky pro rodiče, nikoli výlet."}]+[{"role":"assistant","content":"Text "+str(i)} for i in range(11)]
+        recent,work=context_bundle("A konkrétně?",history)
+        self.assertEqual(work["older_messages"][0]["message_ref"],"old")
+        self.assertIn("nikoli výlet",work["older_messages"][0]["excerpt"])
+        self.assertNotIn("intent",work)
+    def test_context_is_bounded_and_excludes_system_rows(self):
+        from chat_dialogue import context_bundle
+        recent,work=context_bundle("téma",[{"role":"system","content":"invalid"}]+[{"role":"user","content":"téma "*1000} for _ in range(130)])
+        self.assertLessEqual(sum(len(x["content"]) for x in recent),18000)
+        self.assertLessEqual(sum(len(x["excerpt"]) for x in work["older_messages"]),6000)
+        self.assertNotIn("invalid",str(work))

@@ -9,7 +9,7 @@ import httpx
 from flask import abort,current_app,g,jsonify,render_template,request,redirect,send_from_directory
 from chat_auth import admin_required,csrf_valid
 import chat_store as store
-from chat_dialogue import DIALOGUE_POLICY, select_scenarios
+from chat_dialogue import DIALOGUE_POLICY, select_scenarios, context_bundle
 
 ROOT=Path(__file__).resolve().parent
 HEX=re.compile(r"^[a-f0-9]{64}$")
@@ -164,9 +164,11 @@ def prepare_turn(data):
     history=data.get("history",[])
     if not isinstance(history,list):raise ValueError("Neplatná historie.")
     clean=[]
-    for item in history[-10:]:
+    for item in history[-120:]:
         if isinstance(item,dict) and item.get("role") in ("user","assistant"):
-            clean.append({"role":item["role"],"content":bounded(item.get("content"),2000)})
+            row={"role":item["role"],"content":bounded(item.get("content"),2000)}
+            if isinstance(item.get("id"),str) and valid_uuid(item["id"]):row["id"]=item["id"]
+            clean.append(row)
     knowledge=data.get("knowledge",{})
     if not isinstance(knowledge,dict) or len(json.dumps(knowledge,ensure_ascii=False).encode())>14000:raise ValueError("Kontext překročil limit.")
     advisor=data.get("advisor",{})
@@ -317,9 +319,10 @@ def register_routes(app):
             knowledge=dict(knowledge,external_search=external)
         failure="\nInternet nebyl dostupný nebo nevrátil výsledky; řekni to a případně poraď obecně." if external is not None and external["status"]!="ok" else ""
         instruction=advisor_instruction(config,site["origin"],prompt,history,failure)
+        recent,working=context_bundle(prompt,history)
         payload={"source":"fresh-advisor","project_id":site["id"],"user_id":d["actor_hash"],
             "quality":"economy","prompt":prompt,"max_output_tokens":900,"max_cost_usd":slot/1000000,
-            "context":{"system_instruction":instruction[:3900],"conversation":history,
+            "context":{"system_instruction":instruction[:3900],"conversation":recent,"working_context":working,
             "application_context":knowledge,"channel":"fresh-advisor","chat_request_id":d["request_id"]}}
         result={}
         try:

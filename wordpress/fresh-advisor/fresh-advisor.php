@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.7
+ * Version: 0.2.8
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.7');
+define('FA_VERSION','0.2.8');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -377,6 +377,20 @@ function fa_get_thread($id,$actor,$lock=false){
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM ".fa_table()." WHERE id=%s AND owner=%s AND (kind='member' OR updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY)".($lock?" FOR UPDATE":""),$id,$actor['hash']),ARRAY_A);
 }
+function fa_history_context($history){
+    $recent=array();$older=array();$history=array_slice($history,-120);$n=count($history);
+    foreach($history as $i=>$m){
+        if(!in_array($m['role']??'',array('user','assistant'),true)||!is_string($m['content']??null))continue;
+        $row=array('role'=>$m['role'],'content'=>mb_substr($m['content'],0,$i>=max(0,$n-10)?2000:500));
+        if(fa_uuid($m['id']??''))$row['id']=$m['id'];
+        if($i>=max(0,$n-10))$recent[]=$row;else $older[]=$row;
+    }
+    // Preserve earliest available user goal and newest older turns within the transport budget.
+    while(strlen(wp_json_encode(array_merge($older,$recent)))>45000&&count($older)>1)array_splice($older,1,1);
+    while(strlen(wp_json_encode(array_merge($older,$recent)))>45000&&$older)array_shift($older);
+    while(strlen(wp_json_encode($recent))>45000&&count($recent)>1)array_shift($recent);
+    return array_merge($older,$recent);
+}
 function fa_messages($row){$data=json_decode($row['messages'],true);return is_array($data)?$data:array();}
 function fa_bootstrap($actor){
     global $wpdb;$table=fa_table();
@@ -479,7 +493,7 @@ function fa_rpc(){
         if($wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>$rid,'title'=>$title,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash']))===false){$wpdb->query('ROLLBACK');fa_fail('Požadavek nelze bezpečně uložit.',503);}
         if($wpdb->query('COMMIT')===false)fa_fail('Uložení požadavku nebylo potvrzeno.',503);
         $settings=fa_settings();
-        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>array_slice($history_before,-10),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0),$history_before,$actor['kind']),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
+        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>fa_history_context($history_before),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0),$history_before,$actor['kind']),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
         // No paid call is retried automatically, even if the HTTP response is lost.
         $remote=fa_remote('/v2/advisor/run',$payload,fa_pair()['secret'],115);
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);
