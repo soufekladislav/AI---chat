@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState,type MouseEvent,type PointerEvent} from "react";
+import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
 import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal} from "lucide-react";
@@ -45,11 +45,11 @@ function HistoryRow({thread,selected,disabled,onSelect,onMenu}:{thread:Thread;se
   const cancel=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;start.current=null;};
   useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
   const open=(x:number,y:number,trigger:HTMLElement)=>{cancel();held.current=true;onMenu({thread,x,y,trigger});};
-  function context(e:MouseEvent<HTMLButtonElement>){e.preventDefault();if(!disabled)open(e.clientX||e.currentTarget.getBoundingClientRect().right,e.clientY||e.currentTarget.getBoundingClientRect().bottom,e.currentTarget);}
-  function down(e:PointerEvent<HTMLButtonElement>){cancel();held.current=false;if(disabled||e.pointerType!=="touch")return;
+  function context(e:ReactMouseEvent<HTMLButtonElement>){e.preventDefault();if(!disabled)open(e.clientX||e.currentTarget.getBoundingClientRect().right,e.clientY||e.currentTarget.getBoundingClientRect().bottom,e.currentTarget);}
+  function down(e:ReactPointerEvent<HTMLButtonElement>){cancel();held.current=false;if(disabled||e.pointerType!=="touch")return;
     const trigger=e.currentTarget,x=e.clientX,y=e.clientY;start.current={x,y};timer.current=window.setTimeout(()=>open(x,y,trigger),550);
   }
-  function move(e:PointerEvent<HTMLButtonElement>){if(start.current&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>10)cancel();}
+  function move(e:ReactPointerEvent<HTMLButtonElement>){if(start.current&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>10)cancel();}
   return <div className={"fc-history-row"+(selected?" fc-history-selected":"")}>
     <button type="button" className={"fc-history-item"+(selected?" fc-active":"")} title={thread.title} aria-current={selected?"page":undefined} disabled={disabled}
       onContextMenu={context} onPointerDown={down} onPointerMove={move} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
@@ -182,7 +182,7 @@ function App(){
   const closeHistoryMenu=(restore=false)=>{const trigger=historyMenu?.trigger;setHistoryMenu(null);if(restore&&trigger?.isConnected)trigger.focus();};
   useEffect(()=>{
     if(!historyMenu)return;
-    const close=(e:globalThis.PointerEvent)=>{if(!menuRef.current?.contains(e.target as Node))setHistoryMenu(null);};
+    const close=(e:PointerEvent)=>{if(!menuRef.current?.contains(e.target as Node))setHistoryMenu(null);};
     const key=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setHistoryMenu(null);if(historyMenu.trigger.isConnected)historyMenu.trigger.focus();}};
     const resize=()=>setHistoryMenu(null);
     document.addEventListener("pointerdown",close,true);document.addEventListener("keydown",key,true);window.addEventListener("resize",resize);

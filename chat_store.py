@@ -181,8 +181,8 @@ def get_messages(user_id, conversation_id, scope=''):
 def history_for_engine(user_id, conversation_id, scope=''):
     if not owned_conversation(user_id,conversation_id,scope):
         return None
-    rows=fetchall('''SELECT role,content FROM chat_messages WHERE conversation_id=%s
-                     ORDER BY id DESC LIMIT 14''',(conversation_id,))
+    rows=fetchall('''SELECT id,role,LEFT(content,3500) AS content FROM chat_messages WHERE conversation_id=%s
+                     ORDER BY id DESC LIMIT 120''',(conversation_id,))
     return list(reversed(rows))
 
 

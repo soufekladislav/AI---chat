@@ -48,6 +48,10 @@ if(strpos($custom,'Poraď mi')===false||strpos($custom,'onclick')!==false||strpo
 update_option('fa_settings',array_merge($original,array('enabled'=>0)),false);
 if(do_shortcode('[fresh_advisor_button]')!=='')throw new RuntimeException('disabled shortcode should be empty');
 update_option('fa_settings',$original,false);
+$history=array();
+for($i=0;$i<65;$i++)$history[]=array('id'=>wp_generate_uuid4(),'role'=>$i%2===0?'user':'assistant','content'=>$i===0?'Původní cíl: dárky pro rodiče.':str_repeat('č',200));
+$context=fa_history_context($history);
+if(count($context)<=10||$context[0]['id']!==$history[0]['id']||end($context)['id']!==end($history)['id']||strlen(wp_json_encode($context))>45000)throw new RuntimeException('bounded conversation evidence failed');
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));

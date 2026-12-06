@@ -297,7 +297,7 @@ def register_routes(app):
         return render_template("advisor_frame.html",site_id=site["id"],origin=site["origin"],version=current_app.config["CHAT_VERSION"])
     @app.post("/v2/advisor/run")
     def advisor_run():
-        if request.content_length and request.content_length>100000:return error("Příliš velký požadavek.",413)
+        if request.content_length and request.content_length>160000:return error("Příliš velký požadavek.",413)
         d=body();site=site_auth(d)
         if not site:return error("Web není připojen.",403)
         key=engine_key(d,site)
