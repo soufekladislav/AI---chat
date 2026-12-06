@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.5
+ * Version: 0.2.6
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.5');
+define('FA_VERSION','0.2.6');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -120,13 +120,21 @@ function fa_source_row($post){
     if(!fa_public_source($post))return null;
     $url=fa_url(get_permalink($post));if(!$url)return null;
     $content=wp_strip_all_tags(strip_shortcodes($post->post_excerpt?:$post->post_content));
-    $row=array('title'=>fa_safe_text($post->post_title,180),'url'=>$url,'type'=>$post->post_type,'excerpt'=>fa_safe_text(html_entity_decode($content,ENT_QUOTES,'UTF-8'),1000));
+    $row=array('source_id'=>(string)$post->ID,'title'=>fa_safe_text($post->post_title,180),'url'=>$url,'type'=>$post->post_type,'excerpt'=>fa_safe_text(html_entity_decode($content,ENT_QUOTES,'UTF-8'),1000));
     $image=fa_url(get_the_post_thumbnail_url($post,'medium'));
     if($image&&strpos($image,fa_origin().'/')===0)$row['image']=$image;
     if($post->post_type==='product'){
         $product=wc_get_product($post->ID);
         $row['price']=fa_safe_text(html_entity_decode(wp_strip_all_tags($product->get_price_html())),120);
         $row['in_stock']=$product->is_in_stock();
+        $attributes=array();
+        foreach($product->get_attributes() as $key=>$attribute){
+            if(!is_object($attribute)||!is_callable(array($attribute,'get_visible'))||!$attribute->get_visible())continue;
+            $value=$product->get_attribute($key);
+            if($value)$attributes[]=fa_safe_text(wc_attribute_label($key).': '.$value,180);
+            if(count($attributes)>=8)break;
+        }
+        if($attributes)$row['attributes']=fa_safe_text(implode('; ',$attributes),400);
     }
     return $row;
 }
@@ -267,6 +275,24 @@ function fa_scenario_search_terms($scenarios,$message){
     }
     return array_slice(array_values(array_unique($result)),0,3);
 }
+function fa_balanced_sources($items,$limit=8){
+    $products=array();$editorial=array();
+    foreach($items as $item){
+        if($item['data']['type']==='product')$products[]=$item['data'];else $editorial[]=$item['data'];
+    }
+    $result=array();
+    // Alternate independently ranked groups; never fill with unrelated inventory.
+    while(count($result)<$limit&&($products||$editorial)){
+        if($products&&count($result)<$limit)$result[]=array_shift($products);
+        if($editorial&&count($result)<$limit)$result[]=array_shift($editorial);
+    }
+    return $result;
+}
+function fa_product_taxonomies(){
+    return array_values(array_filter(get_object_taxonomies('product','names'),function($t){
+        return $t==='product_cat'||$t==='product_tag'||strpos($t,'pa_')===0;
+    }));
+}
 function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     $s=fa_settings();$ids=fa_ids($s['sources']);$auto=$s['source_mode']==='public';
     $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/','language'=>fa_safe_text(get_bloginfo('language'),20));
@@ -295,7 +321,7 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
                 $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>$type,'s'=>$term,'numberposts'=>12,'orderby'=>'relevance'))));
             }
             if(post_type_exists('product')){
-                $taxonomies=array_values(array_filter(array('product_cat','product_tag'),function($t){return taxonomy_exists($t);}));
+                $taxonomies=fa_product_taxonomies();
                 if($taxonomies){
                     $matches=get_terms(array('taxonomy'=>$taxonomies,'name__like'=>$term,'hide_empty'=>true,'number'=>8));
                     if(!is_wp_error($matches)&&$matches){
@@ -326,21 +352,23 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
         if($post->post_type==='product'){
             $product=wc_get_product($post->ID);
             $sku=mb_strtolower((string)$product->get_sku());
-            $terms=wp_get_post_terms($post->ID,array('product_cat','product_tag'),array('fields'=>'names'));
+            $terms=wp_get_post_terms($post->ID,fa_product_taxonomies(),array('fields'=>'names'));
             $tax=is_wp_error($terms)?'':mb_strtolower(implode(' ',$terms));
-            foreach($words as $word){if($sku&&mb_strpos($sku,$word)!==false)$score+=8;if(mb_strpos($tax,$word)!==false)$score+=3;}
+            $attributes=mb_strtolower(remove_accents($row['attributes']??''));
+            foreach($words as $word){if($sku&&mb_strpos($sku,$word)!==false)$score+=8;if(mb_strpos($tax,$word)!==false)$score+=3;if(mb_strpos($attributes,remove_accents($word))!==false)$score+=5;}
         }
         if((int)$post->ID===$page_id)$score+=4;
         if(in_array((int)$post->ID,$ids,true)&&$post->post_type==='page'&&count($guide)<12)
-            $guide[]=array('title'=>$row['title'],'url'=>$row['url'],'excerpt'=>fa_safe_text($row['excerpt'],220),'type'=>'page');
+            $guide[]=array('source_id'=>$row['source_id'],'title'=>$row['title'],'url'=>$row['url'],'image'=>$row['image']??'','excerpt'=>fa_safe_text($row['excerpt'],220),'type'=>'page');
         if($score>0||(!$auto&&in_array((int)$post->ID,$ids,true)))$items[]=array('score'=>$score,'data'=>$row);
     }
     usort($items,function($a,$b){return $b['score']<=>$a['score'];});
-    $sources=array_map(function($x){return $x['data'];},array_slice($items,0,8));
+    $sources=fa_balanced_sources($items,8);
+    foreach($sources as &$source)$source['excerpt']=fa_safe_text($source['excerpt'],480);unset($source);
     $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'guide'=>$guide,'visitor'=>array('kind'=>$actor_kind,'login_url'=>$actor_kind==='guest'?fa_login_url():'','registration_enabled'=>$actor_kind==='guest'&&!!fa_registration_url(),'registration_url'=>$actor_kind==='guest'?fa_registration_url():''),'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
     // Keep payload below the central byte cap even for non-ASCII text.
-    while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['sources']))array_pop($out['sources']);
     while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['guide']))array_pop($out['guide']);
+    while(strlen(wp_json_encode($out,JSON_UNESCAPED_UNICODE))>12500&&count($out['sources']))array_pop($out['sources']);
     return $out;
 }
 function fa_fail($message,$status=400){wp_send_json(array('ok'=>false,'error'=>$message),$status);}

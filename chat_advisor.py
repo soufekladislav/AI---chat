@@ -108,6 +108,7 @@ def advisor_instruction(config,site_origin,prompt,history,failure=""):
     rules=(
         "Jsi "+(config["name"] or "AI poradce")+" na webu "+site_origin+". "
         "Řiď se tónem a obchodním zadáním provozovatele. Zjisti potřebu, poraď stručně a pokud podklady obsahují vhodnou nabídku, doporuč 1–3 konkrétní položky přesnými Markdown odkazy. "
+        "Při nákupním záměru upřednostni relevantní produkty; při smíšeném dotazu vyvaž produkty a články, pokud jsou vhodné. U doporučených položek použij [[zdroj:ID]] se skutečným source_id z podkladů; server doplní odkaz a kartu. "
         "Při nejasném zadání polož jednu otázku a dej krátkou radu. Neopakuj nabídku po odmítnutí; nevymýšlej produkty, ceny, dostupnost ani odkazy. "
         "Není-li vhodný zdroj, poraď obecně a odliš to od nabídky webu. "
         "Registraci nabídni jen hostu s visitor.registration_enabled a skutečnou visitor.registration_url; neslibuj paměť mimo uloženou historii. "
@@ -121,29 +122,56 @@ def advisor_instruction(config,site_origin,prompt,history,failure=""):
         if chosen:instruction+=prefix+chosen
     return (instruction+failure)[:3900]
 
-def source_cards(knowledge, reply, site_origin):
-    """Select only exact links mentioned in the answer, from authenticated public source data."""
-    cards=[];seen=set()
+def verified_sources(knowledge, site_origin):
     candidates=knowledge.get("sources",[])
-    if not isinstance(candidates,list):return []
+    if not isinstance(candidates,list):candidates=[]
     candidates=list(candidates)
     if isinstance(knowledge.get("page"),dict):candidates.append(knowledge["page"])
     if isinstance(knowledge.get("guide"),list):candidates.extend(knowledge["guide"])
     for row in candidates:
         if not isinstance(row,dict) or row.get("type") not in ("product","post","page"):continue
-        url=bounded(row.get("url"),2000)
-        if not url.startswith(site_origin+"/") or not public_search_url(url) or url in seen:continue
-        # Exact markdown or plain URL, not a prefix of another URL.
-        if not re.search(r"(?<![A-Za-z0-9])"+re.escape(url)+r"(?=$|[\s<>\])\"'])",reply):continue
-        image=bounded(row.get("image"),2000)
+        url=bounded(row.get("url"),1800)
+        if url.startswith(site_origin+"/") and public_search_url(url) and bounded(row.get("title"),180):
+            yield row
+
+def source_key(url, site_origin):
+    # Only match a real same-origin URL, with or without a terminal slash.
+    # Preserve query parameters so unrelated URLs/variants cannot match.
+    if url.startswith("/") and not url.startswith("//"):
+        url=site_origin+url
+    if not url.startswith(site_origin+"/") or not public_search_url(url):return None
+    p=urlsplit(url)
+    return (p.path.rstrip("/") or "/",p.query)
+
+def render_source_references(knowledge, reply, site_origin):
+    rows={str(row.get("source_id")):row for row in verified_sources(knowledge,site_origin)
+          if re.fullmatch(r"[1-9][0-9]{0,19}",str(row.get("source_id","")))}
+    def replace(match):
+        row=rows.get(match.group(1))
+        if not row:return ""
+        title=bounded(row.get("title"),180).replace("[","").replace("]","").replace("\n"," ")
+        return "["+title+"](<"+row["url"]+">)"
+    return re.sub(r"\[\[zdroj:([0-9]{1,20})\]\]",replace,reply,flags=re.I)
+
+def source_cards(knowledge, reply, site_origin):
+    """Match verified links or canonical same-origin links, never invent a card."""
+    cards=[];seen=set()
+    # Extract actual Markdown destinations as well as plain absolute URLs.
+    urls=re.findall(r"\]\(\s*<?((?:https?://|/)[^\s<>\)]+)>?\s*\)",reply)
+    urls+=re.findall(r"https?://[^\s<>\]\"'\)]+",reply)
+    keys={source_key(html.unescape(url).rstrip(".,;"),site_origin) for url in urls}
+    keys.discard(None)
+    for row in verified_sources(knowledge,site_origin):
+        url=bounded(row.get("url"),1800);key=source_key(url,site_origin)
+        if key not in keys or key in seen:continue
+        image=bounded(row.get("image"),1800)
         if not image.startswith(site_origin+"/") or not public_search_url(image):image=""
         title=bounded(row.get("title"),180)
-        if not title:continue
         card={"type":row["type"],"title":title,"url":url,"image":image,"excerpt":bounded(row.get("excerpt"),220),"source_origin":site_origin}
         if row["type"]=="product":
             card["price"]=bounded(row.get("price"),120)
             if isinstance(row.get("in_stock"),bool):card["in_stock"]=row["in_stock"]
-        cards.append(card);seen.add(url)
+        cards.append(card);seen.add(key)
         if len(cards)>=4:break
     return cards
 
@@ -330,7 +358,7 @@ def register_routes(app):
                 return error("Vyúčtování nebylo potvrzeno. Provoz byl pozastaven; ověř konektor.",502)
             finish(site,d,"completed",result)
             if not site_auth(d):return error("Připojení bylo mezitím zrušeno.",403)
-            reply=result["output"][:16000]
+            reply=render_source_references(knowledge,result["output"][:16000],site["origin"])
             if external and external["status"]=="ok":
                 def link_label(value):return value.replace("[","").replace("]","").replace("\n"," ")[:150]
                 links=["- ["+(link_label(x["title"]) or "Zdroj")+"]("+x["url"].replace("(","%28").replace(")","%29")+")" for x in external["results"]]

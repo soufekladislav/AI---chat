@@ -30,3 +30,6 @@ Registrace: používat skutečnou registration_url z WooCommerce nebo WordPressu
 
 ## 0.5.9 / Advisor 0.2.5 – vyhledávací výrazy scénářů
 Volitelná syntaxe `Vandr, vandru, kempování: stručně poraď a nabídni vhodnou výbavu. | hledat: batoh, spacák, karimatka`. Shoda slov v názvu scénáře a dotazu aktivuje nejvýše tři výrazy, pouze v povoleném veřejném vyhledávání. Nepřidávej nerelevantní slova. Obchodní zadání se předává před scénáři bez dosavadního řezu na 2650 znaků; vybírají se celé scénáře v limitu. Karty stále vyžadují přesný odkaz na ověřený zdroj. Bez automatického vkládání nerelevantní reklamy.
+
+## 0.5.10 / Advisor 0.2.6
+Preferovat vyvážený výběr relevantních produktů a redakčního obsahu 50:50 (4+4 kandidáti, pokud existují), bez umělého doplňování. Nákupní záměr upřednostní produkty v odpovědi. WooCommerce globální atributové taxonomie a viditelné atributy produktu se zapojují do hledání a hodnocení. Doporučené ověřené ID [[zdroj:123]] server převádí na odkaz a kartu; kanonické odkazy s/bez koncového lomítka fungují též. Žádné automatické nesouvisející karty. Zůstává plný sémantický plán, varianty, skutečné WooCommerce a měření relevance.

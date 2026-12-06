@@ -170,3 +170,19 @@ class CommerceInstructionTests(unittest.TestCase):
         self.assertIn("Vandr: nabídni vybavení.",result)
         self.assertNotIn("| hledat:",result)
         self.assertLessEqual(len(result),3900)
+
+
+class BalancedCardReferenceTests(unittest.TestCase):
+    def test_verified_id_and_canonical_link_cards(self):
+        base="https://advisor.example.test"
+        product={"source_id":"12","type":"product","url":base+"/bike/","title":"Carbon MTB","image":base+"/bike.jpg","price":"43000 Kč"}
+        post={"source_id":"13","type":"post","url":base+"/guide/","title":"Guide","image":base+"/guide.jpg"}
+        k={"sources":[product,post,dict(product,source_id="14",url="https://evil.example/bike")]}
+        reply=advisor.render_source_references(k,"[[zdroj:12]] [[zdroj:14]] [[zdroj:999]] [Guide](/guide)",base)
+        self.assertIn(product["url"],reply)
+        self.assertNotIn("evil.example",reply)
+        self.assertNotIn("[[zdroj:",reply)
+        cards=advisor.source_cards(k,reply,base)
+        self.assertEqual([x["type"] for x in cards],["product","post"])
+        self.assertEqual(cards[0]["image"],product["image"])
+        self.assertEqual(advisor.source_cards(k,"[Wrong](/bike?variant=other)",base),[])

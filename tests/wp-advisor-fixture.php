@@ -34,6 +34,11 @@ update_option('fa_settings',array_merge($original,array('scenarios'=>'Vandr, kem
 $knowledge=fa_knowledge('Ahoj Pájo, chtěl bych na vandr s klukama',0);
 if(!in_array('Old unique telescope guide',array_column($knowledge['sources'],'title'),true))throw new RuntimeException('scenario search alias failed');
 update_option('fa_settings',$original,false);
+$test_items=array();
+for($i=0;$i<12;$i++)$test_items[]=array('score'=>50-$i,'data'=>array('type'=>'post','title'=>'Article '.$i));
+for($i=0;$i<6;$i++)$test_items[]=array('score'=>10-$i,'data'=>array('type'=>'product','title'=>'Product '.$i));
+$balanced=fa_balanced_sources($test_items,8);
+if(array_count_values(array_column($balanced,'type'))!==array('product'=>4,'post'=>4))throw new RuntimeException('balanced source ranking failed');
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));
