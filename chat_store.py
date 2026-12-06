@@ -181,8 +181,8 @@ def get_messages(user_id, conversation_id, scope=''):
 def history_for_engine(user_id, conversation_id, scope=''):
     if not owned_conversation(user_id,conversation_id,scope):
         return None
-    rows=fetchall('''SELECT role,content FROM chat_messages WHERE conversation_id=%s
-                     ORDER BY id DESC LIMIT 14''',(conversation_id,))
+    rows=fetchall('''SELECT id,role,LEFT(content,3500) AS content FROM chat_messages WHERE conversation_id=%s
+                     ORDER BY id DESC LIMIT 120''',(conversation_id,))
     return list(reversed(rows))
 
 
@@ -229,7 +229,7 @@ def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachmen
         cur.execute("""SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
                        WHERE c.user_id=%s AND m.role='user' AND m.created_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE""",(user_id,))
         if cur.fetchone()['n']>=20: return {'state':'rate_limit'}
-        cur.execute("""SELECT role,content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 14""",(conversation_id,))
+        cur.execute("""SELECT id,role,LEFT(content,3500) AS content FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 120""",(conversation_id,))
         history=list(reversed(cur.fetchall()))
         if tester_key:
             cur.execute("UPDATE chat_auth_limits SET window_start=%s,attempts=%s WHERE key_hash=%s",(day,count+1,tester_key))

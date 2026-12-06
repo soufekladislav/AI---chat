@@ -1,0 +1,62 @@
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../static/fresh-chat-ui/style.css"></head><body>
+<div id="fresh-chat-root"></div><p id="result" data-result="pending">pending</p>
+<script>
+const advisor=new URLSearchParams(location.search).has("advisor"), archived=[{id:"c",title:"Archiv C",archived:true}],active=[{id:"a",title:"Aktivní A",archived:false},{id:"b",title:"Aktivní B",archived:false}],opened=[],changed=[],removed=[];
+const persona={assistant_name:"Fresh",avatar_key:"partak",greeting:"Ahoj"};
+const config={persona,advisor,brand:advisor?{name:"Pája",claim:"Test",color:"#9ec415",theme:"dark",origin:location.origin}:undefined,mode:advisor?"drawer":undefined,csrf:"test",draftNamespace:"history-fixture",displayName:"Test",version:"0.6.0",showModelMeta:false};
+const node=document.createElement("script");node.id="fresh-chat-config";node.type="application/json";node.textContent=JSON.stringify(config);document.body.append(node);
+const reply=(path,method="GET",body=null)=>{
+ const url=new URL(path,location.origin);
+ if(url.pathname==="/api/status")return {ok:true,engine_ok:true,authorization_verified:true};
+ if(url.pathname==="/api/context")return {ok:true};
+ if(url.pathname==="/api/conversations")return {ok:true,conversations:[...(url.searchParams.get("archived")==="1"?archived:active)]};
+ const id=url.pathname.split("/").pop(),list=active.some(t=>t.id===id)?active:archived,item=list.find(t=>t.id===id);
+ if(!item)throw Error("unexpected request "+path);
+ if(method==="PATCH"){changed.push({id,...body});if(body.title)item.title=body.title;if(typeof body.archived==="boolean"){list.splice(list.indexOf(item),1);item.archived=body.archived;(item.archived?archived:active).push(item);}return {ok:true};}
+ if(method==="DELETE"){removed.push(id);list.splice(list.indexOf(item),1);return {ok:true};}
+ opened.push(id);return {ok:true,id,persona,messages:[{id:"msg-"+id,role:"user",content:"Obsah "+id,created_at:"2026-12-06T12:00:00Z"}]};
+};
+window.fetch=async(path,init={})=>new Response(JSON.stringify(reply(typeof path==="string"?path:path.url,init.method||"GET",typeof init.body==="string"?JSON.parse(init.body):null)),{headers:{"Content-Type":"application/json"}});
+window.FreshAdvisorRpc=async(_op,data)=>reply(data.path,data.method,data.body);
+window.prompt=()=>"Nový název B";window.confirm=()=>true;
+window.addEventListener("error",event=>{document.querySelector("#result").textContent=event.message;document.querySelector("#result").dataset.result="fail";});
+</script><script type="module" src="../static/fresh-chat-ui/entry.js"></script>
+<script>
+const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms)),assert=(ok,message)=>{if(!ok)throw Error(message);};
+async function wait(fn,message){for(let i=0;i<100;i++){const value=fn();if(value)return value;await sleep(25);}throw Error(message);}
+const row=name=>[...document.querySelectorAll(".fc-history-item")].find(b=>b.textContent===name);
+const action=name=>[...document.querySelectorAll(".fc-history-menu button")].find(b=>b.textContent.trim()===name);
+function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:100}));}
+async function run(){
+ await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
+ if(innerWidth<768){$(".fc-menu").click();await wait(()=>$(".fc-mobile-open"),"mobile history not open");}
+ const b=await wait(()=>row("Aktivní B"),"second row missing");
+ context(b);await wait(()=>action("Přejmenovat"),"right click menu missing");
+ assert(opened.join(",")==="a","right click opened thread");
+ action("Přejmenovat").click();await wait(()=>row("Nový název B")&&!$(".fc-loading"),"rename did not update row");
+ assert(changed[0].id==="b"&&changed[0].title==="Nový název B","wrong rename target");
+ assert(row("Aktivní A").getAttribute("aria-current")==="page","rename changed selected thread");
+ const renamed=row("Nový název B");
+ renamed.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch",pointerId:1,clientX:90,clientY:100}));
+ await wait(()=>action("Archivovat"),"long press menu missing");
+ renamed.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,pointerType:"touch",pointerId:1,clientX:90,clientY:100}));
+ renamed.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,detail:1}));
+ assert(opened.join(",")==="a","long press also selected thread");
+ action("Archivovat").click();await wait(()=>!row("Nový název B")&&!$(".fc-loading"),"archive did not remove active row");
+ assert(row("Aktivní A").getAttribute("aria-current")==="page","archive changed unrelated thread");
+ $(".fc-history-filter").click();
+ const saved=await wait(()=>row("Nový název B"),"archived row missing");
+ context(saved);await wait(()=>action("Obnovit"),"restore missing");
+ assert(!action("Přejmenovat"),"rename incorrectly visible in archive");action("Obnovit").click();
+ await wait(()=>!row("Nový název B")&&!$(".fc-loading"),"restore not reflected");
+ const c=await wait(()=>row("Archiv C"),"archive C missing");
+ c.parentElement.querySelector(".fc-history-more").click();await wait(()=>action("Smazat"),"ellipsis menu missing");action("Smazat").click();
+ await wait(()=>!row("Archiv C")&&!$(".fc-loading"),"delete not reflected");assert(removed.join(",")==="c","wrong delete target");
+ // New chat should be available even when history is collapsed on a phone.
+ if(innerWidth<768&&$(".fc-mobile-open"))$(".fc-mobile[aria-label='Zavřít historii']").click();
+ $(".fc-new-chat").click();await wait(()=>!$(".fc-loading")&&!$(".fc-history-item[aria-current='page']")&&!$(".fc-user"),"new chat did not clear displayed history");
+ assert(opened.join(",")==="a","unexpected thread opened");
+ $("#result").dataset.result="pass";$("#result").textContent="pass";
+}
+run().catch(e=>{$("#result").dataset.result="fail";$("#result").textContent=e.message;});
+</script></body></html>

@@ -1,7 +1,7 @@
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil} from "lucide-react";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
@@ -39,6 +39,24 @@ function Feedback(){
     <label>Zpráva<textarea required minLength={5} maxLength={3000} rows={5} value={message} onChange={e=>setMessage(e.target.value)}/></label>
     <button className="fc-feedback-submit" type="submit" disabled={sending||message.trim().length<5}>{sending?"Odesílám…":"Odeslat"}</button><p role="status">{result}</p></form></dialog></>;
 }
+type HistoryMenu={thread:Thread;x:number;y:number;trigger:HTMLElement};
+function HistoryRow({thread,selected,disabled,onSelect,onMenu}:{thread:Thread;selected:boolean;disabled:boolean;onSelect:()=>void;onMenu:(menu:HistoryMenu)=>void}){
+  const timer=useRef<number|null>(null),start=useRef<{x:number;y:number}|null>(null),held=useRef(false);
+  const cancel=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;start.current=null;};
+  useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
+  const open=(x:number,y:number,trigger:HTMLElement)=>{cancel();held.current=true;onMenu({thread,x,y,trigger});};
+  function context(e:ReactMouseEvent<HTMLButtonElement>){e.preventDefault();if(!disabled)open(e.clientX||e.currentTarget.getBoundingClientRect().right,e.clientY||e.currentTarget.getBoundingClientRect().bottom,e.currentTarget);}
+  function down(e:ReactPointerEvent<HTMLButtonElement>){cancel();held.current=false;if(disabled||e.pointerType!=="touch")return;
+    const trigger=e.currentTarget,x=e.clientX,y=e.clientY;start.current={x,y};timer.current=window.setTimeout(()=>open(x,y,trigger),550);
+  }
+  function move(e:ReactPointerEvent<HTMLButtonElement>){if(start.current&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>10)cancel();}
+  return <div className={"fc-history-row"+(selected?" fc-history-selected":"")}>
+    <button type="button" className={"fc-history-item"+(selected?" fc-active":"")} title={thread.title} aria-current={selected?"page":undefined} disabled={disabled}
+      onContextMenu={context} onPointerDown={down} onPointerMove={move} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
+      onClick={e=>{if(held.current&&e.detail!==0){held.current=false;return;}held.current=false;onSelect();}}>{thread.title||"Nový chat"}</button>
+    <button type="button" className="fc-history-more" disabled={disabled} aria-label={"Možnosti: "+(thread.title||"Nový chat")} aria-haspopup="menu" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();open(r.right,r.bottom,e.currentTarget);}}><MoreHorizontal size={17}/></button>
+  </div>;
+}
 function App(){
   const [threads,setThreads]=useState<Thread[]>(config.initial?.conversations||[]);
   const [id,setId]=useState<string|null>(null);
@@ -49,6 +67,8 @@ function App(){
   const [filter,setFilter]=useState("");
   const [archived,setArchived]=useState(false);
   const [currentArchived,setCurrentArchived]=useState(false);
+  const [historyMenu,setHistoryMenu]=useState<HistoryMenu|null>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
   const [files,setFiles]=useState<File[]>([]);
   const listRevision=useRef(0);
   const [mobileOpen,setMobileOpen]=useState(false);
@@ -140,26 +160,37 @@ function App(){
       locked.current=false;setBusy(false);
     }
   },[refresh,files]);
-  const remove=useCallback(async()=>{
-    const current=active.current;
+  const remove=useCallback(async(current:string)=>{
+
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
     pending.current=true;setLoading(true);
-    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);setError("");setUnsent("");await refresh();}
+    try{await api.remove(current);try{sessionStorage.removeItem('fc:draft:'+config.draftNamespace+':'+current);}catch{}if(active.current===current){active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);setError("");setUnsent("");}await refresh();}
     catch(e){setError(String(e));}
     finally{pending.current=false;setLoading(false);}
   },[refresh]);
   const shown=threads;
-  const editThread=async(mode:"rename"|"archive")=>{
-    const current=active.current;if(!current||locked.current||pending.current)return;
-    const item=threads.find(t=>t.id===current);
-    const title=mode==="rename"?window.prompt("Název konverzace",item?.title||""):null;
+  const editThread=async(item:Thread,mode:"rename"|"archive")=>{
+    const current=item.id;if(locked.current||pending.current||mode==="rename"&&item.archived)return;
+    const title=mode==="rename"?window.prompt("Název konverzace",item.title||""):null;
     if(mode==="rename"&&!title?.trim())return;
     pending.current=true;setLoading(true);
-    try{await api.change(current,mode==="rename"?{title:title!.trim()}:{archived:!currentArchived});
-      if(mode==="archive"){active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
+    try{await api.change(current,mode==="rename"?{title:title!.trim()}:{archived:!item.archived});
+      if(mode==="archive"&&active.current===current){active.current=null;remember(null);setId(null);setCurrentArchived(false);setMessages([]);setFiles([]);setEpoch(e=>e+1);}
       await refresh();
     }catch(e){setError(String(e));}finally{pending.current=false;setLoading(false);}
   };
+  const closeHistoryMenu=(restore=false)=>{const trigger=historyMenu?.trigger;setHistoryMenu(null);if(restore&&trigger?.isConnected)trigger.focus();};
+  useEffect(()=>{
+    if(!historyMenu)return;
+    const close=(e:PointerEvent)=>{if(!menuRef.current?.contains(e.target as Node))setHistoryMenu(null);};
+    const key=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setHistoryMenu(null);if(historyMenu.trigger.isConnected)historyMenu.trigger.focus();}};
+    const resize=()=>setHistoryMenu(null);
+    document.addEventListener("pointerdown",close,true);document.addEventListener("keydown",key,true);window.addEventListener("resize",resize);
+    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus({preventScroll:true});
+    return()=>{document.removeEventListener("pointerdown",close,true);document.removeEventListener("keydown",key,true);window.removeEventListener("resize",resize);};
+  },[historyMenu]);
+  const newChat=()=>{setHistoryMenu(null);setArchived(false);void select(null);};
+  const menuAction=(mode:"rename"|"archive"|"delete")=>{if(!historyMenu)return;const item=historyMenu.thread;closeHistoryMenu(true);if(mode==="delete")void remove(item.id);else void editThread(item,mode);};
   const claimGuest=async()=>{if(busy||loading||!confirm("Převést dočasné rozhovory z tohoto prohlížeče do tvého přihlášeného účtu?"))return;setLoading(true);try{await api.claimGuest();setCanClaim(false);const list=await refresh();await select(list[0]?.id||null);}catch(e){setError(String(e));}finally{setLoading(false);}};
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
   if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
@@ -168,9 +199,9 @@ function App(){
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
       <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button><a className="fc-user-name" href="/account/profile">{config.displayName}</a></div>}
-      <button className="fc-nav" disabled={busy||loading} onClick={()=>void select(null)}><SquarePen size={19}/> Nový chat</button>
+      <button className="fc-nav" disabled={busy||loading} onClick={newChat}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>setArchived(v=>!v)}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><button type="button" key={t.id} title={t.title} aria-current={id===t.id?"page":undefined} className={"fc-history-item"+(id===t.id?" fc-active":"")} disabled={busy||loading} onClick={()=>void select(t.id,!!t.archived)}>{t.title||"Nový chat"}</button>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
+      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
       {!embedded&&!localPanel&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a>{config.isAdmin&&<a href="/admin"><Shield size={17}/> Superadmin</a>}</nav>}
     </aside>
     <main className="fc-main">
@@ -178,9 +209,7 @@ function App(){
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
         <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
         <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
-        <button className="fc-icon" aria-label="Přejmenovat konverzaci" title="Přejmenovat" disabled={!id||busy||loading} onClick={()=>void editThread("rename")}><Pencil size={18}/></button>
-        <button className="fc-icon" aria-label={currentArchived?"Obnovit z archivu":"Archivovat"} title={currentArchived?"Obnovit z archivu":"Archivovat"} disabled={!id||busy||loading} onClick={()=>void editThread("archive")}>{currentArchived?<ArchiveRestore size={18}/>:<Archive size={18}/>}</button>
-        <button className="fc-icon" aria-label="Smazat konverzaci" title="Smazat konverzaci" disabled={!id||busy||loading} onClick={()=>void remove()}><Trash2 size={18}/></button>
+        <button type="button" className="fc-icon fc-new-chat" aria-label="Nový chat" title="Nový chat" disabled={busy||loading} onClick={newChat}><SquarePen size={21}/></button>
       </header>
       {!config.advisor&&(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
       {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
@@ -190,6 +219,11 @@ function App(){
       {!embedded&&<Feedback/>}
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}
     </main>
+    {historyMenu&&<div ref={menuRef} role="menu" aria-label="Možnosti konverzace" className="fc-history-menu" style={{left:Math.max(8,Math.min(historyMenu.x,window.innerWidth-196)),top:Math.max(8,Math.min(historyMenu.y,window.innerHeight-(historyMenu.thread.archived?96:136)))}} onKeyDown={e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const buttons=Array.from(e.currentTarget.querySelectorAll("button"));const i=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[(i+(e.key==="ArrowDown"?1:buttons.length-1))%buttons.length]?.focus();}}}>
+      <button type="button" role="menuitem" onClick={()=>menuAction("archive")}>{historyMenu.thread.archived?<ArchiveRestore size={17}/>:<Archive size={17}/>} {historyMenu.thread.archived?"Obnovit":"Archivovat"}</button>
+      {!historyMenu.thread.archived&&<button type="button" role="menuitem" onClick={()=>menuAction("rename")}><Pencil size={17}/> Přejmenovat</button>}
+      <button type="button" role="menuitem" className="fc-history-delete" onClick={()=>menuAction("delete")}><Trash2 size={17}/> Smazat</button>
+    </div>}
   </div>;
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){

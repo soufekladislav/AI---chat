@@ -151,6 +151,19 @@ jobs:
           CHROME="$(command -v google-chrome || command -v chromium)"
           "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=3000 --dump-dom "file://$PWD/tests/advisor-theme.html" > /tmp/advisor-theme-result.html
           grep -q '<p id="result" data-result="pass">' /tmp/advisor-theme-result.html
+      - name: Shared history menu browser regression (standalone and Advisor)
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          python -m http.server 18768 --bind 127.0.0.1 >/tmp/history-menu-server.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18768/tests/history-menu.html >/dev/null && break; sleep 0.2; done
+          for mode in standalone advisor; do
+            SIZE=1000,800; QUERY=""
+            if [ "$mode" = advisor ]; then SIZE=500,800; QUERY="?advisor=1"; fi
+            "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size="$SIZE" --virtual-time-budget=12000 --dump-dom "http://127.0.0.1:18768/tests/history-menu.html$QUERY" >/tmp/history-menu-$mode.html
+            grep -q '<p id="result" data-result="pass">' /tmp/history-menu-$mode.html || { grep -o '<p id="result"[^>]*>[^<]*' /tmp/history-menu-$mode.html; exit 1; }
+          done
       - name: Real WordPress pilot smoke (mock Engine only)
         run: bash tests/wp-advisor-smoke.sh
       - name: Exercise actual release installer on disposable target

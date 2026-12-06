@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.5.11"
+APP_VERSION = "0.6.0"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -47,7 +47,7 @@ import chat_store as store
 import personality as personas
 import chat_connector as connector
 import chat_advisor
-from chat_dialogue import chat_instruction
+from chat_dialogue import chat_instruction, context_bundle
 import chat_attachments as attachment_service
 from chat_auth import bp as account_bp, login_required, csrf_required, token
 
@@ -92,13 +92,15 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
+    recent,working=context_bundle(message,history)
     payload = {
         "source": "fresh-chat",
         "quality": CHAT_QUALITY,
         "prompt": message,
         "context": {
             "system_instruction": system_instruction or SYSTEM_INSTRUCTION,
-            "conversation": _clean_history(history),
+            "conversation": recent,
+            "working_context": working,
             "memory_candidates": memory_candidates or [],
             "memory_operation": memory_operation,
             "channel": "fresh-ai-chat-web",
