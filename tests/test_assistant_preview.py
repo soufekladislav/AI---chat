@@ -59,10 +59,12 @@ class PreviewTests(unittest.TestCase):
             return {"state":"claimed","history":[]}
         def run(*args,**kwargs):
             self.assertEqual(order,["claim"])
+            from chat_dialogue import DIALOGUE_POLICY
+            self.assertTrue(args[2].startswith(DIALOGUE_POLICY))
             order.append("engine")
             return {"output":"test reply","provider":"mock","model":"test"}
         def finish(*args,**kwargs):order.append("finish")
-        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",side_effect=claim),patch("chat_store.relevant_notes",return_value=[]),patch("personality.system_instruction",return_value="test"),patch.object(chat,"_engine_request",side_effect=run),patch("chat_store.finish_turn",side_effect=finish):
+        with patch("chat_store.conversation_persona",return_value=PERSONA),patch("chat_store.begin_turn",side_effect=claim),patch("chat_store.relevant_notes",return_value=[]),patch("personality.system_instruction",side_effect=lambda base,persona:base),patch.object(chat,"_engine_request",side_effect=run),patch("chat_store.finish_turn",side_effect=finish):
             result=self.client.post("/api/chat",json=data,headers={"X-CSRF-Token":"test-csrf"})
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.json["reply"],"test reply")

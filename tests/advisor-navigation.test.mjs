@@ -4,16 +4,16 @@ import vm from "node:vm";
 import fs from "node:fs";
 const script=fs.readFileSync(new URL("../wordpress/fresh-advisor/bridge.js",import.meta.url),"utf8");
 function boot(state,{theme="light",mobile=false,nav=false,viewport=null,fetcher=null}={}){
-  const events={},nodes={};
-  function element(tag){return {tag,style:{},listeners:{},children:[],setAttribute(k,v){this[k]=v;},append(...x){this.children.push(...x);},prepend(...x){this.children.unshift(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,v){this.listeners[k]=v;},remove(){this.removed=true;},focus(){},contentWindow:{postMessage(){}}};}
-  const document={createElement:element,getElementById:()=>null,querySelectorAll:()=>nav?[{getClientRects:()=>[{}],getBoundingClientRect:()=>({height:65,top:735,bottom:800})}]:[],body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
+  const events={},nodes={},inlineButtons=[];
+  function element(tag){return {tag,style:{},listeners:{},children:[],setAttribute(k,v){this[k]=v;},append(...x){this.children.push(...x);},prepend(...x){this.children.unshift(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,v){this.listeners[k]=v;},remove(){this.removed=true;},focus(){this.focused=true;},contentWindow:{postMessage(){}}};}
+  const document={createElement:element,getElementById:()=>null,addEventListener(k,v){events['document:'+k]=v;},querySelectorAll:selector=>selector==='[data-fresh-advisor-open]'?inlineButtons:nav?[{getClientRects:()=>[{}],getBoundingClientRect:()=>({height:65,top:735,bottom:800})}]:[],body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
   const window={FreshAdvisorConfig:{siteId:"site-a",chatOrigin:"https://chat.freshcrackers.cz",ajax:"https://example.com/ajax",brand:{name:"Paja",claim:"Test",color:"#587900",theme},pageId:1},innerHeight:800,matchMedia:()=>({matches:mobile}),addEventListener(k,v){events[k]=v;}};
   window.top=window;
   if(viewport)window.visualViewport={...viewport,addEventListener(){}};
   const navigated=[];const location={origin:"https://example.com",href:"https://example.com/page",assign:url=>navigated.push(url)};
   const sessionStorage={getItem:k=>state.get(k)??null,setItem:(k,v)=>state.set(k,v)};
   vm.runInNewContext(script,{window,document,URL,location,sessionStorage,fetch:fetcher});
-  return {events,navigated,launcher:nodes["fresh-advisor-launcher"],panel:nodes["fresh-advisor-panel"]};
+  return {events,navigated,inlineButtons,element,launcher:nodes["fresh-advisor-launcher"],panel:nodes["fresh-advisor-panel"]};
 }
 test("navigation preserves open state, explicit close persists",()=>{
   const state=new Map();
@@ -37,7 +37,7 @@ test("site theme and mobile launcher above visible community navigation",()=>{
   assert.equal(boot(new Map(),{nav:true}).launcher.style.bottom,"18px");
 });
 
-test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.6/);});
+test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.7/);});
 
 function linkEvent(app,kind,href,nonce="verified"){
   const source=app.panel.children[1].children[0].contentWindow,origin="https://chat.freshcrackers.cz";
@@ -82,4 +82,23 @@ test("reopening same page reuses authenticated iframe only after current session
   a.events.keydown({key:"Escape"});authorized=false;
   a.launcher.listeners.click();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(first.removed,true);assert.notEqual(a.panel.children[1].children[0],first);
+});
+
+test("multiple shortcode buttons open a single existing panel and restore focus",()=>{
+  const state=new Map(),a=boot(state);
+  const first=a.element("button"),second=a.element("button");
+  a.inlineButtons.push(first,second);
+  const click=button=>a.events["document:click"]({target:{closest:()=>button},preventDefault(){}});
+  click(first);
+  assert.equal(a.panel.hidden,false);
+  const iframe=a.panel.children[1].children[0];
+  assert.equal(first["aria-expanded"],"true");
+  assert.equal(second["aria-expanded"],"true");
+  click(second);
+  assert.equal(a.panel.children[1].children[0],iframe);
+  a.events.keydown({key:"Escape"});
+  assert.equal(first["aria-expanded"],"false");
+  assert.equal(second["aria-expanded"],"false");
+  assert.equal(second.focused,true);
+  assert.equal(a.panel.hidden,true);
 });
