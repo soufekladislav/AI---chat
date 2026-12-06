@@ -27,3 +27,6 @@ Vyber ručně veřejné rozcestníky Premium, instalace aplikace, komunita, maga
 - Další práce: efektivní index/synonyma/facety pro velké katalogy a další měření rychlosti; integrace obecného web search a externích karet samostatně #22/#11.
 
 Registrace: používat skutečnou registration_url z WooCommerce nebo WordPressu, nikoli odhad URL. Karta v historii je snímek ceny a dostupnosti v době odpovědi; aktuální údaj ověří produktová stránka.
+
+## 0.5.9 / Advisor 0.2.5 – vyhledávací výrazy scénářů
+Volitelná syntaxe `Vandr, vandru, kempování: stručně poraď a nabídni vhodnou výbavu. | hledat: batoh, spacák, karimatka`. Shoda slov v názvu scénáře a dotazu aktivuje nejvýše tři výrazy, pouze v povoleném veřejném vyhledávání. Nepřidávej nerelevantní slova. Obchodní zadání se předává před scénáři bez dosavadního řezu na 2650 znaků; vybírají se celé scénáře v limitu. Karty stále vyžadují přesný odkaz na ověřený zdroj. Bez automatického vkládání nerelevantní reklamy.
