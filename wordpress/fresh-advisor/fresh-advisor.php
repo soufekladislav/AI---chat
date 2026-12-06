@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.4
+ * Version: 0.2.5
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.4');
+define('FA_VERSION','0.2.5');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -194,7 +194,7 @@ function fa_admin(){
     <tr><th>Umístění okna</th><td><select name="position"><option value="right" <?php selected($s['position'],'right');?>>Vpravo</option><option value="left" <?php selected($s['position'],'left');?>>Vlevo</option></select> · šířka <input type="number" min="360" max="640" name="width" value="<?php echo esc_attr($s['width']);?>"> px</td></tr>
     <tr><th><label for="fa-theme">Režim vzhledu chatu</label></th><td><select id="fa-theme" name="theme"><option value="light" <?php selected($s['theme'],'light');?>>Světlý</option><option value="dark" <?php selected($s['theme'],'dark');?>>Tmavý</option></select><p class="description">Platí pro celý panel a historii poradce. Vlastní HTML může obsahovat explicitní barvy. Na mobilu se tlačítko automaticky posune nad viditelné spodní menu Fresh Community.</p></td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
-    <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků; podle dotazu se použijí nejrelevantnější řádky v limitu kontextu modelu.</p></td></tr>
+    <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků. Volitelně na konci řádku přidej | hledat: výraz, výraz, výraz. Výrazy se použijí při shodě slov v názvu scénáře (před první dvojtečkou) a dotazu, pouze v povoleném veřejném vyhledávání.</p></td></tr>
     <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko') as $slot=>$label):?>
     <tr><th><?php echo esc_html($label);?></th><td><textarea name="<?php echo esc_attr($slot);?>_html" class="large-text code" rows="5"><?php echo esc_textarea($s[$slot.'_html']);?></textarea><p class="description">Volitelné. Bezpečné HTML, formátování, inline styly a obrázky z tohoto webu. Prázdné = původní vzhled. Bez skriptů, formulářů a obsluh událostí. <?php echo $slot==='launcher'?'Obsah tlačítka se stále otevírá jedním kliknutím.':'Ovládací prvky chatu zůstávají standardní.';?></p></td></tr>
     <?php endforeach;?>
@@ -247,8 +247,25 @@ function fa_registration_url(){
 function fa_search_terms($text){
     $text=mb_strtolower(fa_safe_text($text,600));
     $terms=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);
-    $stop=array('jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and','něco','potřebuji','chtěl','bych','mohu','mám','ano','díky');
+    $stop=array('ahoj','cau','čau','dobrý','den','měl','mít','sebou','sebe','klukama','chtel','jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and','něco','potřebuji','chtěl','bych','mohu','mám','ano','díky');
     return array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);})));
+}
+// Optional per-site scenario aliases: "vandr, kempování: advice | hledat: batoh, spacák".
+function fa_scenario_search_terms($scenarios,$message){
+    $query=fa_search_terms(remove_accents($message));
+    $result=array();
+    foreach(preg_split('/\R/u',$scenarios) as $line){
+        $parts=preg_split('/\s*\|\s*hledat\s*:/iu',$line,2);
+        if(count($parts)!==2)continue;
+        $heading=explode(':',$parts[0],2)[0];
+        $triggers=fa_search_terms(remove_accents($heading));
+        if(!array_intersect($query,$triggers))continue;
+        foreach(explode(',',$parts[1]) as $term){
+            $term=trim(fa_safe_text($term,60));
+            if(mb_strlen($term)>=3)$result[]=$term;
+        }
+    }
+    return array_slice(array_values(array_unique($result)),0,3);
 }
 function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     $s=fa_settings();$ids=fa_ids($s['sources']);$auto=$s['source_mode']==='public';
@@ -256,6 +273,9 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     $args=array('post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'suppress_filters'=>false);
     $posts=array();$page=null;
     $words=fa_search_terms($message);
+    $name_words=fa_search_terms($s['name']);
+    $words=array_values(array_diff($words,$name_words));
+    $aliases=fa_scenario_search_terms($s['scenarios'],$message);
     if(count($words)<3){
         foreach(array_reverse(array_slice($history,-6)) as $previous){
             if(($previous['role']??'')==='user'&&is_string($previous['content']??null)){
@@ -264,7 +284,7 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
             }
         }
     }
-    $words=array_slice($words,0,12);
+    $words=array_slice(array_values(array_unique(array_merge($aliases,$words))),0,12);
     if($ids)$posts=get_posts(array_merge($args,array('post__in'=>$ids,'numberposts'=>250)));
     if($auto){
         // Search the entire public WP catalogue, not a recently exported slice.

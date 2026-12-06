@@ -160,3 +160,13 @@ class SourceCardTests(unittest.TestCase):
         self.assertEqual(cards[0]["price"],"500 Kč")
         self.assertEqual(cards[0]["image"],base+"/bag.jpg")
         self.assertEqual(cards[1]["image"],"")
+
+
+class CommerceInstructionTests(unittest.TestCase):
+    def test_operator_instruction_preserved_and_alias_not_prompt(self):
+        config={"name":"Paja","tone":"T"*600,"instruction":"Z"*1480+" END_OF_BUSINESS_RULE","scenarios":"Vandr: nabídni vybavení. | hledat: batoh, spacák"}
+        result=advisor.advisor_instruction(config,"https://advisor.example.test","vandr",[])
+        self.assertIn("END_OF_BUSINESS_RULE",result)
+        self.assertIn("Vandr: nabídni vybavení.",result)
+        self.assertNotIn("| hledat:",result)
+        self.assertLessEqual(len(result),3900)

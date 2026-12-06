@@ -29,6 +29,11 @@ update_option('fa_settings',array_merge(fa_settings(),array('enabled'=>1,'name'=
 $older=wp_insert_post(array('post_type'=>'post','post_status'=>'publish','post_title'=>'Old unique telescope guide','post_content'=>'Older content, not the latest posts.','post_date'=>'2018-01-02 12:00:00','post_date_gmt'=>'2018-01-02 12:00:00'));
 $knowledge=fa_knowledge('telescope',0);
 if(!in_array('Old unique telescope guide',array_column($knowledge['sources'],'title'),true))throw new RuntimeException('old public source search failed');
+$original=fa_settings();
+update_option('fa_settings',array_merge($original,array('scenarios'=>'Vandr, kempování: poraď stručně. | hledat: telescope, backpack')),false);
+$knowledge=fa_knowledge('Ahoj Pájo, chtěl bych na vandr s klukama',0);
+if(!in_array('Old unique telescope guide',array_column($knowledge['sources'],'title'),true))throw new RuntimeException('scenario search alias failed');
+update_option('fa_settings',$original,false);
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));
