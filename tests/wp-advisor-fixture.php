@@ -39,6 +39,15 @@ for($i=0;$i<12;$i++)$test_items[]=array('score'=>50-$i,'data'=>array('type'=>'po
 for($i=0;$i<6;$i++)$test_items[]=array('score'=>10-$i,'data'=>array('type'=>'product','title'=>'Product '.$i));
 $balanced=fa_balanced_sources($test_items,8);
 if(array_count_values(array_column($balanced,'type'))!==array('product'=>4,'post'=>4))throw new RuntimeException('balanced source ranking failed');
+$default_button=do_shortcode('[fresh_advisor_button label="Najít cestu"]');
+if(strpos($default_button,'data-fresh-advisor-open')===false||strpos($default_button,'Najít cestu')===false||strpos($default_button,'type="button"')===false)throw new RuntimeException('shortcode default failed');
+$original=fa_settings();
+update_option('fa_settings',array_merge($original,array('shortcode_html'=>'<span onclick="alert(1)" style="border-radius:30px">Poraď mi</span><a href="https://evil.example/">bad</a><img src="https://evil.example/track.jpg">')),false);
+$custom=do_shortcode('[fresh_advisor_button]');
+if(strpos($custom,'Poraď mi')===false||strpos($custom,'onclick')!==false||strpos($custom,'<a ')!==false||strpos($custom,'evil.example')!==false)throw new RuntimeException('shortcode custom sanitizer failed');
+update_option('fa_settings',array_merge($original,array('enabled'=>0)),false);
+if(do_shortcode('[fresh_advisor_button]')!=='')throw new RuntimeException('disabled shortcode should be empty');
+update_option('fa_settings',$original,false);
 $uid=get_user_by('login','advisoradmin')->ID;
 $expiry=time()+3600;$token=WP_Session_Tokens::get_instance($uid)->create($expiry);
 $cookies=array(LOGGED_IN_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'logged_in',$token),SECURE_AUTH_COOKIE=>wp_generate_auth_cookie($uid,$expiry,'secure_auth',$token));

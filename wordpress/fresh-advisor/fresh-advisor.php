@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.6
+ * Version: 0.2.7
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.6');
+define('FA_VERSION','0.2.7');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -65,7 +65,7 @@ function fa_origin(){
     if(!is_array($p)||($p['scheme']??'')!=='https'||empty($p['host'])||isset($p['port']))return '';
     return 'https://'.strtolower($p['host']);
 }
-function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','source_mode'=>'selected','exclude_sources'=>'','scenarios'=>'','header_html'=>'','welcome_html'=>'','launcher_html'=>'','web_search'=>0,'width'=>460,'position'=>'right','theme'=>'light','enabled'=>0));}
+function fa_settings(){return wp_parse_args(get_option('fa_settings',array()),array('name'=>'Fresh Advisor','claim'=>'','greeting'=>'S čím ti mohu pomoci?','tone'=>'Přátelský, věcný a užitečný poradce.','instruction'=>'','color'=>'#587900','avatar'=>0,'sources'=>'','source_mode'=>'selected','exclude_sources'=>'','scenarios'=>'','header_html'=>'','welcome_html'=>'','launcher_html'=>'','shortcode_html'=>'','web_search'=>0,'width'=>460,'position'=>'right','theme'=>'light','enabled'=>0));}
 function fa_pair(){return (array)get_option('fa_pair',array());}
 function fa_engine_key(){return defined('FRESH_ADVISOR_ENGINE_KEY')?(string)FRESH_ADVISOR_ENGINE_KEY:(string)get_option('fa_engine_key','');}
 function fa_remote($path,$payload,$secret,$timeout=15){
@@ -88,7 +88,7 @@ function fa_html($value,$slot){
     $tags=array();
     foreach(array('span','strong','b','em','i','small','br','img') as $tag)$tags[$tag]=$common;
     $tags['img']=array_merge($common,array('src'=>true,'alt'=>true,'width'=>true,'height'=>true));
-    if($slot!=='launcher'){
+    if(!in_array($slot,array('launcher','shortcode'),true)){
         foreach(array('div','p','h2','h3','h4','ul','ol','li') as $tag)$tags[$tag]=$common;
         $tags['a']=array_merge($common,array('href'=>true,'target'=>true,'rel'=>true));
     }
@@ -175,7 +175,7 @@ function fa_admin(){
             $new['exclude_sources']=implode(',',fa_ids(wp_unslash($_POST['exclude_sources']??'')));
             $new['source_mode']=($_POST['source_mode']??'')==='public'&&!empty($_POST['public_confirm'])?'public':'selected';
             $new['scenarios']=fa_safe_text(wp_unslash($_POST['scenarios']??''),3000);
-            foreach(array('header','welcome','launcher') as $slot)$new[$slot.'_html']=fa_html(wp_unslash($_POST[$slot.'_html']??''),$slot);
+            foreach(array('header','welcome','launcher','shortcode') as $slot)$new[$slot.'_html']=fa_html(wp_unslash($_POST[$slot.'_html']??''),$slot);
             $new['web_search']=!empty($_POST['web_search'])?1:0;
             $new['enabled']=!empty($_POST['enabled'])&&fa_connected()?1:0;
             update_option('fa_settings',$new,false);
@@ -203,8 +203,8 @@ function fa_admin(){
     <tr><th><label for="fa-theme">Režim vzhledu chatu</label></th><td><select id="fa-theme" name="theme"><option value="light" <?php selected($s['theme'],'light');?>>Světlý</option><option value="dark" <?php selected($s['theme'],'dark');?>>Tmavý</option></select><p class="description">Platí pro celý panel a historii poradce. Vlastní HTML může obsahovat explicitní barvy. Na mobilu se tlačítko automaticky posune nad viditelné spodní menu Fresh Community.</p></td></tr>
     <tr><th>Avatar</th><td><input type="number" id="fa-avatar" name="avatar" min="0" value="<?php echo esc_attr($s['avatar']);?>"><button type="button" class="button" id="fa-media">Vybrat z médií</button><p class="description">ID obrázku z knihovny médií; 0 = výchozí logo.</p></td></tr>
     <tr><th>Obchodní scénáře</th><td><textarea name="scenarios" rows="8" class="large-text" placeholder="Pokud návštěvník hledá dárek, zjisti rozpočet a zájem. Nabídni nejvýše tři relevantní veřejné produkty. Pokud se ptá na aktivitu, nejdříve poraď, potom doporuč komunitu."><?php echo esc_textarea($s['scenarios']);?></textarea><p class="description">Pravidla podle situace zákazníka, ne povinný prodej v každé odpovědi. Max. 3000 znaků. Volitelně na konci řádku přidej | hledat: výraz, výraz, výraz. Výrazy se použijí při shodě slov v názvu scénáře (před první dvojtečkou) a dotazu, pouze v povoleném veřejném vyhledávání.</p></td></tr>
-    <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko') as $slot=>$label):?>
-    <tr><th><?php echo esc_html($label);?></th><td><textarea name="<?php echo esc_attr($slot);?>_html" class="large-text code" rows="5"><?php echo esc_textarea($s[$slot.'_html']);?></textarea><p class="description">Volitelné. Bezpečné HTML, formátování, inline styly a obrázky z tohoto webu. Prázdné = původní vzhled. Bez skriptů, formulářů a obsluh událostí. <?php echo $slot==='launcher'?'Obsah tlačítka se stále otevírá jedním kliknutím.':'Ovládací prvky chatu zůstávají standardní.';?></p></td></tr>
+    <?php foreach(array('header'=>'HTML hlavička','welcome'=>'HTML pozdrav nového chatu','launcher'=>'HTML spouštěcí tlačítko','shortcode'=>'HTML tlačítko v obsahu (shortcode)') as $slot=>$label):?>
+    <tr><th><?php echo esc_html($label);?></th><td><textarea name="<?php echo esc_attr($slot);?>_html" class="large-text code" rows="5"><?php echo esc_textarea($s[$slot.'_html']);?></textarea><p class="description">Volitelné. Bezpečné HTML, formátování, inline styly a obrázky z tohoto webu. Prázdné = původní vzhled. Bez skriptů, formulářů a obsluh událostí. <?php echo $slot==='shortcode'?'Vlož [fresh_advisor_button] do widgetu Shortcode nebo obsahu stránky. Obsah smí být span, strong, small, img a další jednoduché inline prvky; nepřidávej vlastní button ani odkaz.':($slot==='launcher'?'Obsah tlačítka se stále otevírá jedním kliknutím.':'Ovládací prvky chatu zůstávají standardní.');?></p></td></tr>
     <?php endforeach;?>
     <tr><th>Znalostní zdroje</th><td><select name="source_mode"><option value="selected" <?php selected($s['source_mode'],'selected');?>>Pouze vybrané veřejné zdroje</option><option value="public" <?php selected($s['source_mode'],'public');?>>Automaticky vyhledávat veřejné články, stránky a produkty</option></select><p><label><input type="checkbox" name="public_confirm" value="1" <?php checked($s['source_mode'],'public');?>> Potvrzuji, že automatický režim smí používat publikovaný veřejný obsah. Případné další členské ochrany musím vyloučit.</label></p>
     <p>Název, adresa a popis webu se předávají vždy. Zdroje vybereš podle názvu:</p>
@@ -495,6 +495,24 @@ function fa_rpc(){
 }
 add_action('wp_ajax_fresh_advisor_rpc','fa_rpc');
 add_action('wp_ajax_nopriv_fresh_advisor_rpc','fa_rpc');
+// A native button, not a second chat instance. Multiple shortcodes share the bridge.
+function fa_shortcode_button($atts=array()){
+    if(!extension_loaded('mbstring')||!fa_settings()['enabled']||!fa_connected()||!fa_url(admin_url('admin-ajax.php')))return '';
+    $s=fa_settings();
+    $atts=shortcode_atts(array('label'=>'Zeptat se poradce'),$atts,'fresh_advisor_button');
+    $label=fa_safe_text($atts['label'],120)?:'Zeptat se poradce';
+    $html=fa_html($s['shortcode_html'],'shortcode');
+    $color=sanitize_hex_color($s['color'])?:'#587900';
+    $rgb=sscanf($color,'#%02x%02x%02x');
+    if(strlen($color)===4)$color='#'.$color[1].$color[1].$color[2].$color[2].$color[3].$color[3];
+    $rgb=sscanf($color,'#%02x%02x%02x');
+    $lum=0;
+    foreach($rgb as $i=>$v){$v=$v/255;$lum+=array(.2126,.7152,.0722)[$i]*($v<=.04045?$v/12.92:pow(($v+.055)/1.055,2.4));}
+    $ink=$lum>.179?'#17251a':'#ffffff';
+    $style=$html?'display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:0;border:0;background:transparent;box-shadow:none;cursor:pointer;font:inherit;color:inherit;':'display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:12px 20px;border:0;border-radius:999px;background:'.$color.';color:'.$ink.';font:inherit;font-weight:600;cursor:pointer;';
+    return '<button type="button" class="fresh-advisor-inline-button" data-fresh-advisor-open aria-label="'.esc_attr($label).'" aria-controls="fresh-advisor-panel" aria-expanded="false" style="'.esc_attr($style).'">'.($html?:esc_html($label)).'</button>';
+}
+add_shortcode('fresh_advisor_button','fa_shortcode_button');
 add_action('wp_enqueue_scripts',function(){
     if(!fa_settings()['enabled']||!fa_connected()||is_admin()||!extension_loaded('mbstring'))return;
     $ajax=fa_url(admin_url('admin-ajax.php'));if(!$ajax)return;
