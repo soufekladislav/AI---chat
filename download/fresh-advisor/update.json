@@ -1,10 +1,10 @@
 {
-  "version": "0.2.9",
+  "version": "0.2.10",
   "download_url": "https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-advisor/fresh-advisor.zip",
-  "sha256": "dac1a6afa3f8917aff821bc27cc0c8d2f3a9e5503e370550356d333cea51c94d",
+  "sha256": "048d9afcc34738e18f76bfcc69d79294581ad0cdbc3f5eda55124c8df24e431e",
   "product_url": "https://www.freshcrackers.cz/",
   "requires": "6.2",
   "requires_php": "7.4",
   "description": "Fresh Advisor – webový AI poradce.",
-  "changelog": "0.2.9 – automatické internetové vyhledávání podle nastavení webu a externí karty."
+  "changelog": "0.2.10 – centrální vyhledávání přes AI Engine, stávající přepínače a karty."
 }
