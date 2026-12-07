@@ -61,3 +61,12 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(client.post.call_args.kwargs["json"]["operation"],"chat.auto")
             self.assertEqual(client.post.call_args.kwargs["json"]["prompt"],"/web test")
             self.assertEqual(client.post.call_args.kwargs["headers"]["Authorization"],"Bearer synthetic-engine-key")
+
+    def test_disabled_search_disclosure_and_local_source(self):
+        with patch("chat_search.advisor_enabled",return_value=False):
+            result=s.select_sources("/web test",[],advisor_knowledge={},allowed=False)
+            self.assertTrue(result["search_requested"])
+            self.assertEqual(result["external_status"],"unavailable")
+            self.assertIn("nebylo",s.disclose_unavailable(result,"answer"))
+            result=s.select_sources("Najdi karbonové kolo",[],advisor_knowledge={"sources":[{"type":"product","title":"Karbonové kolo"}]},allowed=False)
+            self.assertFalse(result["search_requested"])

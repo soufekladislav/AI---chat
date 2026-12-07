@@ -93,13 +93,11 @@ def validate_settings(value):
         seen.add(name.casefold())
         if row.get("core") is True and not origin:raise ValueError("Fresh Core potřebuje HTTPS adresu.")
         sites.append({"name":name,"origin":origin,"description":text(row.get("description"),700),"keywords":text(row.get("keywords"),300),"core":row.get("core") is True,"enabled":row.get("enabled") is True})
-    # Existing saved 0.6.1 settings without provider preserve Brave. New defaults use DeepSeek.
-    provider=value.get("provider","brave")
-    if provider not in ("deepseek","brave"):raise ValueError("Neznámý poskytovatel vyhledávání.")
-    return {"sites":sites,"web_enabled":value.get("web_enabled") is True,"advisor_shared":value.get("advisor_shared") is True,"provider":provider}
+    # Old provider selection is intentionally ignored; Engine owns it.
+    return {"sites":sites,"web_enabled":value.get("web_enabled") is True,"advisor_shared":value.get("advisor_shared") is True}
 
 def settings():
-    default={"sites":[dict(x) for x in DEFAULT_SITES],"web_enabled":False,"advisor_shared":False,"provider":"deepseek"}
+    default={"sites":[dict(x) for x in DEFAULT_SITES],"web_enabled":False,"advisor_shared":False}
     try:
         row=store.fetchone("SELECT config_json FROM chat_search_config WHERE id=1")
         return validate_settings(json.loads(row["config_json"])) if row else default
@@ -227,7 +225,14 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,allowed=T
     else:
         enabled=bool(allowed and advisor_enabled())
     rows=[dict(row,lookup_id=str(i)) for i,row in enumerate(own[:12],1)]
-    return {"profiles":profiles,"results":rows,"external_status":"not_requested" if enabled or not plan["wanted"] else "unavailable","search_requested":False,"internet_configured":enabled}
+    # Only describe a disabled/unavailable external capability when it would be
+    # needed. With internet enabled, the Engine decides the execution plan.
+    local=[r for r in own if r["source_kind"]=="core"]
+    if isinstance(advisor_knowledge,dict) and isinstance(advisor_knowledge.get("sources"),list):
+        local.extend(advisor_knowledge["sources"])
+    sufficient=relevant_own(local,plan) or bool(profiles and not plan["purchase"] and not plan["explicit"])
+    unavailable=bool(not enabled and plan["wanted"] and (plan["explicit"] or not sufficient))
+    return {"profiles":profiles,"results":rows,"external_status":"unavailable" if unavailable else "not_requested","search_requested":unavailable,"internet_configured":enabled}
 
 def merge_engine_sources(local,result):
     """Keep local evidence; accept only the new Engine contract, not model prose."""
