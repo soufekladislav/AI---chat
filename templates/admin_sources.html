@@ -1,0 +1,28 @@
+{% extends 'auth_base.html' %}
+{% block title %}Vlastní zdroje · Fresh Chat{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Vlastní zdroje a vyhledávání</h1><p class="intro">Veřejné profily a katalogy pro Fresh Chat. Cizí Advisor vždy vyhledává nejprve na svém webu a nemá přístup k tomuto seznamu.</p></div></div>
+{% if error %}<p role="alert" class="notice error">{{ error }}</p>{% endif %}
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<h2>Internet</h2>
+<p>Brave API: <strong>{{ 'Klíč nastaven' if key_ready else 'Klíč chybí' }}</strong>. Konfigurace není ověření dostupnosti poskytovatele. Klíče zůstávají v serverovém .env; vyhledávací služba účtuje samostatně.</p>
+<label><input type="checkbox" name="web_enabled" value="1" {% if config.web_enabled %}checked{% endif %}> Povolit automatické vyhledávání v samostatném Fresh Chatu</label>
+<label><input type="checkbox" name="advisor_shared" value="1" {% if config.advisor_shared %}checked{% endif %}> Povolit použití centrálního Brave klíče pro Advisor, pokud nemá vlastní klíč a správce webu povolil internet</label>
+<h2>Vlastní weby a aplikace</h2>
+<p>Popisy jsou veřejná znalost, nikoli privátní data aplikací. Fresh Core vyžaduje 0.7.11, povolení veřejného zdroje na webu a odpovídající READ klíč. Vyprázdněním názvu odstraníš záznam. Tři prázdné řádky slouží k přidání zdrojů.</p>
+{% set blank={'name':'','origin':'','description':'','keywords':'','enabled':true,'core':false} %}
+{% for site in config.sites + [blank,blank,blank] %}
+<fieldset style="border:1px solid #dfe6d7;border-radius:12px;padding:12px;margin:12px 0">
+<legend>{{ site.name or 'Nový zdroj' }}</legend>
+<label>Název<input name="name" maxlength="100" value="{{ site.name }}"></label>
+<label>HTTPS adresa (bez cesty)<input name="origin" maxlength="190" value="{{ site.origin }}" placeholder="https://web.cz"></label>
+<label>Veřejný popis<textarea name="description" rows="2" maxlength="700">{{ site.description }}</textarea></label>
+<label>Klíčová slova<input name="keywords" maxlength="300" value="{{ site.keywords }}"></label>
+<label><input type="checkbox" name="enabled_{{ loop.index0 }}" value="1" {% if site.enabled %}checked{% endif %}> Aktivní</label>
+<label><input type="checkbox" name="core_{{ loop.index0 }}" value="1" {% if site.core %}checked{% endif %}> Prohledávat veřejný katalog Fresh Core ({{ 'klíč nastaven' if core_ready.get(site.origin) else 'klíč chybí' }})</label>
+</fieldset>
+{% endfor %}
+<button class="button" type="submit">Uložit zdroje</button>
+</form>
+{% endblock %}

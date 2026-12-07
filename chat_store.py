@@ -272,6 +272,7 @@ def finish_turn(user_id, conversation_id, request_id, result, response, persona=
     reply=str(result.get('output') or '')
     meta={k:result.get(k) for k in ('provider','model','latency_ms','estimated_cost_usd','job_id')}
     meta['request_id']=request_id
+    if result.get('cards'):meta['cards']=result['cards']
     if persona is not None: meta['persona']=persona
     with transaction() as cur:
         cur.execute('SELECT id,title,persona_snapshot_json FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',

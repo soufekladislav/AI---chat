@@ -13,7 +13,7 @@ def words(value):
     return set(re.findall(r"[a-z0-9]{3,}",fold(value)))
 
 LOOKUP=re.compile(r"\b(?:najdi|najit|vyhledej|vyhledat|vyhledavam|hledam|shanim|doporuc\w*|porovnej|nabidk\w*|dark\w*|nakup\w*|koup\w*|cen\w*|skladem|aktualn\w*|dnes|nejnovejs\w*|odkazy?|e-shop\w*|eshop\w*|search|find|buy|price|latest|recommend\w*|compare)\b")
-EXPLICIT=re.compile(r"\b(?:na internetu|na webu|online|internetov\w*|vyhledej|najdi|search the web|look up)\b")
+EXPLICIT=re.compile(r"\b(?:na internetu|na webu|online|internetov\w*|search the web|look up)\b")
 PURCHASE=re.compile(r"\b(?:dark\w*|shanim|koup\w*|nakup\w*|cen\w*|produkt\w*|skladem|nabidk\w*|eshop\w*|buy|price|product\w*)\b")
 FOLLOWUP=re.compile(r"\b(?:konkretne|konkretni|nemam cas|kde koupit|posli odkaz|dej odkaz|porovnej|doporucil|doporucis)\b")
 SENSITIVE=re.compile(r"https?://|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b(?:heslo|password|api.?key|token|secret|rodne cislo|cislo uctu|lekarska zprava|soukrom\w*|interni dokument|prihlasovaci|private key)\b|(?:\+?\d[\d ()-]{7,}\d)",re.I)
@@ -116,7 +116,8 @@ def standalone_key(config=None):
     return global_key() if config["web_enabled"] else ""
 
 def advisor_shared_key():
-    return global_key() if settings()["advisor_shared"] else ""
+    key=global_key()
+    return key if key and settings()["advisor_shared"] else ""
 
 def core_key(origin):
     try:
@@ -214,7 +215,7 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,advisor_k
         if not allowed or not key:external={"status":"unavailable","results":[]}
         elif not plan["safe"]:external={"status":"not_sent","results":[]}
         else:external=web_lookup(key,plan["query"],"cs")
-    combined=own+external_results(external)
+    combined=([r for r in own if r["source_kind"]=="core"]+external_results(external)+[r for r in own if r["source_kind"]!="core"]) if plan["purchase"] else own+external_results(external)
     rows=[dict(row,lookup_id=str(i)) for i,row in enumerate(combined[:16],1)]
     return {"profiles":profiles,"results":rows,"external_status":external["status"],"search_requested":plan["wanted"],"internet_configured":bool(key)}
 

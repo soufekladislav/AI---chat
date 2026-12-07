@@ -10,6 +10,7 @@ from flask import abort,current_app,g,jsonify,render_template,request,redirect,s
 from chat_auth import admin_required,csrf_valid
 import chat_store as store
 from chat_dialogue import DIALOGUE_POLICY, select_scenarios, context_bundle
+import chat_search
 
 ROOT=Path(__file__).resolve().parent
 HEX=re.compile(r"^[a-f0-9]{64}$")
@@ -58,7 +59,7 @@ def search_key(site_id):
     try:
         values=json.loads(os.getenv("FRESH_ADVISOR_SEARCH_KEYS_JSON","{}"))
         key=values.get(site_id)
-        return key.strip() if isinstance(key,str) and 12<=len(key.strip())<=300 else ""
+        return key.strip() if isinstance(key,str) and 12<=len(key.strip())<=300 else chat_search.advisor_shared_key()
     except (ValueError,TypeError,AttributeError):return ""
 def public_search_url(value):
     if not isinstance(value,str) or len(value)>1800:return ""
@@ -90,7 +91,25 @@ def web_lookup(key,query,language=""):
             if not isinstance(item,dict):continue
             url=public_search_url(item.get("url"))
             if not url:continue
-            results.append({"title":search_text(item.get("title"),160),"url":url,"excerpt":search_text(item.get("description"),400)})
+            row={"title":search_text(item.get("title"),160),"url":url,"excerpt":search_text(item.get("description"),400)}
+            thumb=item.get("thumbnail")
+            if isinstance(thumb,dict):
+                image=public_search_url(thumb.get("src"))
+                if image and image.startswith("https://imgs.search.brave.com/"):row["image"]=image
+            if isinstance(item.get("article"),dict):row["type"]="post"
+            schemas=item.get("schemas")
+            if isinstance(schemas,list):
+                for schema in schemas[:20]:
+                    if not isinstance(schema,dict) or schema.get("@type")!="Product":continue
+                    offers=schema.get("offers")
+                    if isinstance(offers,list) and len(offers)==1:offers=offers[0]
+                    if not isinstance(offers,dict):continue
+                    price=offers.get("price");currency=offers.get("priceCurrency")
+                    if isinstance(price,(str,int,float)) and not isinstance(price,bool) and re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,2})?",str(price)) and isinstance(currency,str) and re.fullmatch(r"[A-Z]{3}",currency):
+                        row["type"]="product";row["price"]=str(price)+" "+currency
+                        break
+            if isinstance(item.get("page_fetched"),str):row["source_date"]=search_text(item["page_fetched"],40)
+            results.append(row)
         return {"status":"ok" if results else "empty","results":results}
     except Exception:return {"status":"unavailable","results":[]}
 def advisor_instruction(config,site_origin,prompt,history,failure=""):
@@ -310,20 +329,22 @@ def register_routes(app):
         if not isinstance(slot,int):return error("Požadavek již evidujeme nebo byl přístup změněn. Neopakuj jej automaticky.",409)
         import app as chat
         # Public facts and business rules are distinct. A general answer does not imply live research.
-        external=None
-        if prompt.lower().startswith("/web "):
-            key_search=search_key(site["id"]) if config["web_search"] else ""
-            prompt=prompt[5:].strip()
-            site_data=knowledge.get("site") if isinstance(knowledge.get("site"),dict) else {}
-            external=web_lookup(key_search,prompt,site_data.get("language","")) if key_search else {"status":"unavailable","results":[]}
-            knowledge=dict(knowledge,external_search=external)
-        failure="\nInternet nebyl dostupný nebo nevrátil výsledky; řekni to a případně poraď obecně." if external is not None and external["status"]!="ok" else ""
+        explicit=prompt.lower().startswith("/web ")
+        public_search=chat_search.select_sources(prompt,history,advisor_knowledge=knowledge,advisor_key=search_key(site["id"]) if config["web_search"] else "",allowed=config["web_search"])
+        if explicit:prompt=prompt[5:].strip()
+        failure=""
+        if public_search["external_status"] in ("unavailable","empty","not_sent"):
+            failure="\nInternet nebyl použit nebo nevrátil výsledky; řekni to. Využij dostupné vlastní zdroje."
+        # Keep the older external_search contract for existing hosts/diagnostics.
+        if public_search["external_status"]!="not_requested":
+            knowledge=dict(knowledge,external_search={"status":public_search["external_status"],"results":public_search["results"]})
         instruction=advisor_instruction(config,site["origin"],prompt,history,failure)
+        if public_search["results"]:instruction=(chat_search.SEARCH_INSTRUCTION+"\n"+instruction)[:3900]
         recent,working=context_bundle(prompt,history)
         payload={"source":"fresh-advisor","project_id":site["id"],"user_id":d["actor_hash"],
             "quality":"economy","prompt":prompt,"max_output_tokens":900,"max_cost_usd":slot/1000000,
             "context":{"system_instruction":instruction[:3900],"conversation":recent,"working_context":working,
-            "application_context":knowledge,"channel":"fresh-advisor","chat_request_id":d["request_id"]}}
+            "application_context":knowledge,"public_search":public_search,"channel":"fresh-advisor","chat_request_id":d["request_id"]}}
         result={}
         try:
             with httpx.Client(timeout=httpx.Timeout(100,connect=10),follow_redirects=False,trust_env=False) as client:
@@ -344,11 +365,9 @@ def register_routes(app):
             finish(site,d,"completed",result)
             if not site_auth(d):return error("Připojení bylo mezitím zrušeno.",403)
             reply=render_source_references(knowledge,result["output"][:16000],site["origin"])
-            if external and external["status"]=="ok":
-                def link_label(value):return value.replace("[","").replace("]","").replace("\n"," ")[:150]
-                links=["- ["+(link_label(x["title"]) or "Zdroj")+"]("+x["url"].replace("(","%28").replace(")","%29")+")" for x in external["results"]]
-                reply+="\n\n**Nalezené veřejné zdroje:**\n"+"\n".join(links)
-            return jsonify(ok=True,reply=reply,cards=source_cards(knowledge,reply,site["origin"]),run_id=bounded(result.get("job_id") or result.get("run_id"),80))
+            local_cards=source_cards(knowledge,reply,site["origin"])
+            reply,web_cards=chat_search.render_results(public_search,reply,fallback=not local_cards and public_search["search_requested"],limit=max(0,4-len(local_cards)))
+            return jsonify(ok=True,reply=reply,cards=(local_cards+web_cards)[:4],run_id=bounded(result.get("job_id") or result.get("run_id"),80))
         except Exception:
             finish(site,d,"unknown",result if isinstance(result,dict) else None)
             return error("Výsledek není potvrzen. Neopakuj automaticky.",502)
