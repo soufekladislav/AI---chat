@@ -19,23 +19,64 @@ PURCHASE=re.compile(r"\b(?:dark\w*|shanim|koup\w*|nakup\w*|cen\w*|produkt\w*|skl
 FOLLOWUP=re.compile(r"\b(?:konkretne|konkretni|nemam cas|kde koupit|posli odkaz|dej odkaz|porovnej|doporucil|doporucis)\b")
 SENSITIVE=re.compile(r"https?://|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b(?:heslo|password|api.?key|token|secret|rodne cislo|cislo uctu|lekarska zprava|soukrom\w*|interni dokument|prihlasovaci|private key)\b|(?:\+?\d[\d ()-]{7,}\d)",re.I)
 
+def normalize_root_urls(value):
+    """Only public-looking root URLs may become search terms. Paths, tokens,
+    ports, fragments, credentials and non-public names retain the URL block."""
+    def root(m):
+        raw=m.group(0)
+        try:
+            p=urlsplit(raw)
+            if p.username or p.password or p.port is not None or p.query or p.fragment or p.path not in ("","/"):return raw
+            host=public_domain(p.hostname or "")
+            return host if host else raw
+        except ValueError:return raw
+    return re.sub(r"https?://[^\s<>()\[\]\"']+",root,value,flags=re.I)
+
+def public_domain(host):
+    host=host.lower().rstrip(".")
+    if len(host)>253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",host):return ""
+    if host.rsplit(".",1)[-1] in {"local","localhost","internal","lan","home","corp","onion","invalid"}:return ""
+    return host[4:] if host.startswith("www.") else host
+
+def target_domain(value):
+    q=normalize_root_urls(value)
+    if SENSITIVE.search(fold(q)):return ""
+    hosts={public_domain(m.group(0)) for m in re.finditer(r"(?<![\w@./:-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}(?![\w@./:?-])",q)}
+    hosts.discard("")
+    return next(iter(hosts)) if len(hosts)==1 else ""
+
+def matches_domain(url,domain):
+    if not domain:return True
+    try:
+        p=urlsplit(str(url))
+        host=public_domain(p.hostname or "") if p.scheme in ("https","http") and not p.username and not p.password else ""
+        return bool(host and (host==domain or host.endswith("."+domain)))
+    except ValueError:return False
+
+def independent_public_search(prompt):
+    """A new explicit web task need not reuse older attachment data."""
+    plan=plan_search(prompt)
+    references=re.search(r"\b(?:priloh\w*|obrazk\w*|fotk\w*|fotografi\w*|screenshot\w*|soubor\w*|dokument\w*|vyse|predchoz\w*|prilozen\w*|attached|attachment|uploaded)\b",fold(prompt))
+    return bool(plan["safe"] and plan["wanted"] and (plan["target_domain"] or plan["explicit"]) and not references)
+
 def capability_question(prompt):
     s=fold(prompt)
     return len(s)<180 and bool(re.search(r"\b(?:umis|muzes|dokazes|mas pristup|can you|do you have)\b",s) and re.search(r"\b(?:internet\w*|web\w*|vyhledav\w*|search)\b",s)) and not bool(re.search(r"\b(?:najdi|vyhledej|doporuc\w*|porovnej|nabidk\w*|produkt\w*|cen\w*|search for|find me)\b",s))
 
 def plan_search(prompt,history=()):
-    q=prompt.strip()
+    q=normalize_root_urls(prompt.strip())
+    domain=target_domain(prompt)
     explicit=q.lower().startswith("/web ") or bool(EXPLICIT.search(fold(q)))
     if q.lower().startswith("/web "):q=q[5:].strip()
     normalized=fold(q);wanted=bool(explicit or LOOKUP.search(normalized) or FOLLOWUP.search(normalized));purchase=bool(PURCHASE.search(normalized))
-    if FOLLOWUP.search(normalized) and len(words(q))<7:
+    if not domain and FOLLOWUP.search(normalized) and len(words(q))<7:
         for turn in reversed(list(history)[-6:]):
             if not isinstance(turn,dict) or turn.get("role")!="user":continue
             previous=text(turn.get("content"),1000)
             if len(previous)<=240 and LOOKUP.search(fold(previous)) and not SENSITIVE.search(fold(previous)):
                 q=previous+" "+q;purchase=purchase or bool(PURCHASE.search(fold(previous)));wanted=True;break
     safe=bool(q and len(q.encode("utf-8"))<=500 and not SENSITIVE.search(fold(q)))
-    return {"wanted":wanted,"explicit":explicit,"purchase":purchase,"query":q if safe else "", "safe":safe}
+    return {"wanted":wanted,"explicit":explicit,"purchase":purchase,"query":q if safe else "", "safe":safe,"target_domain":domain if wanted and safe else ""}
 
 def site_origin(value):
     if not isinstance(value,str):return ""
@@ -183,10 +224,12 @@ def directory_results(prompt,config,plan):
     phrase=fold(prompt);terms=words(prompt)
     overview=bool((re.search(r"\b(?:fresh crackers|fresh chat|ekosystem|ai pracovnik\w*)\b",phrase) and re.search(r"\b(?:predstav\w*|aplikac\w*|pracovnik\w*|co um\w*|nabizi|sluzb\w*)\b",phrase)) or re.search(r"\b(?:jake aplikace|dalsi aplikace|predstav se|jake pracovniky)\b",phrase))
     scored=[]
+    domain=plan.get("target_domain","")
     for s in config["sites"]:
         if not s["enabled"]:continue
+        if domain and not matches_domain(s["origin"],domain):continue
         exact=bool(re.search(r"(?<!\w)"+re.escape(fold(s["name"]))+r"(?!\w)",phrase))
-        score=(10 if exact else 0)+len(terms&words(s["keywords"]))
+        score=(20 if domain else 0)+(10 if exact else 0)+len(terms&words(s["keywords"]))
         if score or overview:scored.append((score,s))
     scored.sort(key=lambda x:x[0],reverse=True)
     profiles=[{"name":s["name"],"description":s["description"],"url":s["origin"] or None} for _,s in scored[:12]]
@@ -194,7 +237,13 @@ def directory_results(prompt,config,plan):
     if plan["safe"] and plan["wanted"]:
         # Bound to one matching, explicitly enabled site per request.
         candidate=next((s for _,s in scored if s["core"] and core_key(s["origin"])),None)
-        if candidate:rows=core_lookup(candidate,plan["query"])
+        if candidate:
+            # A homepage/domain lookup is best grounded in its registered profile.
+            # Do not feed Markdown URL syntax into the WordPress catalogue.
+            query=plan["query"]
+            if domain:query=re.sub(r"\b(?:www\.)?"+re.escape(domain)+r"\b","",query,flags=re.I)
+            query=" ".join(query.replace("["," ").replace("]"," ").replace("("," ").replace(")"," ").split())
+            if query:rows=core_lookup(candidate,query)
     for _,s in scored[:8]:
         if s["origin"]:rows.append({"title":s["name"],"type":"page","url":s["origin"]+"/","excerpt":s["description"],"source_kind":"directory","source_origin":s["origin"]})
     return profiles,rows[:12]
@@ -232,7 +281,9 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,allowed=T
         local.extend(advisor_knowledge["sources"])
     sufficient=relevant_own(local,plan) or bool(profiles and not plan["purchase"] and not plan["explicit"])
     unavailable=bool(not enabled and plan["wanted"] and (plan["explicit"] or not sufficient))
-    return {"profiles":profiles,"results":rows,"external_status":"unavailable" if unavailable else "not_requested","search_requested":unavailable,"internet_configured":enabled}
+    domain=plan.get("target_domain","")
+    local_match=bool(domain and any(matches_domain(r.get("url"),domain) for r in local if isinstance(r,dict)))
+    return {"profiles":profiles,"results":rows,"external_status":"unavailable" if unavailable else "not_requested","search_requested":unavailable,"internet_configured":enabled,"target_domain":domain,"local_match":local_match}
 
 def merge_engine_sources(local,result):
     """Keep local evidence; accept only the new Engine contract, not model prose."""
@@ -247,11 +298,14 @@ def merge_engine_sources(local,result):
     for r in external_results(public):
         ident=str(r.get("lookup_id",""))
         if not re.fullmatch(r"[0-9]{1,2}",ident) or ident in seen:continue
-        if r.get("source_kind")!="web":continue
+        if r.get("source_kind")!="web" or not matches_domain(r.get("url"),local.get("target_domain","")):continue
         seen.add(ident);rows.append(dict(r,lookup_id=ident))
     return dict(local,results=rows,external_status=public.get("external_status","unavailable"),search_requested=public.get("search_requested") is True)
 
 def disclose_unavailable(search,reply):
+    domain=search.get("target_domain")
+    if domain and not search.get("local_match") and not any(matches_domain(r.get("url"),domain) for r in search.get("results",[]) if isinstance(r,dict)):
+        return "Pro požadovanou doménu "+domain+" nemám ověřené podklady. Nemohu spolehlivě popsat její projekt ani ji zaměňovat za podobně pojmenované stránky."
     if search.get("search_requested") and search.get("external_status") in ("unavailable","not_sent","budget_exceeded","empty"):
         return reply+"\n\nInternetové vyhledávání nebylo úspěšně provedeno nebo nevrátilo použitelné výsledky."
     return reply

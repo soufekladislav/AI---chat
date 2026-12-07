@@ -298,6 +298,12 @@ def register_routes(app):
             if response.status_code==402:
                 finish(site,d,"failed")
                 return error("Nedostatek kreditů poradce.",402)
+            if response.status_code in (400,401,403,422):
+                finish(site,d,"failed")
+                current_app.logger.warning("Advisor Engine rejected request: HTTP %s site=%s request=%s",response.status_code,site["id"],d["request_id"])
+                if response.status_code==403 and public_search["internet_configured"]:
+                    return error("AI Engine nepovolil vyhledávání pro tento konektor. Správce musí ověřit SEARCH_CUSTOMER_CONNECTORS v Engine.",403)
+                return error("AI Engine odmítl požadavek; správce musí ověřit konektor a konfiguraci (HTTP "+str(response.status_code)+").",403 if response.status_code in (401,403) else 400)
             if response.status_code!=200:raise RuntimeError()
             result=response.json()
             if not isinstance(result,dict):raise RuntimeError()
@@ -316,6 +322,7 @@ def register_routes(app):
             reply,web_cards=chat_search.render_results(public_search,reply,fallback=not local_cards and public_search["search_requested"],limit=max(0,4-len(local_cards)))
             reply=chat_search.disclose_unavailable(public_search,reply)
             return jsonify(ok=True,reply=reply,cards=(local_cards+web_cards)[:4],run_id=bounded(result.get("job_id") or result.get("run_id"),80))
-        except Exception:
+        except Exception as exc:
+            current_app.logger.warning("Advisor request unconfirmed: site=%s request=%s error_type=%s",site["id"],d["request_id"],type(exc).__name__)
             finish(site,d,"unknown",result if isinstance(result,dict) else None)
             return error("Výsledek není potvrzen. Neopakuj automaticky.",502)
