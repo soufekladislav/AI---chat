@@ -186,3 +186,16 @@ class BalancedCardReferenceTests(unittest.TestCase):
         self.assertEqual([x["type"] for x in cards],["product","post"])
         self.assertEqual(cards[0]["image"],product["image"])
         self.assertEqual(advisor.source_cards(k,"[Wrong](/bike?variant=other)",base),[])
+
+
+class PublicSearchCardTests(unittest.TestCase):
+    def test_indexed_price_and_brave_image_only(self):
+        item={"title":"Test product","url":"https://shop.example/offer","description":"Example","thumbnail":{"src":"https://imgs.search.brave.com/test.jpg"},"schemas":[{"@type":"Product","offers":{"price":"999.00","priceCurrency":"CZK"}}]}
+        with patch("chat_advisor.httpx.Client") as engine:
+            response=engine.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            response.status_code=200;response.iter_bytes.return_value=[json.dumps({"web":{"results":[item,dict(item,schemas=[],thumbnail={"src":"https://evil.example/track.jpg"})]}}).encode()]
+            rows=advisor.web_lookup("test-key","query")["results"]
+            self.assertEqual(rows[0]["price"],"999.00 CZK")
+            self.assertEqual(rows[0]["type"],"product")
+            self.assertIn("image",rows[0])
+            self.assertNotIn("price",rows[1]);self.assertNotIn("image",rows[1])

@@ -206,3 +206,8 @@ CREATE TABLE IF NOT EXISTS chat_feedback (
  KEY ix_chat_feedback_status (status,created_at),
  CONSTRAINT fk_chat_feedback_user FOREIGN KEY (user_id) REFERENCES chat_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS chat_search_config (
+ id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ config_json LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

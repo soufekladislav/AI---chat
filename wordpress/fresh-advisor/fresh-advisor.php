@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.8
+ * Version: 0.2.9
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.8');
+define('FA_VERSION','0.2.9');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -211,7 +211,7 @@ function fa_admin(){
     <select id="fa-source-picker"><option value="">Vyber stránku, článek či produkt…</option><?php foreach(get_posts(array('post_type'=>array('page','post','product'),'post_status'=>'publish','has_password'=>false,'numberposts'=>250,'orderby'=>'modified','suppress_filters'=>false)) as $post):if(!fa_public_source($post))continue;?><option value="<?php echo esc_attr($post->ID);?>"><?php echo esc_html($post->post_title.' ['.$post->post_type.' #'.$post->ID.']');?></option><?php endforeach;?></select> <button type="button" class="button" id="fa-add-source">Přidat zdroj</button>
     <textarea id="fa-sources" name="sources" rows="3" class="large-text" placeholder="123, 456, 789"><?php echo esc_textarea($s['sources']);?></textarea>
     <label>Vyloučené zdroje (ID)<input name="exclude_sources" class="large-text" value="<?php echo esc_attr($s['exclude_sources']);?>"></label><p class="description">Fresh Community Premium podstránky, neveřejné a heslem chráněné položky i účtové stránky WooCommerce jsou automaticky vyloučené. Další pluginy mohou odmítnout přístup filtrem fresh_advisor_public_source. Automatický režim nezaručuje rozpoznání každého externího paywallu.</p></td></tr>
-    <tr><th>Internet</th><td><label><input type="checkbox" name="web_search" value="1" <?php checked($s['web_search'],1);?>> Nabídnout návštěvníkům vyhledávání na internetu (pokud je aktivní centrální konektor)</label><p class="description">Vyhledávání vyžaduje samostatný klíč vyhledávací služby v Fresh Chatu; použije se jen při výslovném zapnutí návštěvníkem. Dotaz se předává externí službě. Obecné znalosti modelu fungují i bez něj.</p></td></tr>
+    <tr><th>Internet</th><td><label><input type="checkbox" name="web_search" value="1" <?php checked($s['web_search'],1);?>> Povolit automatické vyhledávání na internetu</label><p class="description">Vyhledávání vyžaduje samostatný klíč vyhledávací služby v Fresh Chatu; použije se podle potřeby automaticky, přednost mají relevantní vlastní zdroje. Vypnutí zablokuje externí vyhledávání i při ručním dotazu. Vyhledávací dotaz se předává externí službě. Obecné znalosti modelu fungují i bez něj.</p></td></tr>
     <tr><th>Aktivace</th><td><label><input name="enabled" type="checkbox" value="1" <?php checked($s['enabled'],1);?>> Zobrazovat plovoucího poradce na webu</label><p class="description">Provozní limity nastav v superadministraci Chatu. Pilot je textový. Hosté: dočasná historie; přihlášení: historie v účtu tohoto webu.</p></td></tr></table>
     <?php submit_button('Uložit nastavení');?></form></div>
     <script>document.getElementById('fa-add-source').addEventListener('click',function(){const id=document.getElementById('fa-source-picker').value;const field=document.getElementById('fa-sources');if(id)field.value=Array.from(new Set(field.value.split(/[\s,;]+/).filter(Boolean).concat(id))).join(', ');});document.getElementById('fa-media').addEventListener('click',function(){const picker=wp.media({title:'Avatar poradce',library:{type:'image'},multiple:false});picker.on('select',function(){document.getElementById('fa-avatar').value=picker.state().get('selection').first().get('id');});picker.open();});</script>

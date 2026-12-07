@@ -5,10 +5,10 @@ ROOT=Path(__file__).resolve().parents[1]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def build(out):
     version=re.search(r'^APP_VERSION = "([^"]+)"', (ROOT/"app.py").read_text(),re.M).group(1)
-    names=["app.py","chat_store.py","chat_auth.py","chat_connector.py","chat_advisor.py","chat_dialogue.py","chat_attachments.py","chat_pdf_worker.py","chat_office_worker.py",
+    names=["app.py","chat_store.py","chat_auth.py","chat_connector.py","chat_advisor.py","chat_dialogue.py","chat_search.py","chat_attachments.py","chat_pdf_worker.py","chat_office_worker.py",
            "personality.py","passenger_wsgi.py","chat_migrations.py","deploy_check.py","deploy.py","requirements.txt",
-           "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql","upgrade-0.5.4.sql","upgrade-0.5.5.sql",".env.example","README.md",
-           "docs/deployment.md","docs/pwa.md","docs/fresh-advisor-v2.md","docs/shared-dialogue-process.md","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json","frontend/THIRD_PARTY_NOTICES.md"]
+           "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql","upgrade-0.5.4.sql","upgrade-0.5.5.sql","upgrade-0.6.1.sql",".env.example","README.md",
+           "docs/deployment.md","docs/pwa.md","docs/fresh-advisor-v2.md","docs/shared-dialogue-process.md","docs/public-search.md","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json","frontend/THIRD_PARTY_NOTICES.md"]
     for folder in ("templates","static"):
         names.extend(str(p.relative_to(ROOT)) for p in (ROOT/folder).rglob("*") if p.is_file())
     for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest"):

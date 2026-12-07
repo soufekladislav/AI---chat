@@ -47,14 +47,16 @@ function MessageCards(){
   const ctx=useContext(LinkContext);
   if(!Array.isArray(cards)||!cards.length)return null;
   return <div className="fc-source-cards">{cards.slice(0,4).map((card,i)=>{
-    if(!card||typeof card.title!=="string"||card.source_origin!==ctx.origin)return null;
+    if(!card||typeof card.title!=="string")return null;
+    const external=card.source_kind==="core"||card.source_kind==="web"||card.source_kind==="directory";
+    if(!external&&card.source_origin!==ctx.origin)return null;
     const dest=linkDestination(card.url,ctx.origin,ctx.framed);
-    if(!dest||new URL(dest.href).origin!==ctx.origin)return null;
+    if(!dest||new URL(dest.href).origin!==(external?card.source_origin:ctx.origin))return null;
     const image=safeHref(card.image);
-    const thumbnail=image&&new URL(image).origin===ctx.origin&&new URL(image).protocol==="https:"?image:null;
+    const thumbnail=image&&new URL(image).protocol==="https:"&&(card.source_kind==="web"?new URL(image).origin==="https://imgs.search.brave.com":new URL(image).origin===card.source_origin)?image:null;
     return <a key={i} className="fc-source-card" {...dest}>
       {thumbnail&&<img src={thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
-      <span className="fc-source-card-copy"><small>{card.type==="product"?"Produkt":card.type==="post"?"Článek":"Stránka"}</small><strong>{card.title}</strong>{card.price&&<b>{card.price}</b>}{typeof card.in_stock==="boolean"&&<small>{card.in_stock?"Skladem":"Není skladem"}</small>}
+      <span className="fc-source-card-copy"><small>{card.type==="product"?"Produkt":card.type==="post"?"Článek":"Stránka"}</small><strong>{card.title}</strong>{card.price&&<b>{card.price}{card.source_kind==="web"?" · indexovaná cena":""}</b>}{card.source_kind==="web"&&<small>{new URL(dest.href).hostname}{card.source_date?" · "+card.source_date:""}</small>}{typeof card.in_stock==="boolean"&&<small>{card.in_stock?"Skladem":"Není skladem"}</small>}
       {card.excerpt&&<span className="fc-source-excerpt">{card.excerpt}</span>}<span className="fc-source-cta">{card.type==="product"?"Prohlédnout produkt":card.type==="post"?"Přečíst článek":"Zjistit více"} →</span></span>
     </a>;
   })}</div>;
@@ -105,7 +107,7 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSea
     {busy&&files.length>0&&<small role="status" className="fc-file-state">Odesílám a zpracovávám přílohy…</small>}
     {allowAttachments&&!busy&&!disabled&&<small className="fc-file-hint">Přilož soubor nebo vlož screenshot Ctrl+V.</small>}
     {fileError&&<small role="alert" className="fc-error">{fileError}</small>}
-    {webSearch&&text.startsWith("/web ")&&<small className="fc-search-notice" role="status">Tento dotaz odešleme vyhledávací službě Brave. Nevkládej osobní údaje.</small>}
+    {webSearch&&<small className="fc-search-notice" role="status">Podle potřeby vyhledávám na webu přes Brave; nevkládej osobní údaje do vyhledávacího dotazu.</small>}
     <ComposerPrimitive.Input addAttachmentOnPaste={false} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
       {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}{webSearch&&<button type="button" className="fc-web-search" disabled={busy||disabled} aria-pressed={text.startsWith("/web ")} title="Dotaz se odešle externí vyhledávací službě Brave. Nevkládej osobní údaje." onClick={()=>{const value=text.startsWith("/web ")?text.slice(5):"/web "+text;aui.composer.setText(value);try{sessionStorage.setItem("fc:draft:"+draftKey,value);}catch{}}}>Hledat na webu</button>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
