@@ -28,23 +28,6 @@ class AdvisorUnit(unittest.TestCase):
         for url in ("javascript:alert(1)","https://user:pass@example.com/","https://example.com/a b","https://example.com/<script>","http://localhost/"):
             self.assertEqual(advisor.public_search_url(url),"")
         self.assertEqual(advisor.public_search_url("https://example.com/article"),"https://example.com/article")
-        with patch.dict(os.environ,{"FRESH_ADVISOR_SEARCH_KEYS_JSON":"{}"}):
-            self.assertEqual(advisor.search_key("site"),"")
-        with patch.dict(os.environ,{"FRESH_ADVISOR_SEARCH_KEYS_JSON":json.dumps({"site":"test-key-not-real-123"})}):
-            self.assertEqual(advisor.search_key("site"),"test-key-not-real-123")
-            self.assertEqual(advisor.search_key("other"),"")
-    def test_search_provider_is_fixed_and_bounded(self):
-        with patch("chat_advisor.httpx.Client") as engine:
-            client=engine.return_value.__enter__.return_value
-            response=client.stream.return_value.__enter__.return_value
-            response.status_code=200
-            response.iter_bytes.return_value=[json.dumps({"web":{"results":[{"title":"<b>Verified</b>","url":"https://example.com/article","description":"A snippet."},{"title":"Bad","url":"javascript:alert(1)"}]}}).encode()]
-            result=advisor.web_lookup("test-key","query","cs-CZ")
-            self.assertEqual(result["status"],"ok")
-            self.assertEqual(result["results"],[{"title":"Verified","url":"https://example.com/article","excerpt":"A snippet."}])
-            self.assertEqual(client.stream.call_args.args,("GET","https://api.search.brave.com/res/v1/web/search"))
-            self.assertEqual(client.stream.call_args.kwargs["params"]["search_lang"],"cs")
-            self.assertEqual(client.stream.call_args.kwargs["headers"]["X-Subscription-Token"],"test-key")
     def test_admin_requires_login_and_role(self):
         client=chat.app.test_client()
         self.assertEqual(client.get("/admin/advisors").status_code,302)
@@ -115,26 +98,22 @@ class AdvisorDatabase(unittest.TestCase):
         row=store.fetchone("SELECT * FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
         self.assertEqual(row["state"],"completed");self.assertEqual(row["cost_microusd"],1000)
         self.assertNotIn("test private text",str(row))
-    def test_explicit_search_only_after_quota_and_sources_in_reply(self):
+    def test_engine_search_after_quota_and_sources_in_reply(self):
         site=self.site();self.pair(site);rid=uid()
-        with patch("chat_advisor.httpx.Client") as engine,patch("chat_advisor.web_lookup",return_value={"status":"ok","results":[{"title":"External result","url":"https://example.com/source","excerpt":"Evidence."}]}) as search,patch.dict(os.environ,{"FRESH_ADVISOR_SEARCH_KEYS_JSON":json.dumps({site["site_id"]:"test-key-not-real-123"})}):
+        with patch("chat_advisor.httpx.Client") as engine,patch("chat_search.advisor_enabled",return_value=True):
             client=engine.return_value.__enter__.return_value
-            response=client.post.return_value;response.status_code=200;response.json.return_value={"status":"completed","output":"Answer","job_id":"job-test","credits":{"billing_applied":True}}
+            response=client.post.return_value;response.status_code=200;response.json.return_value={"status":"completed","output":"Answer [[lookup:1]]","job_id":"job-test","credits":{"billing_applied":True},"search":{"status":"ok"},"public_search":{"external_status":"ok","search_requested":True,"results":[{"lookup_id":"1","title":"External result","url":"https://example.com/source","excerpt":"Evidence.","source_kind":"web","source_origin":"https://example.com","type":"page"}]}}
             cfg={"name":"Test Paja","web_search":True,"scenarios":"Turistika: pomoz s trasou."}
-            self.assertEqual(self.run_turn(site,request_id=uid(),message="Obecná otázka",advisor=cfg).status_code,200)
-            search.assert_not_called()
-            self.assertEqual(self.run_turn(site,request_id=uid(),message="/web test",advisor=cfg).status_code,429)
-            search.assert_not_called()
-            result=self.run_turn(site,request_id=rid,actor_hash="c"*64,message="/web test",advisor=cfg)
+            result=self.run_turn(site,request_id=rid,message="/web test",advisor=cfg)
             self.assertEqual(result.status_code,200)
-            search.assert_called_once_with("test-key-not-real-123","test","")
             self.assertIn("https://example.com/source",result.json["reply"])
             payload=client.post.call_args.kwargs["json"]
-            self.assertEqual(payload["prompt"],"test")
-            self.assertEqual(payload["context"]["application_context"]["external_search"]["status"],"ok")
+            self.assertEqual(payload["operation"],"chat.auto")
+            self.assertEqual(payload["prompt"],"/web test")
+            self.assertTrue(payload["input_data"]["web_search"])
             self.assertIn("Turistika",payload["context"]["system_instruction"])
-            self.assertEqual(self.run_turn(site,request_id=rid,actor_hash="c"*64,message="/web test",advisor=cfg).status_code,409)
-            search.assert_called_once()
+            self.assertEqual(self.run_turn(site,request_id=rid,message="/web test",advisor=cfg).status_code,409)
+            client.post.assert_called_once()
         row=store.fetchone("SELECT run_id FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
         self.assertEqual(row["run_id"],"job-test")
     def test_uncertain_never_retried(self):
@@ -188,14 +167,3 @@ class BalancedCardReferenceTests(unittest.TestCase):
         self.assertEqual(advisor.source_cards(k,"[Wrong](/bike?variant=other)",base),[])
 
 
-class PublicSearchCardTests(unittest.TestCase):
-    def test_indexed_price_and_brave_image_only(self):
-        item={"title":"Test product","url":"https://shop.example/offer","description":"Example","thumbnail":{"src":"https://imgs.search.brave.com/test.jpg"},"schemas":[{"@type":"Product","offers":{"price":"999.00","priceCurrency":"CZK"}}]}
-        with patch("chat_advisor.httpx.Client") as engine:
-            response=engine.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            response.status_code=200;response.iter_bytes.return_value=[json.dumps({"web":{"results":[item,dict(item,schemas=[],thumbnail={"src":"https://evil.example/track.jpg"})]}}).encode()]
-            rows=advisor.web_lookup("test-key","query")["results"]
-            self.assertEqual(rows[0]["price"],"999.00 CZK")
-            self.assertEqual(rows[0]["type"],"product")
-            self.assertIn("image",rows[0])
-            self.assertNotIn("price",rows[1]);self.assertNotIn("image",rows[1])
