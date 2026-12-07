@@ -65,3 +65,45 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(rows[0]["price"],"999 Kč");self.assertTrue(rows[0]["in_stock"])
             self.assertEqual(conn.request.call_args.args[1],"/wp-json/fresh-core/v1/public-search?q=hole")
             self.assertEqual(conn.request.call_args.kwargs["headers"]["X-Fresh-Core-Key"],key)
+
+    def test_deepseek_contract_no_fake_product_data(self):
+        item={"title":"Test výrobek","url":"https://example.test/offer","snippet":"Popis","summary":"Delší kontext pro model","site_icon":"https://example.test/favicon.ico","date":"2026-12-07T01:00:00Z","content":"not requested"}
+        with patch("chat_search.httpx.Client") as factory:
+            client=factory.return_value.__enter__.return_value
+            response=client.stream.return_value.__enter__.return_value
+            response.status_code=200;response.iter_bytes.return_value=[json.dumps({"results":[item,dict(item,url="https://evil.test/wp-admin/"),dict(item,url="https://example.test/offer")]}).encode()]
+            out=s.deepseek_lookup("test-key","český dotaz")
+            self.assertEqual(out["status"],"ok")
+            self.assertEqual(len(out["results"]),1)
+            row=out["results"][0]
+            self.assertEqual(row["summary"],item["summary"])
+            self.assertEqual(row["source_date"],item["date"])
+            for field in ("image","price","in_stock","content","site_icon"):
+                self.assertNotIn(field,row)
+            self.assertEqual(client.stream.call_args.args,("POST","https://api.deepseek.com/v1/tools/search"))
+            self.assertEqual(client.stream.call_args.kwargs["json"],{"query":"český dotaz","count":5,"need_content":False})
+            self.assertEqual(client.stream.call_args.kwargs["headers"]["Authorization"],"Bearer test-key")
+    def test_deepseek_selection_and_no_fallback(self):
+        cfg=dict(self.config(),provider="deepseek")
+        with patch.dict(os.environ,{"FRESH_DEEPSEEK_SEARCH_API_KEY":"test-key-not-real-123","FRESH_SEARCH_API_KEY":"another-test-key"}),patch("chat_search.deepseek_lookup",return_value={"status":"unavailable","results":[]}) as ds,patch("chat_advisor.web_lookup") as brave:
+            result=s.select_sources("Najdi dárek na hory",[],config=cfg)
+            self.assertEqual(result["provider"],"deepseek")
+            ds.assert_called_once();brave.assert_not_called()
+            ds.reset_mock()
+            result=s.select_sources("Najdi dárek na hory",[],advisor_knowledge={},advisor_provider="deepseek",advisor_key="test-key",allowed=False)
+            ds.assert_not_called();brave.assert_not_called()
+            self.assertEqual(result["external_status"],"unavailable")
+    def test_legacy_and_shared_provider(self):
+        from chat_advisor import search_connection
+        self.assertEqual(s.validate_settings(self.config())["provider"],"brave")
+        with patch.dict(os.environ,{"FRESH_DEEPSEEK_SEARCH_API_KEY":"test-key-not-real-123","FRESH_ADVISOR_SEARCH_KEYS_JSON":json.dumps({"legacy":"legacy-brave-key-123"})}),patch("chat_search.settings",return_value=dict(self.config(),provider="deepseek",advisor_shared=True)):
+            self.assertEqual(search_connection("legacy"),("brave","legacy-brave-key-123"))
+            self.assertEqual(search_connection("new"),("deepseek","test-key-not-real-123"))
+    def test_deepseek_bounds_and_single_attempt(self):
+        with patch("chat_search.httpx.Client") as factory:
+            client=factory.return_value.__enter__.return_value
+            response=client.stream.return_value.__enter__.return_value
+            response.status_code=429
+            self.assertEqual(s.deepseek_lookup("test-key","český "*100)["status"],"unavailable")
+            self.assertLessEqual(len(client.stream.call_args.kwargs["json"]["query"]),128)
+            client.stream.assert_called_once()

@@ -54,13 +54,17 @@ def verify_engine(key):
         return response.status_code
 def bounded(value,limit):
     return value.strip()[:limit] if isinstance(value,str) else ""
-def search_key(site_id):
-    """Explicit opt-in by site; provider costs are separate from Engine billing."""
+def search_connection(site_id):
+    """Existing per-site Brave keys remain explicit overrides. No automatic fallback."""
     try:
         values=json.loads(os.getenv("FRESH_ADVISOR_SEARCH_KEYS_JSON","{}"))
         key=values.get(site_id)
-        return key.strip() if isinstance(key,str) and 12<=len(key.strip())<=300 else chat_search.advisor_shared_key()
-    except (ValueError,TypeError,AttributeError):return ""
+        if isinstance(key,str) and 12<=len(key.strip())<=300:return "brave",key.strip()
+        return chat_search.advisor_shared_connection()
+    except (ValueError,TypeError,AttributeError):return "brave",""
+
+def search_key(site_id):
+    return search_connection(site_id)[1]
 def public_search_url(value):
     if not isinstance(value,str) or len(value)>1800:return ""
     try:
@@ -330,7 +334,8 @@ def register_routes(app):
         import app as chat
         # Public facts and business rules are distinct. A general answer does not imply live research.
         explicit=prompt.lower().startswith("/web ")
-        public_search=chat_search.select_sources(prompt,history,advisor_knowledge=knowledge,advisor_key=search_key(site["id"]) if config["web_search"] else "",allowed=config["web_search"])
+        provider,key_search=search_connection(site["id"]) if config["web_search"] else ("brave","")
+        public_search=chat_search.select_sources(prompt,history,advisor_knowledge=knowledge,advisor_key=key_search,advisor_provider=provider,allowed=config["web_search"])
         if explicit:prompt=prompt[5:].strip()
         failure=""
         if public_search["external_status"] in ("unavailable","empty","not_sent"):

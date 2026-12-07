@@ -6,9 +6,13 @@
 <form method="post">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <h2>Internet</h2>
-<p>Brave API: <strong>{{ 'Klíč nastaven' if key_ready else 'Klíč chybí' }}</strong>. Konfigurace není ověření dostupnosti poskytovatele. Klíče zůstávají v serverovém .env; vyhledávací služba účtuje samostatně.</p>
+<label>Poskytovatel internetového vyhledávání<select name="provider">
+<option value="deepseek" {% if config.provider=='deepseek' %}selected{% endif %}>DeepSeek Search – {{ 'klíč nastaven' if provider_keys.get('deepseek') else 'klíč chybí' }}</option>
+<option value="brave" {% if config.provider=='brave' %}selected{% endif %}>Brave Search – {{ 'klíč nastaven' if provider_keys.get('brave') else 'klíč chybí' }}</option>
+</select></label>
+<p>Klíč je uložen pouze v serverovém .env (DeepSeek: FRESH_DEEPSEEK_SEARCH_API_KEY; Brave: FRESH_SEARCH_API_KEY). Stav klíče není potvrzení dostupnosti poskytovatele. Samostatné Search API není AI model a má vlastní účtování. DeepSeek Search dle ceníku 7. 12. 2026: 0,75 USD za 1000 úspěšných požadavků. Neprobíhá automatický přechod na jiného placeného poskytovatele.</p>
 <label><input type="checkbox" name="web_enabled" value="1" {% if config.web_enabled %}checked{% endif %}> Povolit automatické vyhledávání v samostatném Fresh Chatu</label>
-<label><input type="checkbox" name="advisor_shared" value="1" {% if config.advisor_shared %}checked{% endif %}> Povolit použití centrálního Brave klíče pro Advisor, pokud nemá vlastní klíč a správce webu povolil internet</label>
+<label><input type="checkbox" name="advisor_shared" value="1" {% if config.advisor_shared %}checked{% endif %}> Povolit použití centrálního vyhledávače pro Advisor, pokud nemá vlastní klíč a správce webu povolil internet</label>
 <h2>Vlastní weby a aplikace</h2>
 <p>Popisy jsou veřejná znalost, nikoli privátní data aplikací. Fresh Core vyžaduje 0.7.11, povolení veřejného zdroje na webu a odpovídající READ klíč. Vyprázdněním názvu odstraníš záznam. Tři prázdné řádky slouží k přidání zdrojů.</p>
 {% set blank={'name':'','origin':'','description':'','keywords':'','enabled':true,'core':false} %}
