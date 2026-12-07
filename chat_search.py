@@ -12,15 +12,15 @@ def fold(value):
 def words(value):
     return set(re.findall(r"[a-z0-9]{3,}",fold(value)))
 
-LOOKUP=re.compile(r"\b(?:najdi|najit|vyhledej|vyhledat|vyhledavam|hledam|shanim|doporuc\w*|porovnej|nabidk\w*|dark\w*|nakup\w*|koup\w*|cen\w*|skladem|aktualn\w*|dnes|nejnovejs\w*|odkazy?|e-shop\w*|eshop\w*|search|find|buy|price|latest|recommend\w*|compare)\b")
-EXPLICIT=re.compile(r"\b(?:na internetu|na webu|online|internetov\w*|search the web|look up)\b")
+LOOKUP=re.compile(r"\b(?:najdi|najit|vyhledej|vyhledat|vyhledavam|hledam|shanim|stoji|naklady|doporuc\w*|porovnej|nabidk\w*|dark\w*|nakup\w*|koup\w*|cen\w*|skladem|aktualn\w*|dnes|nejnovejs\w*|odkazy?|e-shop\w*|eshop\w*|search|find|buy|price|latest|recommend\w*|compare)\b")
+EXPLICIT=re.compile(r"\b(?:na internetu|mimo tento web|externi zdroje|online|internetov\w*|search the web|look up)\b")
 PURCHASE=re.compile(r"\b(?:dark\w*|shanim|koup\w*|nakup\w*|cen\w*|produkt\w*|skladem|nabidk\w*|eshop\w*|buy|price|product\w*)\b")
 FOLLOWUP=re.compile(r"\b(?:konkretne|konkretni|nemam cas|kde koupit|posli odkaz|dej odkaz|porovnej|doporucil|doporucis)\b")
 SENSITIVE=re.compile(r"https?://|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b(?:heslo|password|api.?key|token|secret|rodne cislo|cislo uctu|lekarska zprava|soukrom\w*|interni dokument|prihlasovaci|private key)\b|(?:\+?\d[\d ()-]{7,}\d)",re.I)
 
 def capability_question(prompt):
     s=fold(prompt)
-    return len(s)<180 and bool(re.search(r"\b(?:umis|muzes|dokazes|mas pristup|can you|do you have)\b",s) and re.search(r"\b(?:internet\w*|web\w*|vyhledav\w*|search)\b",s)) and not bool(re.search(r"\b(?:najdi|vyhledej|search for|find me)\b",s))
+    return len(s)<180 and bool(re.search(r"\b(?:umis|muzes|dokazes|mas pristup|can you|do you have)\b",s) and re.search(r"\b(?:internet\w*|web\w*|vyhledav\w*|search)\b",s)) and not bool(re.search(r"\b(?:najdi|vyhledej|doporuc\w*|porovnej|nabidk\w*|produkt\w*|cen\w*|search for|find me)\b",s))
 
 def plan_search(prompt,history=()):
     q=prompt.strip()
@@ -164,7 +164,7 @@ def core_lookup(site,query):
 
 def directory_results(prompt,config,plan):
     phrase=fold(prompt);terms=words(prompt)
-    overview=bool(re.search(r"\b(?:fresh crackers|fresh chat|ekosystem|ai pracovnik\w*)\b",phrase) and re.search(r"\b(?:predstav\w*|aplikac\w*|pracovnik\w*|co um\w*|nabizi|sluzb\w*)\b",phrase))
+    overview=bool((re.search(r"\b(?:fresh crackers|fresh chat|ekosystem|ai pracovnik\w*)\b",phrase) and re.search(r"\b(?:predstav\w*|aplikac\w*|pracovnik\w*|co um\w*|nabizi|sluzb\w*)\b",phrase)) or re.search(r"\b(?:jake aplikace|dalsi aplikace|predstav se|jake pracovniky)\b",phrase))
     scored=[]
     for s in config["sites"]:
         if not s["enabled"]:continue
@@ -214,7 +214,10 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,advisor_k
     if plan["wanted"] and (plan["explicit"] or not enough):
         if not allowed or not key:external={"status":"unavailable","results":[]}
         elif not plan["safe"]:external={"status":"not_sent","results":[]}
-        else:external=web_lookup(key,plan["query"],"cs")
+        else:
+            site_data=advisor_knowledge.get("site") if isinstance(advisor_knowledge,dict) else None
+            language=(site_data.get("language","") if isinstance(site_data,dict) else "") if advisor_knowledge is not None else "cs"
+            external=web_lookup(key,plan["query"],language)
     combined=([r for r in own if r["source_kind"]=="core"]+external_results(external)+[r for r in own if r["source_kind"]!="core"]) if plan["purchase"] else own+external_results(external)
     rows=[dict(row,lookup_id=str(i)) for i,row in enumerate(combined[:16],1)]
     return {"profiles":profiles,"results":rows,"external_status":external["status"],"search_requested":plan["wanted"],"internet_configured":bool(key)}

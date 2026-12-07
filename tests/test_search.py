@@ -39,3 +39,29 @@ class SearchTests(unittest.TestCase):
         with patch.dict(os.environ,{"FRESH_SEARCH_API_KEY":"test-key-not-real-123"}),patch("chat_advisor.web_lookup") as web:
             result=s.select_sources("Najdi účet user@example.com",[],config=self.config())
             self.assertEqual(result["external_status"],"not_sent");web.assert_not_called()
+
+    def test_explicit_own_search_does_not_spend_brave(self):
+        with patch("chat_advisor.web_lookup") as web:
+            result=s.select_sources("Najdi karbonové kolo",[],advisor_knowledge={"sources":[{"type":"product","title":"Karbonové kolo"}]},advisor_key="test-key")
+            self.assertEqual(result["external_status"],"not_requested")
+            web.assert_not_called()
+    def test_capability_is_not_purchase_request(self):
+        self.assertTrue(s.capability_question("Umíš vyhledávat na internetu?"))
+        self.assertFalse(s.capability_question("Můžeš mi doporučit produkty na internetu?"))
+    def test_external_card_no_fabricated_refs(self):
+        data={"results":[{"lookup_id":"1","title":"Test","url":"https://example.test/offer","type":"product","price":"199 CZK","source_kind":"web","source_origin":"https://example.test"}]}
+        reply,cards=s.render_results(data,"[[lookup:99]] a [[lookup:1]]")
+        self.assertNotIn("lookup:",reply)
+        self.assertEqual(len(cards),1)
+        self.assertEqual(cards[0]["price"],"199 CZK")
+    def test_core_projection_and_reject_cross_site(self):
+        from unittest.mock import MagicMock
+        key="x"*40;host="https://example.test"
+        payload={"success":True,"data":{"schema":"fresh-public-search/1","site":host+"/","as_of":"2026-12-07T00:00:00Z","items":[{"type":"product","title":"Hole","url":host+"/hole","image":host+"/hole.jpg","price":"999 Kč","in_stock":True},{"type":"post","title":"Unrelated","url":"https://other.test/x"}]}}
+        with patch.dict(os.environ,{"FRESH_CORE_SEARCH_KEYS_JSON":json.dumps({host:key})}),patch("chat_search.socket.getaddrinfo",return_value=[(2,1,6,"",("93.184.216.34",443))]),patch("chat_search.http.client.HTTPSConnection") as factory:
+            conn=factory.return_value;response=conn.getresponse.return_value;response.status=200;response.read.return_value=json.dumps(payload).encode()
+            rows=s.core_lookup({"origin":host,"core":True},"hole")
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]["price"],"999 Kč");self.assertTrue(rows[0]["in_stock"])
+            self.assertEqual(conn.request.call_args.args[1],"/wp-json/fresh-core/v1/public-search?q=hole")
+            self.assertEqual(conn.request.call_args.kwargs["headers"]["X-Fresh-Core-Key"],key)
