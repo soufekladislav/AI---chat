@@ -139,3 +139,40 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(store.begin_turn(uid,cid,str(uuid.uuid4()),'Test')['state'],'tester_daily_limit')
         finally:
             with store.transaction() as cur:cur.execute('DELETE FROM chat_users WHERE id=%s',(uid,))
+
+
+@unittest.skipUnless(os.getenv('CHAT_TEST_MARIADB')=='1','CI disposable MariaDB only')
+class ConversationShareTests(unittest.TestCase):
+    def test_owned_snapshot_rotation_and_revocation(self):
+        import chat_migrations
+        chat_migrations.migrate()
+        with store.transaction() as cur:
+            users=[]
+            for _ in range(2):
+                fresh_id=uuid.uuid4().int % (2**62)
+                cur.execute("INSERT INTO chat_users(fresh_user_id,email,display_name,privacy_ack_at) VALUES(%s,%s,'Test',UTC_TIMESTAMP())",(fresh_id,'share-'+str(fresh_id)+'@example.test'))
+                users.append(cur.lastrowid)
+        try:
+            cid=store.new_conversation(users[0],{})
+            with store.transaction() as cur:
+                cur.execute("INSERT INTO chat_messages(conversation_id,role,content,metadata_json) VALUES(%s,'user',%s,%s)",(cid,"<script>alert(1)</script>","{\"private\":\"metadata\"}"))
+            self.assertIsNone(store.create_conversation_share(users[1],cid))
+            self.assertIsNone(store.create_conversation_share(users[0],store.new_conversation(users[0],{},scope='a'*64)))
+            token=store.create_conversation_share(users[0],cid)
+            snap=store.read_conversation_share(token)
+            self.assertEqual(snap["messages"][0]["content"],"<script>alert(1)</script>")
+            self.assertNotIn("metadata",str(snap))
+            self.assertIsNone(store.revoke_conversation_share(users[1],cid))
+            new=store.create_conversation_share(users[0],cid)
+            self.assertNotEqual(token,new);self.assertIsNone(store.read_conversation_share(token))
+            self.assertTrue(store.revoke_conversation_share(users[0],cid));self.assertIsNone(store.read_conversation_share(new))
+            token=store.create_conversation_share(users[0],cid)
+            with store.transaction() as cur:
+                cur.execute("UPDATE chat_conversation_shares SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE conversation_id=%s",(cid,))
+            self.assertIsNone(store.read_conversation_share(token))
+            token=store.create_conversation_share(users[0],cid)
+            self.assertEqual(store.delete_conversation(users[0],cid),1)
+            self.assertIsNone(store.read_conversation_share(token))
+        finally:
+            with store.transaction() as cur:
+                for uid in users:cur.execute("DELETE FROM chat_users WHERE id=%s",(uid,))

@@ -29,6 +29,10 @@ const action=name=>[...document.querySelectorAll(".fc-history-menu button")].fin
 function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:100}));}
 async function run(){
  await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
+ assert($(".fc-export summary"),"export menu missing");$(".fc-export summary").click();await wait(()=>$(".fc-export[open]"),"export menu not open");
+ assert([...document.querySelectorAll(".fc-export-menu button")].some(b=>b.textContent.includes("Uložit jako PDF")),"PDF missing");
+ const share=[...document.querySelectorAll(".fc-export-menu button")].find(b=>b.textContent.includes("Sdílet jako odkaz"));assert(Boolean(share)&&share.disabled===advisor,"share scope mismatch");
+ assert($(".fc-print-transcript").textContent.includes("Obsah a"),"transcript missing");$(".fc-export summary").click();
  if(innerWidth<768){$(".fc-menu").click();await wait(()=>$(".fc-mobile-open"),"mobile history not open");}
  const b=await wait(()=>row("Aktivní B"),"second row missing");
  context(b);await wait(()=>action("Přejmenovat"),"right click menu missing");

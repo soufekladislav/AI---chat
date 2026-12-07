@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import hashlib
+import secrets
 import chat_attachments as attachments_module
 import os
 import uuid
@@ -427,3 +428,46 @@ def delete_explicit_note(user_id, note_id):
     with transaction() as cur:
         cur.execute('DELETE FROM chat_memory WHERE user_id=%s AND id=%s',(user_id,note_id))
         return cur.rowcount
+
+
+def create_conversation_share(user_id, conversation_id):
+    """One explicit, immutable seven-day snapshot of a standalone owned thread."""
+    token=secrets.token_urlsafe(32)
+    digest=hashlib.sha256(token.encode("ascii")).hexdigest()
+    with transaction() as cur:
+        cur.execute("SELECT title FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key='' FOR UPDATE",(conversation_id,user_id))
+        thread=cur.fetchone()
+        if not thread:return None
+        cur.execute("SELECT request_id FROM chat_requests WHERE conversation_id=%s AND state='pending' AND created_at>=UTC_TIMESTAMP()-INTERVAL 5 MINUTE LIMIT 1",(conversation_id,))
+        if cur.fetchone():raise ValueError("Počkej na dokončení odpovědi.")
+        cur.execute("SELECT role,content,created_at FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 301",(conversation_id,))
+        rows=cur.fetchall()
+        if not rows:raise ValueError("Konverzace je prázdná.")
+        truncated=len(rows)>300
+        snapshot={"title":thread["title"],"truncated":truncated,"messages":[{"role":r["role"],"content":r["content"],"created_at":r["created_at"].isoformat()} for r in reversed(rows[:300]) if r["role"] in ("user","assistant")]}
+        payload=json.dumps(snapshot,ensure_ascii=False)
+        if len(payload.encode("utf-8"))>1024*1024:raise ValueError("Konverzace je příliš dlouhá pro sdílený odkaz.")
+        # One current link per thread. Recreating it immediately revokes the old one.
+        cur.execute("DELETE FROM chat_conversation_shares WHERE conversation_id=%s",(conversation_id,))
+        cur.execute("INSERT INTO chat_conversation_shares(conversation_id,token_hash,snapshot_json,expires_at) VALUES(%s,%s,%s,UTC_TIMESTAMP()+INTERVAL 7 DAY)",(conversation_id,digest,payload))
+    return token
+
+
+def revoke_conversation_share(user_id, conversation_id):
+    with transaction() as cur:
+        cur.execute("SELECT id FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key='' FOR UPDATE",(conversation_id,user_id))
+        if not cur.fetchone():return None
+        cur.execute("DELETE FROM chat_conversation_shares WHERE conversation_id=%s",(conversation_id,))
+        return bool(cur.rowcount)
+
+
+def read_conversation_share(token):
+    if not isinstance(token,str) or len(token)!=43 or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in token):return None
+    digest=hashlib.sha256(token.encode("ascii")).hexdigest()
+    row=fetchone("""SELECT s.snapshot_json,s.expires_at FROM chat_conversation_shares s
+        JOIN chat_conversations c ON c.id=s.conversation_id JOIN chat_users u ON u.id=c.user_id
+        WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND c.scope_key='' AND u.is_active=1""",(digest,))
+    if not row:return None
+    snapshot=json.loads(row["snapshot_json"])
+    snapshot["expires_at"]=row["expires_at"].isoformat()
+    return snapshot

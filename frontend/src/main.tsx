@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal} from "lucide-react";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
@@ -56,6 +56,56 @@ function HistoryRow({thread,selected,disabled,onSelect,onMenu}:{thread:Thread;se
       onClick={e=>{if(held.current&&e.detail!==0){held.current=false;return;}held.current=false;onSelect();}}>{thread.title||"Nový chat"}</button>
     <button type="button" className="fc-history-more" disabled={disabled} aria-label={"Možnosti: "+(thread.title||"Nový chat")} aria-haspopup="menu" onClick={e=>{const r=e.currentTarget.getBoundingClientRect();open(r.right,r.bottom,e.currentTarget);}}><MoreHorizontal size={17}/></button>
   </div>;
+}
+function transcriptText(messages:ThreadMessageLike[],name:string){
+  return messages.map(m=>{
+    const content=typeof m.content==="string"?m.content:(m.content||[]).map(part=>part.type==="text"?part.text:"").join("\n");
+    return (m.role==="user"?"Uživatel":name)+(m.createdAt?" · "+m.createdAt.toLocaleString("cs-CZ"):"")+"\n"+content;
+  }).join("\n\n");
+}
+function ExportMenu({id,messages,disabled,onError}:{id:string|null;messages:ThreadMessageLike[];disabled:boolean;onError:(text:string)=>void}){
+  const menu=useRef<HTMLDetailsElement>(null);
+  const [notice,setNotice]=useState("");
+  const [shareBusy,setShareBusy]=useState(false);
+  const [manual,setManual]=useState("");
+  const shareAllowed=!embedded&&!localPanel;
+  const text=transcriptText(messages,config.persona.assistant_name);
+  useEffect(()=>{setNotice("");setManual("");if(menu.current)menu.current.open=false;},[id]);
+  useEffect(()=>{
+    const outside=(event:PointerEvent)=>{if(menu.current&&!menu.current.contains(event.target as Node))menu.current.open=false;};
+    const key=(event:KeyboardEvent)=>{if(event.key==="Escape"&&menu.current?.open){menu.current.open=false;menu.current.querySelector("summary")?.focus();}};
+    document.addEventListener("pointerdown",outside);document.addEventListener("keydown",key);
+    return()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",key);};
+  },[]);
+  async function copy(value:string,label:string){
+    try{await navigator.clipboard.writeText(value);setNotice(label+" zkopírován.");}
+    catch{setManual(value);setNotice("Zkopíruj text ručně.");}
+  }
+  async function share(){
+    if(!id||!shareAllowed||shareBusy||!window.confirm("Kdokoli s odkazem bude 7 dní moci číst snímek posledních až 300 zpráv. Přílohy ani interní metadata se nesdílí. Text může obsahovat citlivé údaje. Vytvořením odkazu zrušíš předchozí odkaz. Pokračovat?"))return;
+    setShareBusy(true);
+    try{const response=await api.share(id);const link=new URL(response.path,location.origin);if(link.origin!==location.origin||!link.pathname.startsWith("/share/"))throw Error("Neplatný odkaz.");setManual(link.href);await copy(link.href,"Odkaz");}
+    catch(e){onError(String(e));}finally{setShareBusy(false);}
+  }
+  async function revoke(){
+    if(!id||!shareAllowed||shareBusy)return;
+    setShareBusy(true);
+    try{const result=await api.revokeShare(id);setManual("");setNotice(result.revoked?"Sdílení zrušeno.":"Žádný aktivní odkaz.");}
+    catch(e){onError(String(e));}finally{setShareBusy(false);}
+  }
+  return <details ref={menu} className="fc-export">
+    <summary className="fc-icon" aria-label="Export a sdílení chatu" title="Export a sdílení chatu" onClick={e=>{if(disabled||!messages.length)e.preventDefault();}} aria-disabled={disabled||!messages.length}><Download size={21}/></summary>
+    <div className="fc-export-menu">
+      <button type="button" disabled={disabled||!messages.length} onClick={()=>{if(menu.current)menu.current.open=false;window.print();}}><FileText size={17}/> Uložit jako PDF</button>
+      <button type="button" disabled={disabled||!messages.length||!shareAllowed||shareBusy||!id} onClick={()=>void share()}><Link2 size={17}/> Sdílet jako odkaz</button>
+      <button type="button" disabled={disabled||!messages.length} onClick={()=>void copy(text,"Chat")}><Copy size={17}/> Zkopírovat chat</button>
+      {shareAllowed&&id&&<button type="button" disabled={shareBusy||disabled} onClick={()=>void revoke()}>Zrušit sdílení</button>}
+      {!shareAllowed&&<small>Veřejný odkaz není v tomto typu chatu povolen.</small>}
+      <small>Export zobrazených zpráv, bez obsahu příloh. PDF uložíš v nabídce tisku.</small>
+      {notice&&<p role="status">{notice}</p>}
+      {manual&&<textarea readOnly aria-label="Text ke zkopírování" value={manual} onFocus={e=>e.currentTarget.select()}/>}
+    </div>
+  </details>;
 }
 function App(){
   const [threads,setThreads]=useState<Thread[]>(config.initial?.conversations||[]);
@@ -194,7 +244,7 @@ function App(){
   const claimGuest=async()=>{if(busy||loading||!confirm("Převést dočasné rozhovory z tohoto prohlížeče do tvého přihlášeného účtu?"))return;setLoading(true);try{await api.claimGuest();setCanClaim(false);const list=await refresh();await select(list[0]?.id||null);}catch(e){setError(String(e));}finally{setLoading(false);}};
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
   if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
-  return <div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor fc-advisor-"+(document.documentElement.dataset.advisorTheme==="dark"?"dark":"light"):"")+(config.guest?" fc-guest":"")}>
+  return <><div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor fc-advisor-"+(document.documentElement.dataset.advisorTheme==="dark"?"dark":"light"):"")+(config.guest?" fc-guest":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
       <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
@@ -210,6 +260,7 @@ function App(){
         <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
         <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
         <button type="button" className="fc-icon fc-new-chat" aria-label="Nový chat" title="Nový chat" disabled={busy||loading} onClick={newChat}><SquarePen size={21}/></button>
+        <ExportMenu id={id} messages={messages} disabled={busy||loading} onError={setError}/>
       </header>
       {!config.advisor&&(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
       {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
@@ -224,7 +275,7 @@ function App(){
       {!historyMenu.thread.archived&&<button type="button" role="menuitem" onClick={()=>menuAction("rename")}><Pencil size={17}/> Přejmenovat</button>}
       <button type="button" role="menuitem" className="fc-history-delete" onClick={()=>menuAction("delete")}><Trash2 size={17}/> Smazat</button>
     </div>}
-  </div>;
+  </div><article className="fc-print-transcript"><h1>{config.persona.assistant_name} – konverzace</h1><p>Zobrazená historie · {new Date().toLocaleDateString("cs-CZ")}</p><pre>{transcriptText(messages,config.persona.assistant_name)}</pre></article></>;
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});

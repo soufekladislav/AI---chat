@@ -123,3 +123,23 @@ class SearchTests(unittest.TestCase):
         p=s.plan_search("Tak mi najdi ten kdo opravuje vestavěné trouby.",history)
         self.assertTrue(p["wanted"]);self.assertIn("Teplicích",p["query"])
         self.assertFalse(s.capability_question(history[0]["content"]))
+
+    def test_selected_category_and_rejected_location(self):
+        h=[{"role":"user","content":"Co bych měl svým rodičům koupit k Vánocům? Je jim 70 let a mají všechno."},{"role":"user","content":"Myslel jsem něco tak za 500 Kč pro každého..."}]
+        q="Asi spotřební.... Ale čaj. Asi se mi to nechce hledat, potřebuji poradit a najít. Nemám čas procházet obchody..."
+        p=s.plan_search(q,h)
+        self.assertIn("čaj",p["query"]);self.assertIn("500 Kč",p["query"])
+        self.assertTrue(s.focus_relevant({"title":"Čajová kolekce Sonnentor"},p))
+        self.assertFalse(s.focus_relevant({"title":"Motorola Edge 50 Fusion"},p))
+        h.append({"role":"user","content":q})
+        p=s.plan_search("Promiň, to moc dobrá rada není. Do Bruselu nepojedou, Motorola je blbost. To mi nemůžeš poslat typ na produkt?",h)
+        self.assertTrue(p["wanted"]);self.assertIn("čaj",p["query"]);self.assertNotIn("Motorola",p["query"])
+        p=s.plan_search("A sauna? Nepojedu do Teplic, ale zůstanu v Duchcově.",[{"role":"user","content":"Hledám bazén v Teplicích."}])
+        self.assertTrue(p["wanted"]);self.assertIn("Duchcově",p["query"]);self.assertNotIn("Teplic",p["query"])
+        self.assertFalse(s.focus_relevant({"title":"Sauna Aquacentrum Teplice"},p))
+
+    def test_no_unused_fallback_cards(self):
+        row={"lookup_id":"1","title":"Motorola","url":"https://example.test/phone","type":"page","source_kind":"web","source_origin":"https://example.test"}
+        reply,cards=s.render_results({"results":[row]},"Nemám relevantní produkty.",fallback=True)
+        self.assertEqual(reply,"Nemám relevantní produkty.")
+        self.assertEqual(cards,[])

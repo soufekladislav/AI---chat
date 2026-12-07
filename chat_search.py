@@ -158,20 +158,84 @@ def _public_followup(query,history):
         intervening.append(prior)
     return query,False
 
+
+# A selected category or changed location is a replacement, not an instruction
+# to keep searching every previous subject. Only explicit user text is used.
+_TOPIC_RESET=re.compile(r"\b(?:dalsi tema|jine tema|nove tema|zmenme tema|to (?:mam|mame|bych mel) vyresene)\b")
+_LOCATION_CHANGE=re.compile(r"\b(?:nepojedu|nejedu|nechci jet|nechci jit)\s+(?:do|v|ve|na)\s+[^,.?!;]{1,60}[,.]?\s*ale\s+(?:zustanu|budu|jsem|chci)\s+(?:v|ve|u|na)\s+([^,.?!;]{1,60})",re.I)
+_CATEGORY_PICK=re.compile(r"(?:^|[.!?]\s*)ale\s+([^.!?;,]{2,45})[.!?]",re.I)
+_BUDGET=re.compile(r"\b(\d{1,5})\s*(?:kc|czk)\b",re.I)
+_CORRECTION=re.compile(r"\b(?:mimo|spatn\w*|blbost|nesmysl\w*|moc dobra rada neni|nemuzes.*(?:produkt|odkaz)|tip na produkt|typ na produkt)\b")
+def _positive_focus(query,history):
+    """Bounded explicit category/locality choices, not general semantic planning.
+    Return focused query plus terms to check before evidence reaches the model."""
+    q=query.strip()
+    folded=fold(q)
+    if SENSITIVE.search(folded) or target_domain(q):return None
+    changed=_LOCATION_CHANGE.search(folded)
+    if changed:
+        topic=q.split("?",1)[0].strip(" .")
+        topic=re.sub(r"^(?:a|tak|a co)\s+","",topic,flags=re.I)
+        # Match the positive location in the original spelling by offset: the
+        # normalized Czech string keeps the same character positions.
+        place=q[changed.start(1):changed.end(1)].strip()
+        if 2<=len(topic)<=80 and topic and place:
+            terms=sorted({w[:4] for w in words(topic) if len(w)>=3})
+            return {"query":topic+" "+place,"focus":terms,"location":sorted({w[:4] for w in words(place)}),"purchase":False,"local":True}
+    turns=[t["content"] for t in list(history)[-10:] if isinstance(t,dict) and t.get("role")=="user" and isinstance(t.get("content"),str)]
+    # Most recent explicitly selected category only. A new task never borrows
+    # a previous category; a complaint is not a new product search term.
+    picked=None
+    for i,raw in enumerate([q]+list(reversed(turns))):
+        if i and not _CORRECTION.search(folded):break
+        if SENSITIVE.search(fold(raw)) or _TOPIC_RESET.search(fold(raw)):break
+        m=_CATEGORY_PICK.search(raw)
+        if m:
+            candidate=m.group(1).strip()
+            if 1<=len(candidate.split())<=3 and not re.search(r"\b(?:nechci|nechce|nevim|neni|ne|nebo)\b",fold(candidate)):
+                picked=candidate;break
+    if not picked:return None
+    purchase_context=" ".join([q]+turns[-5:])
+    if not (PURCHASE.search(fold(purchase_context)) or re.search(r"\b(?:koupit|koupil|darek|darky|produkt\w*)\b",fold(purchase_context))):return None
+    if not (LOOKUP.search(folded) or FOLLOWUP.search(folded) or _CORRECTION.search(folded)):return None
+    amount=None
+    for raw in [q]+list(reversed(turns)):
+        if SENSITIVE.search(fold(raw)):break
+        m=_BUDGET.search(fold(raw))
+        if m:amount=m.group(1);break
+        if _TOPIC_RESET.search(fold(raw)):break
+    terms=sorted({w[:4] for w in words(picked) if len(w)>=3})
+    if not terms:return None
+    focused=picked+" dárková sada" if re.search(r"\b(?:dark\w*|vanoc\w*)\b",fold(purchase_context)) else picked+" produkt"
+    if amount:focused+=" do "+amount+" Kč"
+    return {"query":focused,"focus":terms,"location":[],"purchase":True,"local":False}
+
+def focus_relevant(row,plan):
+    focus=set(plan.get("focus") or [])
+    locality=set(plan.get("location") or [])
+    if not focus and not locality:return True
+    evidence=" ".join(str(row.get(k,"")) for k in ("title","excerpt","summary","url"))
+    terms={w[:4] for w in words(evidence) if len(w)>=3}
+    def matches(expected):return not expected or any(a.startswith(b) or b.startswith(a) for a in terms for b in expected)
+    return bool(matches(focus) and matches(locality))
+
 def plan_search(prompt,history=()):
     q=normalize_root_urls(prompt.strip())
     domain=target_domain(prompt)
     explicit=q.lower().startswith("/web ") or bool(EXPLICIT.search(fold(q)))
     if q.lower().startswith("/web "):q=q[5:].strip()
     normalized=fold(q);subject=entity_subject(q)
-    q,continued=_public_followup(q,history) if not explicit else (q,False)
+    focus=_positive_focus(q,history) if not explicit else None
+    if focus:q,continued=focus["query"],True
+    elif _TOPIC_RESET.search(normalized):continued=False
+    else:q,continued=_public_followup(q,history) if not explicit else (q,False)
     combined=fold(q)
     discovery=bool(DISCOVERY.search(combined))
     wanted=bool(explicit or domain or subject or FACTUAL.search(combined) or LOOKUP.search(combined) or discovery or continued)
     if not explicit and ACK.fullmatch(normalized):wanted=False
-    purchase=bool(PURCHASE.search(combined))
+    purchase=bool(PURCHASE.search(combined) or (focus and focus["purchase"]))
     safe=bool(q and len(q.encode("utf-8"))<=500 and not SENSITIVE.search(combined))
-    return {"wanted":wanted,"explicit":explicit,"purchase":purchase,"query":q if safe else "", "safe":safe,"target_domain":domain if wanted and safe else "","subject":subject if safe else "","continued":continued,"local_discovery":bool(discovery and LOCALITY.search(q) and not domain)}
+    return {"wanted":wanted,"explicit":explicit,"purchase":purchase,"query":q if safe else "", "safe":safe,"target_domain":domain if wanted and safe else "","subject":subject if safe else "","continued":continued,"local_discovery":bool((discovery and LOCALITY.search(q) and not domain) or (focus and focus["local"])),"focus":focus["focus"] if focus else [],"location":focus["location"] if focus else []}
 
 def site_origin(value):
     if not isinstance(value,str):return ""
@@ -353,6 +417,7 @@ def directory_results(prompt,config,plan):
 def relevant_own(rows,plan):
     # A topical article alone is not a verified local service/venue list.
     if plan.get("local_discovery"):return False
+    rows=[r for r in rows if isinstance(r,dict) and focus_relevant(r,plan)]
     terms=words(plan["query"])-{"najdi","vyhledej","hledam","shanim","chtel","bych","prosim","koupit","nejake","nejlepsi","konkretne","doporuc","darky","produkt","produkty","nabidku","cena"}
     for row in rows:
         if not isinstance(row,dict) or (plan["purchase"] and row.get("type")!="product"):continue
@@ -377,7 +442,7 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,allowed=T
         enabled=bool(allowed and standalone_enabled(config))
     else:
         enabled=bool(allowed and advisor_enabled())
-    rows=[dict(row,lookup_id=str(i)) for i,row in enumerate(own[:12],1)]
+    rows=[dict(row,lookup_id=str(i)) for i,row in enumerate([r for r in own if focus_relevant(r,plan)][:12],1)]
     # Only describe a disabled/unavailable external capability when it would be
     # needed. With internet enabled, the Engine decides the execution plan.
     local=[r for r in own if r["source_kind"]=="core"]
@@ -392,7 +457,7 @@ def select_sources(prompt,history,*,config=None,advisor_knowledge=None,allowed=T
         if exact:domain=target_domain(exact.get("url") or "")
         if not domain:domain=domain_from_history(subject,history)
     local_match=bool(domain and any(matches_domain(r.get("url"),domain) for r in local if isinstance(r,dict)))
-    return {"profiles":profiles,"results":rows,"external_status":"unavailable" if unavailable else "not_requested","search_requested":unavailable,"internet_configured":enabled,"target_domain":domain,"subject":subject,"language":preferred_language(prompt),"local_match":local_match}
+    return {"profiles":profiles,"results":rows,"external_status":"unavailable" if unavailable else "not_requested","search_requested":unavailable,"internet_configured":enabled,"target_domain":domain,"subject":subject,"language":preferred_language(prompt),"local_match":local_match,"focus":plan.get("focus",[]),"location":plan.get("location",[])}
 
 def merge_engine_sources(local,result):
     """Keep local evidence; accept only the new Engine contract, not model prose."""
@@ -410,7 +475,7 @@ def merge_engine_sources(local,result):
     for r in external_results(public):
         ident=str(r.get("lookup_id",""))
         if not re.fullmatch(r"[0-9]{1,2}",ident) or ident in seen:continue
-        if r.get("source_kind")!="web" or not matches_domain(r.get("url"),domain) or not suitable_language(r,local.get("language","cs")):continue
+        if r.get("source_kind")!="web" or not matches_domain(r.get("url"),domain) or not suitable_language(r,local.get("language","cs")) or not focus_relevant(r,local):continue
         if subject and not domain and not name_match(str(r.get("title",""))+" "+str(r.get("excerpt",""))+" "+str(r.get("summary","")),subject):continue
         seen.add(ident);rows.append(dict(r,lookup_id=ident))
     return dict(local,results=rows,target_domain=domain,subject=subject,external_status=public.get("external_status","unavailable"),search_requested=public.get("search_requested") is True)
@@ -441,9 +506,7 @@ def render_results(search,reply,*,fallback=False,limit=4):
     reply=re.sub(r"\[\[lookup:([0-9]{1,2})\]\]",replace,str(reply),flags=re.I)
     for r in rows.values():
         if r not in seen and re.search(re.escape(r["url"])+r"(?=$|[\s\)>\]\"'])",reply):seen.append(r)
-    if fallback and not seen and rows and limit:
-        seen=list(rows.values())[:limit]
-        reply+="\n\n**Nalezené zdroje:**\n"+"\n".join("- "+link(r) for r in seen)
+    # Never present unused retrieval candidates as recommendations.
     for r in seen[:limit]:
         cards.append({k:r[k] for k in ("type","title","url","image","excerpt","price","in_stock","source_origin","source_kind","source_date") if k in r})
     return reply,cards

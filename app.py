@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.6.7"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -179,7 +179,8 @@ def security_headers(response):
         response.headers.pop("X-Frame-Options",None)
     else:
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Referrer-Policy"] = "no-referrer" if request.path.startswith("/share/") else "strict-origin-when-cross-origin"
+    if request.path.startswith("/share/"):response.headers["X-Robots-Tag"]="noindex, nofollow, noarchive"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Cache-Control"] = "no-store" if not request.path.startswith("/static/") else "public, max-age=300"
     return response
@@ -455,6 +456,34 @@ def conversation_detail(conversation_id):
     persona=personas.public(snapshot) if snapshot else personas.validate({})
     return jsonify(ok=True,id=ident,persona=persona,messages=[dict(id=str(r['id']),role=r['role'],content=r['content'],
                  meta=r['meta'],request_state=r.get('request_state'),created_at=r['created_at'].isoformat()) for r in rows])
+
+
+
+@app.post("/api/conversations/<uuid:conversation_id>/share")
+@connector.access(write=True)
+def create_share(conversation_id):
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict) or data.get("confirmed") is not True:
+        return jsonify(ok=False,error="Sdílení textu musíš výslovně potvrdit."),400
+    try:share_token=store.create_conversation_share(g.user["id"],str(conversation_id))
+    except ValueError as exc:return jsonify(ok=False,error=str(exc)),409
+    if not share_token:return jsonify(ok=False,error="Konverzace neexistuje."),404
+    return jsonify(ok=True,path=url_for("shared_conversation",share_token=share_token),expires_days=7),201
+
+
+@app.delete("/api/conversations/<uuid:conversation_id>/share")
+@connector.access(write=True)
+def revoke_share(conversation_id):
+    revoked=store.revoke_conversation_share(g.user["id"],str(conversation_id))
+    if revoked is None:return jsonify(ok=False,error="Konverzace neexistuje."),404
+    return jsonify(ok=True,revoked=revoked)
+
+
+@app.get("/share/<share_token>")
+def shared_conversation(share_token):
+    snapshot=store.read_conversation_share(share_token)
+    if not snapshot:abort(404)
+    return render_template("shared_conversation.html",snapshot=snapshot)
 
 
 @app.patch("/api/conversations/<uuid:conversation_id>")
