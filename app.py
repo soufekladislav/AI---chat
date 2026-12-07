@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.3"
+APP_VERSION = "0.6.4"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -538,6 +538,10 @@ def api_chat():
         # New files have priority; older readable files share the same bounded
         # context and are never added to the new message or billed as new uploads.
         context_attachments=attachments+previous_attachments
+        # A new independent public lookup does not inherit old attachment content.
+        # Stored files and ordinary follow-up context remain untouched.
+        if not attachments and previous_attachments and chat_search.independent_public_search(message):
+            context_attachments=[]
         # Only an explicit "zapamatuj si" request writes to cross-thread memory.
         # Local memory remains in the Chat DB; the Engine sees only relevant,
         # user-scoped excerpts, never the whole database or another user's data.
@@ -575,8 +579,10 @@ def api_chat():
             # account panels or explicit memory writes.
             if not context_attachments and not local_page and not g.chat_scope and not receipt:
                 public_search=chat_search.select_sources(message,history)
-                if public_search["results"] or public_search["profiles"] or public_search["search_requested"]:
+                if public_search["results"] or public_search["profiles"] or public_search["search_requested"] or public_search["internet_configured"]:
                     base_instruction=chat_search.SEARCH_INSTRUCTION+"\n"+base_instruction
+            else:
+                base_instruction="Internetové vyhledávání nebylo v tomto požadavku spuštěno; netvrď, že jsi prohledal internet.\n"+base_instruction
             result=_engine_request(message,history,personas.system_instruction(base_instruction,persona),
                                    memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search)
         if result.get('provider')=='local' and result.get('model')=='memory-v1':

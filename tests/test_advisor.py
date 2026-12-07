@@ -116,6 +116,18 @@ class AdvisorDatabase(unittest.TestCase):
             client.post.assert_called_once()
         row=store.fetchone("SELECT run_id FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
         self.assertEqual(row["run_id"],"job-test")
+    def test_engine_search_permission_denied_is_not_unknown(self):
+        site=self.site();self.pair(site);rid=uid()
+        with patch("chat_advisor.httpx.Client") as engine,patch("chat_search.advisor_enabled",return_value=True):
+            client=engine.return_value.__enter__.return_value
+            client.post.return_value.status_code=403
+            result=self.run_turn(site,request_id=rid,message="/web test",advisor={"name":"Test","web_search":True})
+            self.assertEqual(result.status_code,403)
+            self.assertIn("SEARCH_CUSTOMER_CONNECTORS",result.json["error"])
+            client.post.assert_called_once()
+        row=store.fetchone("SELECT state FROM chat_advisor_runs WHERE site_id=%s AND request_id=%s",(site["site_id"],rid))
+        self.assertEqual(row["state"],"failed")
+
     def test_uncertain_never_retried(self):
         site=self.site();self.pair(site);rid=uid()
         with patch("chat_advisor.httpx.Client") as engine:

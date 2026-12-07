@@ -70,3 +70,19 @@ class SearchTests(unittest.TestCase):
             self.assertIn("nebylo",s.disclose_unavailable(result,"answer"))
             result=s.select_sources("Najdi karbonové kolo",[],advisor_knowledge={"sources":[{"type":"product","title":"Karbonové kolo"}]},allowed=False)
             self.assertFalse(result["search_requested"])
+
+    def test_domain_and_old_attachment_policy(self):
+        prompt="Tak už umíš vyhledávat na internetu? Najdi mi informace o projektu [www.adrenalinerace.eu](http://www.adrenalinerace.eu/)"
+        self.assertTrue(s.independent_public_search(prompt))
+        self.assertFalse(s.independent_public_search("Najdi na internetu informace z přiloženého obrázku"))
+        self.assertFalse(s.independent_public_search("Najdi https://example.com/private?token=abc"))
+        cfg=self.config()
+        cfg["sites"].append(s.profile("Adrenaline Race","https://adrenalinerace.eu","Sportovní komunita","sport"))
+        with patch("chat_search.engine_search_available",return_value=True):
+            result=s.select_sources(prompt,[],config=cfg)
+        self.assertEqual(result["target_domain"],"adrenalinerace.eu")
+        self.assertEqual([x["title"] for x in result["results"]],["Adrenaline Race"])
+        local=dict(result,results=[],profiles=[])
+        merged=s.merge_engine_sources(local,{"public_search":{"external_status":"ok","search_requested":True,"results":[{"lookup_id":"1","source_kind":"web","url":"https://www.mmdecin.cz/test","title":"Other project"}]}})
+        self.assertEqual(merged["results"],[])
+        self.assertIn("nemám ověřené podklady",s.disclose_unavailable(merged,"vymyšlený projekt"))
