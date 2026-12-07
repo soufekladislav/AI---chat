@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -721,7 +721,7 @@ application=app
 @admin_required
 def admin_sources():
     config=chat_search.settings()
-    return render_template("admin_sources.html",config=config,key_ready=bool(chat_search.global_key()),core_ready={s["origin"]:bool(chat_search.core_key(s["origin"])) for s in config["sites"]})
+    return render_template("admin_sources.html",config=config,provider_keys={p:bool(chat_search.global_key(p)) for p in ("deepseek","brave")},core_ready={s["origin"]:bool(chat_search.core_key(s["origin"])) for s in config["sites"]})
 
 @app.post("/admin/sources")
 @admin_required
@@ -735,7 +735,7 @@ def admin_sources_save():
         if not name.strip():continue
         rows.append({"name":name,"origin":origins[i],"description":descriptions[i],"keywords":keywords[i],"core":request.form.get("core_"+str(i))=="1","enabled":request.form.get("enabled_"+str(i))=="1"})
     try:
-        chat_search.save_settings({"sites":rows,"web_enabled":request.form.get("web_enabled")=="1","advisor_shared":request.form.get("advisor_shared")=="1"})
+        chat_search.save_settings({"sites":rows,"web_enabled":request.form.get("web_enabled")=="1","advisor_shared":request.form.get("advisor_shared")=="1","provider":request.form.get("provider","brave")})
     except ValueError as exc:
-        return render_template("admin_sources.html",config=chat_search.settings(),key_ready=bool(chat_search.global_key()),core_ready={},error=str(exc)),400
+        return render_template("admin_sources.html",config=chat_search.settings(),provider_keys={p:bool(chat_search.global_key(p)) for p in ("deepseek","brave")},core_ready={},error=str(exc)),400
     return redirect(url_for("admin_sources"))
