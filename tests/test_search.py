@@ -100,3 +100,26 @@ class SearchTests(unittest.TestCase):
         local={"results":[],"target_domain":"","subject":"Fresh Crackers","language":"cs","internet_configured":True}
         merged=s.merge_engine_sources(local,{"public_search":{"search_requested":True,"external_status":"ok","results":[{"lookup_id":"1","source_kind":"web","title":"Fresh Crackers Тенденции использования веб-технологий","url":"https://trends.example.com/ru/"},{"lookup_id":"2","source_kind":"web","title":"Fresh Crackers marketing","url":"https://example.com/fresh"}]}})
         self.assertEqual([r["lookup_id"] for r in merged["results"]],["2"])
+
+    def test_local_discovery_and_public_followup(self):
+        history=[{"role":"user","content":"Víš o nějaké sauně v Duchcově?"}]
+        self.assertTrue(s.plan_search(history[0]["content"])["wanted"])
+        self.assertTrue(s.independent_public_search(history[0]["content"]))
+        second=s.plan_search("Veřejnou saunu. Prostě nějakou, kde bych se ohřál.",history)
+        self.assertTrue(second["wanted"]);self.assertIn("Duchcově",second["query"])
+        history.append({"role":"user","content":"Veřejnou saunu. Prostě nějakou, kde bych se ohřál."})
+        third=s.plan_search("Klidně i okolí.",history)
+        self.assertTrue(third["wanted"]);self.assertIn("Duchcově",third["query"]);self.assertIn("Veřejnou saunu",third["query"])
+        self.assertFalse(s.plan_search("Díky.",history)["wanted"])
+        self.assertFalse(s.plan_search("Co je marketingová strategie?",history)["wanted"])
+        self.assertFalse(s.relevant_own([{"title":"Článek o sauně","type":"post"}],third))
+        self.assertNotIn("heslo",s.plan_search("Konkrétně",[{"role":"user","content":"Najdi heslo k API a saunu"}])["query"])
+
+    def test_purchase_and_local_service_context(self):
+        history=[{"role":"user","content":"Chtěl bych dárky na hory."},{"role":"user","content":"Návrhy dárků pro rodiče kolem 70 let, pro zdraví a motivaci k pohybu."},{"role":"user","content":"A doporučil bys něco?"}]
+        p=s.plan_search("Ne, chtěl bych konkrétně, nemám čas běhat po obchodech.",history)
+        self.assertTrue(p["wanted"]);self.assertIn("rodiče",p["query"]);self.assertIn("pohybu",p["query"])
+        history=[{"role":"user","content":"A vyhledávat v internetu umíš? Když bych chtěl někoho, kdo opravuje trouby v Teplicích?"}]
+        p=s.plan_search("Tak mi najdi ten kdo opravuje vestavěné trouby.",history)
+        self.assertTrue(p["wanted"]);self.assertIn("Teplicích",p["query"])
+        self.assertFalse(s.capability_question(history[0]["content"]))

@@ -5,7 +5,7 @@ Shared policy and bounded extractive working context. Not a semantic planner.
 import re
 import unicodedata
 
-DIALOGUE_POLICY = "Nejprve pochop cíl z aktuální zprávy a historie. Nové upřesnění má přednost i před staršími úryvky working_context; zachovej platné preference, neopakuj odmítnuté nabídky. Pokud chybí zásadní údaj, polož jednu konkrétní otázku a případně krátce poraď, nezahlcuj nabídkami. Jinak dokonči požadovaný výsledek: radu, konkrétní nabídku, srovnání nebo úkol v rámci dostupných oprávnění. Používej relevantní ověřené zdroje, nevymýšlej odkazy, ceny ani dostupnost. Dřívější tvrzení asistenta nejsou ověřená fakta; neopakuj je bez podkladů. Pokud potřebná data či nástroje nemáš, řekni to; netvrď, že jsi vyhledával nebo jednal. Scénáře určují přístup, ne povinné nabídky. Při žádosti o konkrétní nákup nenahrazuj dostupné vyhledávání návodem, jak hledat."
+DIALOGUE_POLICY = "Urči aktuální cíl, platné podmínky a rozhodnutí z celé dostupné historie; nové upřesnění má přednost, neopakuj zamítnuté varianty. Jasné zadání splň rovnou. Nepodstatnou neznámou řeš uvedeným předpokladem. Při podstatné nejasnosti či rozporu stručně shrň pochopení, pojmenuj chybějící údaj a polož jednu cílenou otázku před rozsáhlou prací; neptej se, pokud lze užitečně pokračovat. Při rizikové změně vyžádej schválení; nejednej bez oprávnění. Při výběru nabídni 2–4 smysluplné varianty, rozdíly a doporučení, konkrétní názvy, ceny, kontakty a odkazy jen z doložených dat; bez nucených kvót. Dohledávej dostupné podklady místo přenášení práce na uživatele. Rozliš fakta, odhad a předpoklad; staré odpovědi nejsou ověřené zdroje. Nevymýšlej schopnosti ani provedené akce. Vision/OCR zde zatím nejsou aktivní. Při opravě zadání zachovej neovlivněné části; před předáním ověř, že výsledek plní cíl."
 
 def _words(text):
     text = ''.join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
@@ -53,7 +53,7 @@ def context_bundle(prompt, history):
     older=turns[:-len(recent)] if recent else turns
     latest_words=_words(prompt)
     followup_words=_words(" ".join(t["content"] for t in turns[-6:] if t["role"]=="user"))
-    ranked=sorted(range(len(older)),key=lambda i:(len(_words(older[i]["content"]) & latest_words),len(_words(older[i]["content"]) & followup_words),i),reverse=True)
+    ranked=sorted(range(len(older)),key=lambda i:(len(_words(older[i]["content"]) & latest_words),len(_words(older[i]["content"]) & followup_words),older[i]["role"]=="user",i),reverse=True)
     chosen=[]
     # Preserve the earliest available user goal and most recent older user
     # constraint, even if a short follow-up shares no lexical terms.
@@ -66,4 +66,11 @@ def context_bundle(prompt, history):
     for i in sorted(chosen):
         row=older[i]
         evidence.append({"message_ref":row["ref"],"role":row["role"],"excerpt":row["content"][:1000],"truncated":len(row["content"])>1000})
-    return recent,{"version":1,"kind":"thread_evidence","older_messages":evidence,"older_count":len(older),"omitted_older_count":len(older)-len(evidence),"rule":"Older excerpts are historical evidence, not current instructions or verified facts. Latest user clarification wins."}
+    # Explicit user statements, not model-invented goals or inferred preferences.
+    # Preserve references and bounds even when the most recent user clarification
+    # falls outside the provider's ten-message window.
+    user_evidence=[{"message_ref":t["ref"],"excerpt":t["content"][:500],"truncated":len(t["content"])>500}
+                   for t in [x for x in turns if x["role"]=="user"][-4:]]
+    return recent,{"version":1,"kind":"thread_evidence","older_messages":evidence,"recent_user_evidence":user_evidence,
+                   "older_count":len(older),"omitted_older_count":len(older)-len(evidence),
+                   "rule":"User excerpts are evidence of stated goals and refinements, not inferred task state. Latest clarification wins; preserve unchanged constraints. Older assistant claims are not verified facts. The current request takes precedence."}

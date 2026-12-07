@@ -43,3 +43,25 @@ class DialogueTests(unittest.TestCase):
         self.assertLessEqual(sum(len(x["content"]) for x in recent),18000)
         self.assertLessEqual(sum(len(x["excerpt"]) for x in work["older_messages"]),6000)
         self.assertNotIn("invalid",str(work))
+
+    def test_shared_preflight_and_decision_output(self):
+        for phrase in ("Jasné zadání splň rovnou","stručně shrň pochopení","jednu cílenou otázku","2–4 smysluplné varianty","zachovej neovlivněné části","Vision/OCR zde zatím nejsou aktivní"):
+            self.assertIn(phrase,DIALOGUE_POLICY)
+        from chat_advisor import advisor_instruction
+        cfg={"name":"Pája","tone":"T"*600,"instruction":"Z"*1480+" END_OF_BUSINESS_RULE","scenarios":"Vandr: nabídni vybavení. | hledat: batoh"}
+        rules=advisor_instruction(cfg,"https://advisor.example.test","vandr",[],"\nInternetové vyhledávání není dostupné.")
+        self.assertTrue(rules.startswith(DIALOGUE_POLICY))
+        self.assertIn("END_OF_BUSINESS_RULE",rules)
+        self.assertIn("Internetové vyhledávání není dostupné.",rules)
+        self.assertLessEqual(len(rules),3900)
+
+    def test_user_refinements_are_explicit_and_bounded(self):
+        from chat_dialogue import context_bundle
+        history=[{"id":1,"role":"user","content":"Dárky pro rodiče, ne výlet."},
+                 {"id":2,"role":"assistant","content":"Neověřená nabídka"},
+                 {"id":3,"role":"user","content":"Rozpočet 2000 Kč na osobu."}]
+        recent,work=context_bundle("Chci konkrétní výběr.",history)
+        self.assertEqual([x["message_ref"] for x in work["recent_user_evidence"]],["1","3"])
+        self.assertIn("Rozpočet 2000",work["recent_user_evidence"][1]["excerpt"])
+        self.assertNotIn("Neověřená nabídka",str(work["recent_user_evidence"]))
+        self.assertLessEqual(sum(len(x["excerpt"]) for x in work["recent_user_evidence"]),2000)
