@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.10
+ * Version: 0.2.11
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.10');
+define('FA_VERSION','0.2.11');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -412,7 +412,7 @@ function fa_rpc(){
     $op=$input['op']??'';$actor=fa_actor($op==='init');
     if(!$actor)fa_fail('Relace vypršela.',401);
     if($op==='init'){
-        $remote=fa_remote('/v2/advisor/status',fa_site_payload(),fa_pair()['secret']);
+        $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>!empty(fa_settings()['web_search']))),fa_pair()['secret'],15);
         if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
         fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'initial'=>fa_bootstrap($actor),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
     }
@@ -422,7 +422,7 @@ function fa_rpc(){
     $parsed=wp_parse_url($path);$route=$parsed['path']??'';
     if($route==='/api/status'||$route==='/api/context'){
         if($method!=='GET')fa_fail('Neplatná metoda.',405);
-        $remote=fa_remote('/v2/advisor/status',fa_site_payload(),fa_pair()['secret'],8);
+        $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>false)),fa_pair()['secret'],8);
         if(empty($remote['data']['ok']))fa_fail('Připojení není dostupné.',403);
         fa_ok(array('engine_ok'=>true,'authorization_verified'=>true,'credits_verified'=>false));
     }
@@ -503,7 +503,7 @@ function fa_rpc(){
         $saved=$wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>null,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash'],'pending'=>$rid));
         if($saved!==1)fa_fail('Výsledek historie nebyl potvrzen. Neopakuj požadavek.',503);
         if(!$success)fa_fail($remote['data']['error']??'Výsledek není potvrzen.',max(400,min(599,(int)$remote['status'])));
-        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona(),'meta'=>array('cards'=>$cards)));
+        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona(),'meta'=>array('cards'=>$cards),'messages'=>$history));
     }
     fa_fail('Nepodporovaná operace.',404);
 }

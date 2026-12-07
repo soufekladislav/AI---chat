@@ -30,13 +30,15 @@ function fitPanel(){
   panel.style.top=mobile&&vp?Math.max(0,vp.offsetTop)+"px":"0";
   panel.style.bottom="auto";
   panel.style.height=mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
-  panel.style.maxHeight="100dvh";
+  panel.style.maxHeight=mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
   panel.style.left=mobile?"0":side==="left"?"0":"auto";
   panel.style.right=mobile?"0":side==="right"?"0":"auto";
   header.style.flex="0 0 auto";
-  header.style.maxHeight="35%";
+  const compact=mobile&&vp&&vp.height<550;
+  header.style.maxHeight=compact?"22%":"35%";
+  header.style.paddingBottom=compact?"4px":"10px";
   header.style.overflow="auto";
-  header.style.paddingTop="max(10px, env(safe-area-inset-top))";
+  header.style.paddingTop=compact?"max(4px, env(safe-area-inset-top))":"max(10px, env(safe-area-inset-top))";
 }
 function positionLauncher(){
   if(!window.matchMedia)return;
@@ -65,14 +67,14 @@ if(typeof ResizeObserver==="function"&&document.querySelectorAll){
   const observer=new ResizeObserver(positionLauncher);
   for(const nav of document.querySelectorAll(".arc-floating-nav,.arc-mobile-community-return"))observer.observe(nav);
 }
-let iframe=null,nonce=null,actor=null,generation=0,opening=false,lastTrigger=launcher;
+let iframe=null,nonce=null,actor=null,generation=0,opening=false,lastTrigger=launcher,initRequest=null,initAbort=null;
 function syncTriggers(expanded){
   for(const button of document.querySelectorAll('[data-fresh-advisor-open]'))button.setAttribute('aria-expanded',expanded?'true':'false');
 }
 const stateKey="fresh-advisor:open:"+cfg.siteId;
 function saveOpen(open){try{sessionStorage.setItem(stateKey,open?"1":"0");}catch{}}
 function wasOpen(){try{return sessionStorage.getItem(stateKey)==="1";}catch{return false;}}
-function discard(){generation++;opening=false;iframe?.remove();iframe=null;nonce=null;actor=null;}
+function discard(){generation++;opening=false;initAbort?.abort();initAbort=null;initRequest=null;iframe?.remove();iframe=null;nonce=null;actor=null;}
 function hide(persist=true,retain=false){
   if(persist)saveOpen(false);
   if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();
@@ -86,9 +88,23 @@ function reveal(focus){
   if(typeof panel.showPopover==="function"){panel.setAttribute("popover","manual");try{panel.showPopover();}catch{panel.removeAttribute("popover");}}
   launcher.hidden=true;launcher.style.display="none";launcher.setAttribute("aria-expanded","true");launcher.setAttribute("aria-busy","false");syncTriggers(true);if(focus)close.focus();
 }
+async function hostRequest(data,signal){
+  try{
+    const options={method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
+    if(signal)options.signal=signal;
+    const response=await fetch(ajax.href,options);
+    return {status:response.status,result:await response.json()};
+  }catch{return {status:503,result:{ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."}};}
+}
 function fresh(focus){
-  discard();iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
-  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.10";
+  discard();
+  // Start the authenticated WP bootstrap only on an explicit/remembered open,
+  // in parallel with the public iframe document. Do not expose it before the
+  // verified frame handshake; abort obsolete requests on close/navigation.
+  initAbort=typeof AbortController==="function"?new AbortController():null;
+  initRequest=hostRequest({op:"init"},initAbort?.signal);
+  iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
+  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.11";
   body.replaceChildren(iframe);reveal(focus);
 }
 async function resume(focus){
@@ -124,9 +140,9 @@ window.addEventListener("message",async event=>{
   try{
     if(d.op==="api"&&!actor)throw Error("No session");
     const data=d.op==="init"?{op:"init"}:{op:"api",actor,path:d.data?.path,method:d.data?.method,body:d.data?.body,page_id:cfg.pageId};
-    const response=await fetch(ajax.href,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-    status=response.status;result=await response.json();
-    if(d.op==="init"&&result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}delete result.actor;}
+    const response=d.op==="init"&&initRequest?await initRequest:await hostRequest(data);
+    status=response.status;result=response.result;
+    if(d.op==="init"){if(current===generation){initRequest=null;initAbort=null;}if(result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}result={...result};delete result.actor;}}
   }catch{result={ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
   if(current===generation&&iframe){
     if(panel.hidden&&(status===401||status===403)){discard();launcher.setAttribute("aria-busy","false");return;}

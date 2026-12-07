@@ -29,6 +29,16 @@ const action=name=>[...document.querySelectorAll(".fc-history-menu button")].fin
 function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:100}));}
 async function run(){
  await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
+ if(advisor){
+   assert($(".fc-advisor-composer-footer")&&!$(".fc-viewport .fc-footer"),"Advisor composer must be outside scroll viewport");
+   const main=$(".fc-main"),viewport=$(".fc-viewport"),footer=$(".fc-advisor-composer-footer");
+   const original=main.style.height;main.style.height="260px";main.style.flex="none";
+   const filler=document.createElement("div");filler.style.cssText="height:600px;flex-shrink:0";viewport.prepend(filler);
+   const v=viewport.getBoundingClientRect(),f=footer.getBoundingClientRect(),m=main.getBoundingClientRect();
+   assert(v.bottom<=f.top+1&&f.bottom<=m.bottom+1,"short viewport overlaps composer");
+   assert(viewport.scrollHeight>viewport.clientHeight,"tall welcome/message content must scroll");
+   filler.remove();main.style.height=original;main.style.flex="";
+ }
  assert($(".fc-export summary"),"export menu missing");$(".fc-export summary").click();await wait(()=>$(".fc-export[open]"),"export menu not open");
  assert([...document.querySelectorAll(".fc-export-menu button")].some(b=>b.textContent.includes("Uložit jako PDF")),"PDF missing");
  const share=[...document.querySelectorAll(".fc-export-menu button")].find(b=>b.textContent.includes("Sdílet jako odkaz"));assert(Boolean(share)&&share.disabled===advisor,"share scope mismatch");

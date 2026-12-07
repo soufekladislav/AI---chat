@@ -37,7 +37,7 @@ test("site theme and mobile launcher above visible community navigation",()=>{
   assert.equal(boot(new Map(),{nav:true}).launcher.style.bottom,"18px");
 });
 
-test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.10/);});
+test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.11/);});
 
 function linkEvent(app,kind,href,nonce="verified"){
   const source=app.panel.children[1].children[0].contentWindow,origin="https://chat.freshcrackers.cz";
@@ -101,4 +101,25 @@ test("multiple shortcode buttons open a single existing panel and restore focus"
   assert.equal(second["aria-expanded"],"false");
   assert.equal(second.focused,true);
   assert.equal(a.panel.hidden,true);
+});
+
+
+test("cold open starts WP bootstrap before iframe handshake; one init only",async()=>{
+  let calls=0;
+  const fetcher=async(_url,options)=>{
+    const data=JSON.parse(options.body);assert.equal(data.op,"init");calls++;
+    return {status:200,ok:true,json:async()=>({ok:true,actor:"guest-a",config:{}})};
+  };
+  const a=boot(new Map(),{mobile:true,viewport:{height:330,offsetTop:10},fetcher});
+  assert.equal(calls,0);
+  a.launcher.listeners.click();
+  assert.equal(calls,1);
+  assert.equal(a.panel.style.height,"330px");
+  assert.equal(a.panel.style.maxHeight,"330px");
+  assert.equal(a.panel.children[0].style.maxHeight,"22%");
+  const source=a.panel.children[1].children[0].contentWindow,origin="https://chat.freshcrackers.cz";
+  let delivered;source.postMessage=data=>{delivered=data;};
+  await a.events.message({source,origin,data:{type:"fresh-advisor:ready",nonce:"test-nonce"}});
+  await a.events.message({source,origin,data:{type:"fresh-advisor:rpc",nonce:"test-nonce",id:"init-1",op:"init"}});
+  assert.equal(calls,1);assert.equal(delivered.result.ok,true);assert.equal(delivered.result.actor,undefined);
 });

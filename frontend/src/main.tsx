@@ -168,7 +168,7 @@ function App(){
     document.addEventListener("keydown",close);return()=>document.removeEventListener("keydown",close);
   },[mobileOpen]);
   useEffect(()=>{
-    if(!drawer||loading||!window.matchMedia("(pointer:fine)").matches)return;
+    if(config.advisor||!drawer||loading||!window.matchMedia("(pointer:fine)").matches)return;
     // Focus only on first panel readiness, not after every message or thread.
     if(document.activeElement===document.body)document.querySelector<HTMLTextAreaElement>(".fc-input")?.focus({preventScroll:true});
   },[loading]);
@@ -200,14 +200,17 @@ function App(){
       try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
       setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply,config.advisor?config.brand?.origin:location.origin),metadata:{custom:{cards:result.meta?.cards||[]}}}]);
       // Canonical server data replaces temporary display messages; never resend automatically.
-      try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
+      if(config.advisor&&Array.isArray(result.messages)){setMessages(result.messages.map(toMessage));}
+      else try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
     }catch(e){
       setUnsent(text);
       setError((e instanceof Error?e.message:String(e))+" Zkontroluj historii před případným opakováním; požadavek mohl být zpracován.");
       if(threadId){try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{/* preserve displayed content */}}
     }finally{
-      try{await refresh();}catch{/* list can be refreshed manually */}
-      locked.current=false;setBusy(false);
+      // Advisor response already contains the authoritative saved history.
+      // Refresh titles without keeping the composer locked; listRevision rejects stale results.
+      if(config.advisor){locked.current=false;setBusy(false);void refresh().catch(()=>{});}
+      else{try{await refresh();}catch{/* list can be refreshed manually */}locked.current=false;setBusy(false);}
     }
   },[refresh,files]);
   const remove=useCallback(async(current:string)=>{
@@ -279,6 +282,6 @@ function App(){
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
-  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor} welcomeHtml={config.advisor?config.brand?.welcomeHtml:undefined} welcomeOrigin={config.brand?.origin} webSearch={Boolean(config.webSearch)}/></AssistantRuntimeProvider>;
+  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor} welcomeHtml={config.advisor?config.brand?.welcomeHtml:undefined} welcomeOrigin={config.brand?.origin} webSearch={Boolean(config.webSearch)} advisor={Boolean(config.advisor)}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);

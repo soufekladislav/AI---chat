@@ -114,18 +114,19 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
     </div>
   </ComposerPrimitive.Root>;
 }
-export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean}){
+export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean}){
+  const composer=<><Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/><p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p></>;
   return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window}}><ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}>{!disabled&&<div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div>}</AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
       {busy&&<div className="fc-progress" role="status"><LoaderCircle size={17} className="fc-spin"/> Fresh AI Engine zpracovává požadavek…</div>}
       {error&&<div role="alert" className="fc-error">{error}</div>}
-      <ThreadPrimitive.ViewportFooter className="fc-footer">
+      {advisor?<ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll fc-advisor-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>:<ThreadPrimitive.ViewportFooter className="fc-footer">
         <ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>
-        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/>
-        <p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p>
-      </ThreadPrimitive.ViewportFooter>
+        {composer}
+      </ThreadPrimitive.ViewportFooter>}
     </ThreadPrimitive.Viewport>
+    {advisor&&<div className="fc-footer fc-advisor-composer-footer">{composer}</div>}
   </ThreadPrimitive.Root></LinkContext.Provider>;
 }

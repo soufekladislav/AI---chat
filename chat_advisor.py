@@ -260,7 +260,7 @@ def register_routes(app):
     def advisor_status():
         d=body();site=site_auth(d)
         if not site:return error("Web není připojen.",403)
-        return jsonify(ok=True,version=current_app.config["CHAT_VERSION"],web_search=chat_search.advisor_enabled())
+        return jsonify(ok=True,version=current_app.config["CHAT_VERSION"],web_search=chat_search.advisor_enabled() if d.get("check_search",True) is not False else False)
     @app.get("/advisor/frame")
     def advisor_frame():
         site=get_site(request.args.get("site"))

@@ -77,6 +77,14 @@ class AdvisorDatabase(unittest.TestCase):
             self.assertEqual(self.run_turn(site,engine_key="fae_"+"x"*43).status_code,403)
             self.assertEqual(self.run_turn(site,origin="https://evil.example").status_code,403)
             engine.assert_not_called()
+    def test_status_revalidation_does_not_probe_engine_capability(self):
+        site=self.site();self.pair(site)
+        headers={"X-Fresh-Advisor-Secret":self.secret}
+        with patch("chat_search.advisor_enabled",return_value=True) as search:
+            self.assertTrue(self.client.post("/v2/advisor/status",json=site,headers=headers).json["web_search"])
+            self.assertFalse(self.client.post("/v2/advisor/status",json=dict(site,check_search=False),headers=headers).json["web_search"])
+            search.assert_called_once()
+            self.assertEqual(self.client.post("/v2/advisor/status",json=dict(site,check_search=False)).status_code,403)
     def test_quota_idempotence_and_receipt(self):
         site=self.site();self.pair(site);other=self.site();self.pair(other)
         rid=uid()

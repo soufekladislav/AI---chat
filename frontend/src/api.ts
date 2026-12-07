@@ -37,9 +37,9 @@ export function makeApi(config:Config) {
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
     remove:(id:string)=>request("/api/conversations/"+encodeURIComponent(id),{method:"DELETE"}),
     send:(id:string,message:string,requestId:string,files:File[]=[])=>{
-      if(config.advisor)return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
+      if(config.advisor)return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
       const body=new FormData();body.set("conversation_id",id);body.set("message",message);body.set("request_id",requestId);files.forEach(file=>body.append("attachments",file));
-      return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"]}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
+      return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[]}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
     },
     share:(id:string)=>request<{path:string;expires_days:number}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"POST",body:JSON.stringify({confirmed:true})}),
     revokeShare:(id:string)=>request<{revoked:boolean}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"DELETE"}),

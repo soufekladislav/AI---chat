@@ -124,3 +124,25 @@
 
 .fc-export{position:relative;flex-shrink:0}.fc-export>summary{list-style:none;cursor:pointer}.fc-export>summary::-webkit-details-marker{display:none}.fc-export>summary[aria-disabled=true]{opacity:.5;cursor:default}.fc-export-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:65;width:min(270px,calc(100vw - 20px));padding:6px;border:1px solid var(--fa-line,#ddd);border-radius:11px;background:var(--fa-surface,#fff);color:var(--fa-ink,#242424);box-shadow:0 5px 22px #0003}.fc-export-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:10px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font-size:13px}.fc-export-menu button:hover:not(:disabled){background:var(--fa-hover,#f0f3eb)}.fc-export-menu small,.fc-export-menu p{display:block;font-size:11px;padding:4px 8px;line-height:1.4;margin:0}.fc-export-menu textarea{box-sizing:border-box;width:100%;min-height:60px;font-size:12px}.fc-print-transcript{display:none}
 @media print{html,body,#fresh-chat-root{height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important;color:#111!important}.fc-shell{display:none!important}.fc-print-transcript{display:block!important;padding:0 4mm;font-family:Arial,sans-serif;font-size:11pt;color:#111;background:white}.fc-print-transcript h1{font-size:18pt}.fc-print-transcript pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.fc-print-transcript p{font-size:9pt;color:#555}}
+
+
+/* Advisor-only: parent iframe controls actual visible height (including IME).
+   Keep the composer out of the scrollable welcome/message region. */
+@media screen{
+html[data-advisor-frame],html[data-advisor-frame] body,html[data-advisor-frame] #fresh-chat-root{height:100%;min-height:0;max-height:100%;overflow:hidden}
+.fc-advisor .fc-thread{overflow:hidden;min-height:0}
+.fc-advisor .fc-viewport{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;position:relative;gap:14px;padding-bottom:8px;overscroll-behavior:contain}
+.fc-advisor .fc-viewport>.fc-message,.fc-advisor .fc-viewport>.fc-progress,.fc-advisor .fc-viewport>.fc-error{flex-shrink:0}
+.fc-advisor .fc-welcome{flex:0 0 auto;min-height:0;display:block;margin:auto 0;padding:8px 0}
+.fc-advisor .fc-welcome-html{min-height:0}
+.fc-advisor .fc-advisor-composer-footer{position:relative;bottom:auto;flex:0 0 auto;min-height:0;margin:0 auto;width:100%;max-width:780px;padding:8px 16px max(7px,env(safe-area-inset-bottom));z-index:2;gap:5px}
+.fc-advisor .fc-advisor-composer-footer .fc-composer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;padding:8px;border-radius:20px}
+.fc-advisor .fc-advisor-composer-footer .fc-input{min-width:0;min-height:32px;max-height:min(120px,30vh);font-size:16px;line-height:1.45;padding:5px 4px;overflow-y:auto}
+.fc-advisor .fc-advisor-composer-footer .fc-composer-actions{justify-content:flex-end;align-items:center}
+.fc-advisor .fc-advisor-composer-footer .fc-composer-note{display:none}
+.fc-advisor .fc-advisor-composer-footer .fc-send{width:36px;height:36px}
+.fc-advisor .fc-advisor-composer-footer>p{font-size:10px;line-height:1.35;overflow-wrap:anywhere}
+.fc-advisor .fc-advisor-scroll{position:sticky;top:auto;bottom:8px;flex-shrink:0;margin:0 auto;z-index:1}
+.fc-advisor .fc-advisor-scroll:disabled{display:none}
+@media(max-height:400px){.fc-advisor .fc-header{min-height:40px;padding-block:4px;gap:4px}.fc-advisor .fc-advisor-composer-footer{padding-block:5px}.fc-advisor .fc-advisor-composer-footer>p{font-size:9px}.fc-advisor .fc-viewport{padding-top:6px}.fc-advisor .fc-welcome{padding-block:0}}
+}

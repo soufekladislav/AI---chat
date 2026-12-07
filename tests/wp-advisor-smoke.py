@@ -43,6 +43,8 @@ try:
         rid=str(uuid.uuid4())
         _,answer=rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie)
         assert answer["reply"]=="Verified test answer"
+        assert [x["role"] for x in answer["messages"]]==["user","assistant"]
+        assert answer["messages"][-1]["content"]==answer["reply"]
         assert answer["meta"]["cards"][0]["title"].startswith("Public backpack")
         _,detail=rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie)
         assert [x["role"] for x in detail["messages"]]==["user","assistant"]
