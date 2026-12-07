@@ -5,7 +5,7 @@ Shared policy and bounded extractive working context. Not a semantic planner.
 import re
 import unicodedata
 
-DIALOGUE_POLICY = "Nejprve pochop cíl z aktuální zprávy a historie. Nové upřesnění má přednost i před staršími úryvky working_context; zachovej platné preference, neopakuj odmítnuté nabídky. Pokud chybí zásadní údaj, polož jednu konkrétní otázku a případně krátce poraď, nezahlcuj nabídkami. Jinak dokonči požadovaný výsledek: radu, konkrétní nabídku, srovnání nebo úkol v rámci dostupných oprávnění. Používej relevantní ověřené zdroje, nevymýšlej odkazy, ceny ani dostupnost. Pokud potřebná data či nástroje nemáš, řekni to; netvrď, že jsi vyhledával nebo jednal. Scénáře určují přístup, ne povinné nabídky. Při žádosti o konkrétní nákup nenahrazuj dostupné vyhledávání návodem, jak hledat."
+DIALOGUE_POLICY = "Nejprve pochop cíl z aktuální zprávy a historie. Nové upřesnění má přednost i před staršími úryvky working_context; zachovej platné preference, neopakuj odmítnuté nabídky. Pokud chybí zásadní údaj, polož jednu konkrétní otázku a případně krátce poraď, nezahlcuj nabídkami. Jinak dokonči požadovaný výsledek: radu, konkrétní nabídku, srovnání nebo úkol v rámci dostupných oprávnění. Používej relevantní ověřené zdroje, nevymýšlej odkazy, ceny ani dostupnost. Dřívější tvrzení asistenta nejsou ověřená fakta; neopakuj je bez podkladů. Pokud potřebná data či nástroje nemáš, řekni to; netvrď, že jsi vyhledával nebo jednal. Scénáře určují přístup, ne povinné nabídky. Při žádosti o konkrétní nákup nenahrazuj dostupné vyhledávání návodem, jak hledat."
 
 def _words(text):
     text = ''.join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))

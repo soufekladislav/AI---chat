@@ -86,3 +86,17 @@ class SearchTests(unittest.TestCase):
         merged=s.merge_engine_sources(local,{"public_search":{"external_status":"ok","search_requested":True,"results":[{"lookup_id":"1","source_kind":"web","url":"https://www.mmdecin.cz/test","title":"Other project"}]}})
         self.assertEqual(merged["results"],[])
         self.assertIn("nemám ověřené podklady",s.disclose_unavailable(merged,"vymyšlený projekt"))
+
+    def test_natural_named_lookup_and_language(self):
+        cfg=self.config()
+        with patch("chat_search.engine_search_available",return_value=True):
+            result=s.select_sources("Co je Fresh Crackers?",[],config=cfg)
+        self.assertEqual(result["target_domain"],"freshcrackers.cz")
+        self.assertEqual(result["subject"],"Fresh Crackers")
+        self.assertTrue(result["internet_configured"])
+        self.assertTrue(s.plan_search("Popiš mi o čem je projekt Adrenaline Race.")["wanted"])
+        self.assertTrue(s.independent_public_search("Popiš mi o čem je projekt Adrenaline Race."))
+        self.assertFalse(s.plan_search("Co je marketingová strategie?")["wanted"])
+        local={"results":[],"target_domain":"","subject":"Fresh Crackers","language":"cs","internet_configured":True}
+        merged=s.merge_engine_sources(local,{"public_search":{"search_requested":True,"external_status":"ok","results":[{"lookup_id":"1","source_kind":"web","title":"Fresh Crackers Тенденции использования веб-технологий","url":"https://trends.example.com/ru/"},{"lookup_id":"2","source_kind":"web","title":"Fresh Crackers marketing","url":"https://example.com/fresh"}]}})
+        self.assertEqual([r["lookup_id"] for r in merged["results"]],["2"])

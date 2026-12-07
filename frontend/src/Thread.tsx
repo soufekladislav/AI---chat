@@ -71,7 +71,7 @@ function PendingImage({file}:{file:File}){
   useEffect(()=>{const objectUrl=URL.createObjectURL(file);setUrl(objectUrl);return()=>URL.revokeObjectURL(objectUrl);},[file]);
   return url?<img className="fc-file-preview" src={url} alt=""/>:<Paperclip size={15}/>;
 }
-function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSearch}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void;allowAttachments:boolean;webSearch:boolean}){
+function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draftKey:string;busy:boolean;disabled:boolean;files:File[];setFiles:(f:File[])=>void;allowAttachments:boolean}){
   const aui=useAui();
   const text=useAuiState(s=>s.composer.text);
   const picker=useRef<HTMLInputElement>(null);
@@ -107,10 +107,9 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments,webSea
     {busy&&files.length>0&&<small role="status" className="fc-file-state">Odesílám a zpracovávám přílohy…</small>}
     {allowAttachments&&!busy&&!disabled&&<small className="fc-file-hint">Přilož soubor nebo vlož screenshot Ctrl+V.</small>}
     {fileError&&<small role="alert" className="fc-error">{fileError}</small>}
-    {webSearch&&<small className="fc-search-notice" role="status">Podle potřeby vyhledávám přes Fresh AI Engine; nevkládej osobní údaje do vyhledávacího dotazu.</small>}
     <ComposerPrimitive.Input addAttachmentOnPaste={false} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
     <div className="fc-composer-actions">
-      {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}{webSearch&&<button type="button" className="fc-web-search" disabled={busy||disabled} aria-pressed={text.startsWith("/web ")} title="Dotaz se odešle nastavené externí vyhledávací službě. Nevkládej osobní údaje." onClick={()=>{const value=text.startsWith("/web ")?text.slice(5):"/web "+text;aui.composer.setText(value);try{sessionStorage.setItem("fc:draft:"+draftKey,value);}catch{}}}>Hledat na webu</button>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
+      {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
       {files.length>0&&!text.trim()?<button type="button" className="fc-send" aria-label="Odeslat přílohy" disabled={busy||disabled} onClick={()=>{aui.composer.setText("Zpracuj přiložené soubory.");aui.composer.send();}}><ArrowUp size={23}/></button>:<ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>}
     </div>
   </ComposerPrimitive.Root>;
@@ -124,8 +123,8 @@ export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,
       {error&&<div role="alert" className="fc-error">{error}</div>}
       <ThreadPrimitive.ViewportFooter className="fc-footer">
         <ThreadPrimitive.ScrollToBottom aria-label="Přejít na konec" title="Přejít na konec" className="fc-scroll"><ArrowDown size={18}/></ThreadPrimitive.ScrollToBottom>
-        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments} webSearch={webSearch}/>
-        <p>Fresh AI může chybovat. Ověřuj důležité informace.</p>
+        <Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/>
+        <p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p>
       </ThreadPrimitive.ViewportFooter>
     </ThreadPrimitive.Viewport>
   </ThreadPrimitive.Root></LinkContext.Provider>;
