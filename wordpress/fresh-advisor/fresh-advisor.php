@@ -252,8 +252,8 @@ function fa_registration_url(){
     if(function_exists('wc_get_page_permalink')&&get_option('woocommerce_enable_myaccount_registration')==='yes')return fa_login_url();
     return get_option('users_can_register')?fa_url(wp_registration_url()):'';
 }
-function fa_search_terms($text){
-    $text=mb_strtolower(remove_accents(fa_safe_text($text,600)));
+function fa_search_terms($text,$limit=600){
+    $text=mb_strtolower(remove_accents(fa_safe_text($text,$limit)));
     $terms=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);
     $stop=array('ahoj','cau','dobry','den','mel','mit','sebou','sebe','klukama','chtel','chtela','jak','jsou','jsem','pro','kde','ktere','ktery','muzes','prosim','nejake','informace','vyhledej','najdi','chci','webu','tomto','mate','mama','about','what','the','and','neco','potrebuji','potrebuju','potreboval','bych','mohu','mam','ano','diky','nekoho','nekomu','predat','sverit','praci','prace','delam','delat','proste','bude','jen','pouze','vim','kdo','hledam','shanim','konkretne','rada','poradit','misto','toto','tohle','nepotrebuji','nechci');
     return array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true); })));
@@ -275,7 +275,7 @@ function fa_context_search($message,$history,$name,$scenarios){
     $words=array_values(array_diff(fa_search_terms($message),fa_search_terms($name)));
     $current=fa_search_stems($words);
     $normalized=mb_strtolower(remove_accents($message));
-    $refine=(bool)preg_match('/\b(?:vim co delam|jen potrebuji|jen potrebuju|jen chci|konkretne|rozpocet|radeji|spise|posli odkaz|tohle uz mam|i okoli|pouze realizaci)\b/u',$normalized);
+    $refine=(bool)preg_match('/\b(?:vim co delam|konkretne|rozpocet|radeji|spise|posli odkaz|tohle uz mam|i okoli|pouze realizaci)\b/u',$normalized);
     $catalog=fa_catalog_intent($message);
     $context=array();
     // Only prior user turns, never assistant-generated product claims. A new
@@ -285,7 +285,7 @@ function fa_context_search($message,$history,$name,$scenarios){
         $prior=$previous['content'];
         $priorwords=array_values(array_diff(fa_search_terms($prior),fa_search_terms($name)));
         if(!$priorwords)continue;
-        if(!array_intersect($current,fa_search_stems($priorwords))&&!$refine&&count($words)>1)break;
+        if(!array_intersect($current,fa_search_stems($priorwords))&&!$refine)break;
         $context=$priorwords;
         $catalog=$catalog||fa_catalog_intent($prior);
         break;
@@ -302,7 +302,7 @@ function fa_context_search($message,$history,$name,$scenarios){
     return array('words'=>$all,'query'=>$query,'aliases'=>$aliases,'catalog'=>$catalog);
 }
 function fa_match_score($value,$words,$weight){
-    $tokens=fa_search_terms($value);
+    $tokens=fa_search_terms($value,3000);
     $stems=fa_search_stems($tokens);
     $score=0;
     foreach(array_unique($words) as $word){
@@ -336,6 +336,7 @@ function fa_balanced_sources($items,$limit=8,$product_first=false){
     $result=$product_first?array_splice($products,0,min(5,$limit)):array();
     // Give real service/product requests enough catalogue choices; mixed questions alternate.
     while(count($result)<$limit&&($products||$editorial)){
+        if($product_first&&$editorial){$result[]=array_shift($editorial);continue;}
         if($products&&count($result)<$limit)$result[]=array_shift($products);
         if($editorial&&count($result)<$limit)$result[]=array_shift($editorial);
     }

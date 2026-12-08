@@ -107,7 +107,7 @@ _CONTEXT_STOP={"chtel","chtela","bych","chteli","chci","nejak","nejaka","nejake"
 
 # General intent to delegate a job or acquire a service, not a sector-specific list.
 SERVICE_NEED=re.compile(r"\b(?:potrebuji|potrebuju|chci|chtel bych|chtela bych|hledam|shanim|need|looking for)\s+(?:\w+\s+){0,4}(?:nekoho|nekomu|specialist\w*|firmu|dodavatel\w*|cloveka|pracovnik\w*|externi kapacitu|someone|contractor|provider)\b")
-SERVICE_REFINEMENT=re.compile(r"\b(?:vim co delam|tohle uz mam|strategii (?:mam|nepotrebuji)|jen (?:potrebuji|potrebuju|chci)|pouze realizaci)\b")
+SERVICE_REFINEMENT=re.compile(r"\b(?:vim co delam|tohle uz mam|strategii (?:mam|nepotrebuji)|pouze realizaci)\b")
 _SERVICE_STOP={"potrebuji","potrebuju","potreboval","nekoho","nekomu","chci","chtel","chtela","bych","hledam","shanim","firmu","dodavatele","cloveka","pracovnika","specialistu","specialista","predat","sverit","praci","prace","delam","delat","bude","proste","jen","pouze","vim","kdo","co","jak","najdi","vyhledej","najit","konkretne","prosim","nepotrebuji","nechci","strategii","mam","tohle","uz","realizaci","externi","kapacitu","someone","contractor","provider","need","looking","for"}
 def service_topics(value):
     return {w[:5] if len(w)>=7 else w[:3] for w in words(value) if len(w)>=3 and w not in _SERVICE_STOP}
@@ -558,7 +558,7 @@ def render_results(search,reply,*,fallback=False,limit=4):
         if not r:return ""
         if r not in seen:seen.append(r)
         return link(r)
-    reply=re.sub(r"\[\[\s*lookup\s*:\s*([0-9]{1,2})\s*\]\]",replace,str(reply),flags=re.I)
+    reply=re.sub(r"\[\[\s*lookup\s*:\s*([0-9]{1,20})\s*\]\]",replace,str(reply),flags=re.I)
     reply=link_named_options(rows.values(),reply)
     for r in rows.values():
         if r not in seen and re.search(re.escape(r["url"])+r"(?=$|[\s\)>\]\"'])",reply):seen.append(r)

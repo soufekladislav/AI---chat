@@ -50,6 +50,27 @@ if(in_array('socia',$other['query'],true))throw new RuntimeException('unrelated 
 $prioritized=fa_balanced_sources($test_items,8,true);
 if(array_count_values(array_column($prioritized,'type'))!==array('product'=>5,'post'=>3))throw new RuntimeException('catalogue choice priority failed');
 
+// Real WP search with a minimal WooCommerce product adapter, no paid requests.
+if(!function_exists('wc_get_product')){
+    register_post_type('product',array('public'=>true,'show_ui'=>true,'publicly_queryable'=>true));
+    register_taxonomy('product_cat','product',array('public'=>true));
+    class FA_Test_Product{
+        public function is_visible(){return true;}
+        public function is_in_stock(){return true;}
+        public function get_price_html(){return '1000 Kč';}
+        public function get_attributes(){return array();}
+        public function get_sku(){return '';}
+    }
+    function wc_get_product($id){return new FA_Test_Product();}
+    $social1=wp_insert_post(array('post_type'=>'product','post_status'=>'publish','post_title'=>'Copywriter a obsahový specialista','post_content'=>'Pravidelná příprava příspěvků pro sociální sítě.'));
+    $social2=wp_insert_post(array('post_type'=>'product','post_status'=>'publish','post_title'=>'Akvizice přes obsah a sociální sítě','post_content'=>'Tvorba obsahu a správa sociálních sítí.'));
+    $secret=wp_insert_post(array('post_type'=>'product','post_status'=>'private','post_title'=>'Sociální sítě SECRET_PRODUCT','post_content'=>'SECRET_PRODUCT'));
+    $result=fa_knowledge('Vím co dělám, jen potřebuji někoho, kdo prostě bude dělat sítě.',0,array(array('role'=>'user','content'=>'Potřebuji někomu předat práci na sociálních sítích.')));
+    $products=array_values(array_filter($result['sources'],function($x){return $x['type']==='product';}));
+    $product_ids=array_column($products,'source_id');
+    if(!in_array((string)$social1,$product_ids,true)||!in_array((string)$social2,$product_ids,true)||strpos(wp_json_encode($result),'SECRET_PRODUCT')!==false)throw new RuntimeException('actual service catalogue search or ACL failed');
+    if($result['sources'][0]['type']!=='product'||empty($products[0]['url'])||empty($products[0]['price']))throw new RuntimeException('service product evidence incomplete');
+}
 $default_button=do_shortcode('[fresh_advisor_button label="Najít cestu"]');
 if(strpos($default_button,'data-fresh-advisor-open')===false||strpos($default_button,'Najít cestu')===false||strpos($default_button,'type="button"')===false)throw new RuntimeException('shortcode default failed');
 $original=fa_settings();
