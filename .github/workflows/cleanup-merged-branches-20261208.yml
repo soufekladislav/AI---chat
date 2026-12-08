@@ -1,0 +1,74 @@
+name: One-time audited merged branch cleanup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-merged-branches-20261208.yml']
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Preserve verified release checkpoints and remove only unchanged merged refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          # Never move existing checkpoints. Abort before deleting on mismatched tag.
+          while read -r tag sha; do
+            git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
+            current="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+            if [ -z "$current" ]; then
+              git push origin "$sha:refs/tags/$tag"
+            elif [ "$current" != "$sha" ]; then
+              echo "Checkpoint differs: $tag"; exit 1
+            fi
+          done <<'CHECKPOINTS'
+          checkpoint/chat-0.6.9-20261208 59553afe437023bcccc47a894a32055d3b75168b
+          checkpoint/chat-0.6.8-search-20261208 6431bba545c20f1f61be352805ceba457e179d4e
+          checkpoint/chat-0.6.8-20261207 cc9122311082329492f80bf042fc679f733b0b1f
+          CHECKPOINTS
+          # Explicit audited branch + expected SHA allowlist. No wildcard deletion.
+          # Runtime ancestry + lease prevent deleting any new unmerged work.
+          while read -r branch sha; do
+            test "$branch" != main
+            current="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
+            if [ -z "$current" ]; then echo "Already absent: $branch"; continue; fi
+            if [ "$current" != "$sha" ] || ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+              echo "Retained changed or unmerged ref: $branch"; continue
+            fi
+            git push --force-with-lease="refs/heads/$branch:$sha" origin ":refs/heads/$branch"
+          done <<'AUDITED_REFS'
+          docs/fresh-chat-roadmap-2026-12 9a1c4a858d1d8d22cad1fe2b23a9a3e0c6f69098
+          feat/account-superadmin-0.5.2 4fe75a6631c0da6945331dec40a333519a08931c
+          feat/advisor-commerce-0.5.8 d1f8dd3847e455a9089d250a1db99e1b1946bef7
+          feat/advisor-connectivity-0.5.0 78dcf9cf534b5f7a36a73140aeddc88adb633ac6
+          feat/advisor-personalization-0.5.1 80900276f49531987bd6c22f5d77e3e184dedc2a
+          feat/advisor-theme-0.2.2 4f1aa9b9b86c4da54f5364dd786e3f3805aa715b
+          feat/assistant-ui-0.4 cd5909e186369c8766990fe6d4116a34f504e73b
+          feat/chat-standard-0.4.1 2c57d8eaa2ac959709ca44cd5162f95737737498
+          feat/deepseek-search-0.6.2 5d4ac35fd6b5e0ac5cb2367784ad092d061cad95
+          feat/engine-search-0.6.3 40e8362b893fa1217fed62b7d689ba0e03eeef27
+          feat/feedback-usage-advisor-0.5.5 f4ab3dd06dfdc73a93ed068883515a467eacde64
+          feat/local-drawer-0.4.4 13119aef45c932e4778b8c01ade5647eeaf09429
+          feat/local-tester-registration-0.5.4 0443a9f0ad12b2cb018b3cb2399d5c8aab255076
+          feat/office-attachments-issue-16 d55cffc455744b6f3376f99db4d6467e0afe2d38
+          feat/pwa-brand-0.4.5 41891212233e91022ef675e93e347fb7593827c1
+          feat/reuse-foundation-0.4.2 85b47034f4e09933b0670d2e1ca990df6e9acf30
+          feat/safe-deploy-0.4.3 47a7925b21be5112f2df24b7149121bb7d31d515
+          feat/shared-context-history-0.6.0 691f1894e20eaef0c16f659d5dd7dba77af1f35c
+          feat/shared-dialogue-process-0.5.11 2fc573fade7f25595db52b32dfad067ddccfa1e4
+          feat/shared-search-0.6.1 4b0b8a4eb31357058fb8e014f5bd973c15bd497a
+          feature/advisor-customer-need-and-choices fab05a159f0ed158229fcc2e0a96e804352387d2
+          fix/advisor-balanced-sources-0.5.10 a4c482bbf1b4f7b2c29c70ff126b3840a6ce643f
+          fix/advisor-commerce-relevance-0.5.9 9750112b6dd604b4ac5136dd382c3f0a457132d6
+          fix/advisor-neutral-theme-0.2.3 88ae18271962c6d0af7a7742f7e8f678b5fa56a2
+          fix/mobile-pwa-0.4.6 2e6e8af0242ec8956fdbf178b72d2ee47cb6dc90
+          fix/search-grounding-and-advisor-errors cd5c779478006743c1b45327d5eadf9c20ee8c35
+          fix/simple-chat-automatic-search 2183dbdc68f10c6d69d789e393e3a7763ef4793a
+          fix/unified-account-credit-navigation-20261208 34060e4777167a711b6245d52e00b04b793348ed
+          p0/chat-billing-ui-20261207 7011fe9e59149fc5f068f40ed73ff65b015f3d9e
+          AUDITED_REFS
