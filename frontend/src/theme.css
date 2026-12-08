@@ -146,3 +146,12 @@ html[data-advisor-frame],html[data-advisor-frame] body,html[data-advisor-frame] 
 .fc-advisor .fc-advisor-scroll:disabled{display:none}
 @media(max-height:400px){.fc-advisor .fc-header{min-height:40px;padding-block:4px;gap:4px}.fc-advisor .fc-advisor-composer-footer{padding-block:5px}.fc-advisor .fc-advisor-composer-footer>p{font-size:9px}.fc-advisor .fc-viewport{padding-top:6px}.fc-advisor .fc-welcome{padding-block:0}}
 }
+
+/* Standalone account controls only. Advisor and embed retain their own UI. */
+.fc-account-controls{padding-bottom:max(4px,env(safe-area-inset-bottom))}
+.fc-account-controls a,.fc-account-controls button{display:flex;align-items:center;gap:8px;min-width:0;width:100%;text-align:left;text-decoration:none}
+.fc-account-controls form{margin:0}.fc-account-controls button{border:0;background:transparent;color:inherit;padding:8px;font-size:inherit;border-radius:8px}
+.fc-account-controls button:hover{background:#35462e}.fc-account-controls .fc-account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc-account-controls .fc-credit-link{color:#c6e679}.fc-credit-link small{margin-left:5px;font-size:10px}
+.fc-settings-wrap{position:relative;flex:0 0 auto}.fc-settings-menu{position:absolute;right:0;top:100%;min-width:138px;z-index:45;background:#fff;border:1px solid #dfe6d6;border-radius:9px;box-shadow:0 5px 15px #0002;padding:4px}
+.fc-settings-menu a{display:block;padding:8px 10px;text-decoration:none;color:#17251a;font-size:13px;border-radius:6px}.fc-settings-menu a:hover{background:#eff4e8}

@@ -1,5 +1,6 @@
 export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
 export type SourceCard={type:"product"|"post"|"page";title:string;url:string;image?:string;excerpt?:string;price?:string;in_stock?:boolean;source_origin:string;source_kind?:"core"|"web"|"directory";source_date?:string};
+export type Credit = {state:"ready"|"unlinked"|"unavailable";credits?:number;billing_enabled?:boolean};
 export type Config = {initial?:{conversations:Thread[];latest:Detail|null};isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
@@ -50,7 +51,8 @@ export function makeApi(config:Config) {
       if(!res.ok)throw Error("Přílohu nelze stáhnout.");
       const url=URL.createObjectURL(await res.blob());const link=document.createElement("a");link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     },
-    status:()=>request<{engine_ok:boolean;authorization_verified:boolean;credits_verified:boolean}>("/api/status"),
+    status:()=>request<{engine_ok:boolean;authorization_verified:boolean;credits_verified:boolean;credit?:Credit|null}>("/api/status"),
+    credits:()=>request<{credit:Credit|null}>("/api/account/credits"),
     checkContext:()=>request("/api/context"),
     claimGuest:()=>request<{moved:number}>("/api/advisor/claim",{method:"POST",body:JSON.stringify({confirmed:true})}),
   };

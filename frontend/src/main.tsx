@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,Brain,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText} from "lucide-react";
-import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment} from "./api";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,UserRound,Wallet,LogOut,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText} from "lucide-react";
+import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment,type Credit} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
 import "./theme.css";
@@ -124,6 +124,8 @@ function App(){
   const [mobileOpen,setMobileOpen]=useState(false);
   const [collapsed,setCollapsed]=useState(false);
   const [status,setStatus]=useState<"checking"|"online"|"offline"|"unverified">("checking");
+  const [credit,setCredit]=useState<Credit|null>(null);
+  const [settingsOpen,setSettingsOpen]=useState(false);
   const [revoked,setRevoked]=useState(false);
   const [canClaim,setCanClaim]=useState(Boolean(config.canClaimGuest));
   const [epoch,setEpoch]=useState(0);
@@ -149,10 +151,19 @@ function App(){
         active.current=next;remember(next);setId(next);setMessages(next&&config.initial.latest?config.initial.latest.messages.map(toMessage):[]);setLoading(false);
       }else void select(next,!!saved?.archived);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
     if(config.advisor&&config.initial)setStatus("online");
-    else api.status().then(s=>{if(live)setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");}).catch(()=>{if(live)setStatus("offline");});
+    else api.status().then(s=>{if(live){setStatus(s.engine_ok?(s.authorization_verified?"online":"unverified"):"offline");if(!embedded&&!localPanel)setCredit(s.credit||null);}}).catch(()=>{if(live)setStatus("offline");});
     // PWA registration and update lifecycle are owned by the shared top-level helper.
     return()=>{live=false;};
   },[select]);
+  const creditRefresh=useRef(false);
+  useEffect(()=>{
+    if(embedded||localPanel||busy){if(busy)creditRefresh.current=true;return;}
+    let live=true;
+    const update=()=>{void api.credits().then(x=>{if(live)setCredit(x.credit);}).catch(()=>{if(live)setCredit({state:"unavailable"});});};
+    if(creditRefresh.current)update();
+    window.addEventListener("focus",update);
+    return()=>{live=false;window.removeEventListener("focus",update);};
+  },[busy]);
   const initialRefresh=useRef(true);
   useEffect(()=>{if(initialRefresh.current){initialRefresh.current=false;if(config.initial)return;}const timer=window.setTimeout(()=>{void refresh().catch(e=>setError(String(e)));},250);return()=>window.clearTimeout(timer);},[refresh]);
   useEffect(()=>{
@@ -251,17 +262,20 @@ function App(){
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
       <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
-      {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button><a className="fc-user-name" href="/account/profile">{config.displayName}</a></div>}
+      {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button> </div>}
       <button className="fc-nav" disabled={busy||loading} onClick={newChat}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
-      {!embedded&&!localPanel&&<nav className="fc-account"><a href="/account/personality"><Settings size={17}/> Osobnost</a><a href="/account/memory"><Brain size={17}/> Paměť</a>{config.isAdmin&&<a href="/admin"><Shield size={17}/> Superadmin</a>}</nav>}
+      {!embedded&&!localPanel&&<nav className="fc-account fc-account-controls" aria-label="Můj účet"><a href="/account/profile" title="Můj účet"><UserRound size={17}/><span className="fc-account-name">{config.displayName||"Můj účet"}</span></a>
+      {credit?.state==="ready"&&typeof credit.credits==="number"?<a className="fc-credit-link" href="https://aiengine.freshcrackers.cz/account/login?next=%2Faccount%23buy-credits" target="_blank" rel="noopener noreferrer" title="Dobít kredity"><Wallet size={17}/><span>{credit.credits.toLocaleString("cs-CZ",{maximumFractionDigits:2})} kr. <small>Dobít</small></span></a>:<a href="/account/profile"><Wallet size={17}/>{credit?.state==="unlinked"?"Propojit účet":credit?.state==="unavailable"?"Kredit nedostupný":"Kredity"}</a>}
+      {config.isAdmin&&<a href="/admin"><Shield size={17}/> Superadmin</a>}<form method="post" action="/account/logout"><input type="hidden" name="csrf" value={config.csrf}/><button type="submit"><LogOut size={17}/> Odhlásit se</button></form></nav>}
     </aside>
     <main className="fc-main">
       <header className="fc-header">
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
         <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
         <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
+        {!embedded&&!localPanel&&<div className="fc-settings-wrap"><button type="button" className="fc-icon" aria-label="Nastavení" title="Nastavení" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(v=>!v)}><Settings size={21}/></button>{settingsOpen&&<div className="fc-settings-menu" onKeyDown={e=>{if(e.key==="Escape")setSettingsOpen(false);}}><a href="/account/personality">Osobnost</a><a href="/account/memory">Paměť</a></div>}</div>}
         <button type="button" className="fc-icon fc-new-chat" aria-label="Nový chat" title="Nový chat" disabled={busy||loading} onClick={newChat}><SquarePen size={21}/></button>
         <ExportMenu id={id} messages={messages} disabled={busy||loading} onError={setError}/>
       </header>

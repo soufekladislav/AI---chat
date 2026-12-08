@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.8"
+APP_VERSION = "0.6.9"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -50,7 +50,7 @@ import chat_advisor
 import chat_search
 from chat_dialogue import chat_instruction, context_bundle
 import chat_attachments as attachment_service
-from chat_auth import bp as account_bp, login_required, admin_required, csrf_required, token
+from chat_auth import bp as account_bp, login_required, admin_required, csrf_required, token, credit_summary
 
 app = Flask(__name__)
 secret = os.getenv("CHAT_SESSION_SECRET", "")
@@ -432,8 +432,9 @@ def api_status():
             verified=check.is_success
         except Exception:
             pass
+    credit=credit_summary(g.user) if verified and not getattr(g,'chat_scope','') else None
     return jsonify({"ok": True, "engine_ok": engine_ok, "engine_key_configured":bool(ENGINE_API_KEY),
-                    "authorization_verified":verified,"credits_verified":False})
+                    "authorization_verified":verified,"credits_verified":bool(credit and credit.get('state')=='ready' and credit.get('billing_enabled')),"credit":credit})
 
 
 @app.get("/api/conversations")
