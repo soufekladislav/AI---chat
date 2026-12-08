@@ -253,10 +253,63 @@ function fa_registration_url(){
     return get_option('users_can_register')?fa_url(wp_registration_url()):'';
 }
 function fa_search_terms($text){
-    $text=mb_strtolower(fa_safe_text($text,600));
+    $text=mb_strtolower(remove_accents(fa_safe_text($text,600)));
     $terms=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);
-    $stop=array('ahoj','cau','čau','dobrý','den','měl','mít','sebou','sebe','klukama','chtel','jak','jsou','jsem','pro','kde','které','který','můžeš','prosím','nějaké','informace','vyhledej','najdi','chci','webu','tomto','máte','máma','about','what','the','and','něco','potřebuji','chtěl','bych','mohu','mám','ano','díky');
-    return array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true);})));
+    $stop=array('ahoj','cau','dobry','den','mel','mit','sebou','sebe','klukama','chtel','chtela','jak','jsou','jsem','pro','kde','ktere','ktery','muzes','prosim','nejake','informace','vyhledej','najdi','chci','webu','tomto','mate','mama','about','what','the','and','neco','potrebuji','potrebuju','potreboval','bych','mohu','mam','ano','diky','nekoho','nekomu','predat','sverit','praci','prace','delam','delat','proste','bude','jen','pouze','vim','kdo','hledam','shanim','konkretne','rada','poradit','misto','toto','tohle','nepotrebuji','nechci');
+    return array_values(array_unique(array_filter($terms,function($term)use($stop){return mb_strlen($term)>=3&&!in_array($term,$stop,true); })));
+}
+function fa_search_stem($word){
+    $word=mb_strtolower(remove_accents($word));
+    $n=mb_strlen($word);
+    // Bounded prefix recall for inflected words, independent of catalogue sector.
+    return $n>=7?mb_substr($word,0,5):($n>=4?mb_substr($word,0,3):$word);
+}
+function fa_search_stems($words){
+    return array_values(array_unique(array_map('fa_search_stem',$words)));
+}
+function fa_catalog_intent($message){
+    $text=mb_strtolower(remove_accents($message));
+    return (bool)preg_match('/\b(?:koup\w*|objedn\w*|shanim|hledam|produkt\w*|nabidk\w*|cen\w*|darek|darky|(?:potrebuji|potrebuju|chci|chtel bych|hledam|shanim)\s+(?:\w+\s+){0,4}(?:nekoho|nekomu|specialist\w*|firmu|dodavatel\w*|cloveka|pracovnik\w*|externi kapacitu))\b/u',$text);
+}
+function fa_context_search($message,$history,$name,$scenarios){
+    $words=array_values(array_diff(fa_search_terms($message),fa_search_terms($name)));
+    $current=fa_search_stems($words);
+    $normalized=mb_strtolower(remove_accents($message));
+    $refine=(bool)preg_match('/\b(?:vim co delam|jen potrebuji|jen potrebuju|jen chci|konkretne|rozpocet|radeji|spise|posli odkaz|tohle uz mam|i okoli|pouze realizaci)\b/u',$normalized);
+    $catalog=fa_catalog_intent($message);
+    $context=array();
+    // Only prior user turns, never assistant-generated product claims. A new
+    // unrelated substantive topic stops inheritance; current subject stays first.
+    foreach(array_reverse(array_slice($history,-10)) as $previous){
+        if(($previous['role']??'')!=='user'||!is_string($previous['content']??null))continue;
+        $prior=$previous['content'];
+        $priorwords=array_values(array_diff(fa_search_terms($prior),fa_search_terms($name)));
+        if(!$priorwords)continue;
+        if(!array_intersect($current,fa_search_stems($priorwords))&&!$refine&&count($words)>1)break;
+        $context=$priorwords;
+        $catalog=$catalog||fa_catalog_intent($prior);
+        break;
+    }
+    $aliases=fa_scenario_search_terms($scenarios,$message);
+    if($context&&!$aliases){
+        // Alias triggers can survive a genuine continuation.
+        $aliases=fa_scenario_search_terms($scenarios,implode(' ',$context));
+    }
+    // Scenario hints remain optional; current user and inherited subject are ranked
+    // before noise from generic verbs. Do not query all catalogue products blindly.
+    $all=array_slice(array_values(array_unique(array_merge($words,$context))),0,12);
+    $query=array_slice(array_values(array_unique(array_merge($aliases,fa_search_stems($all)))),0,5);
+    return array('words'=>$all,'query'=>$query,'aliases'=>$aliases,'catalog'=>$catalog);
+}
+function fa_match_score($value,$words,$weight){
+    $tokens=fa_search_terms($value);
+    $stems=fa_search_stems($tokens);
+    $score=0;
+    foreach(array_unique($words) as $word){
+        if(in_array($word,$tokens,true))$score+=2*$weight;
+        elseif(in_array(fa_search_stem($word),$stems,true))$score+=$weight;
+    }
+    return $score;
 }
 // Optional per-site scenario aliases: "vandr, kempování: advice | hledat: batoh, spacák".
 function fa_scenario_search_terms($scenarios,$message){
@@ -275,13 +328,13 @@ function fa_scenario_search_terms($scenarios,$message){
     }
     return array_slice(array_values(array_unique($result)),0,3);
 }
-function fa_balanced_sources($items,$limit=8){
+function fa_balanced_sources($items,$limit=8,$product_first=false){
     $products=array();$editorial=array();
     foreach($items as $item){
         if($item['data']['type']==='product')$products[]=$item['data'];else $editorial[]=$item['data'];
     }
-    $result=array();
-    // Alternate independently ranked groups; never fill with unrelated inventory.
+    $result=$product_first?array_splice($products,0,min(5,$limit)):array();
+    // Give real service/product requests enough catalogue choices; mixed questions alternate.
     while(count($result)<$limit&&($products||$editorial)){
         if($products&&count($result)<$limit)$result[]=array_shift($products);
         if($editorial&&count($result)<$limit)$result[]=array_shift($editorial);
@@ -298,25 +351,15 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     $site=array('name'=>fa_safe_text(get_bloginfo('name'),180),'description'=>fa_safe_text(get_bloginfo('description'),400),'url'=>fa_origin().'/','language'=>fa_safe_text(get_bloginfo('language'),20));
     $args=array('post_type'=>array('post','page','product'),'post_status'=>'publish','has_password'=>false,'suppress_filters'=>false);
     $posts=array();$page=null;
-    $words=fa_search_terms($message);
-    $name_words=fa_search_terms($s['name']);
-    $words=array_values(array_diff($words,$name_words));
-    $aliases=fa_scenario_search_terms($s['scenarios'],$message);
-    if(count($words)<3){
-        foreach(array_reverse(array_slice($history,-6)) as $previous){
-            if(($previous['role']??'')==='user'&&is_string($previous['content']??null)){
-                $words=array_values(array_unique(array_merge($words,fa_search_terms($previous['content']))));
-                break;
-            }
-        }
-    }
-    $words=array_slice(array_values(array_unique(array_merge($aliases,$words))),0,12);
+    $retrieval=fa_context_search($message,$history,$s['name'],$s['scenarios']);
+    $words=array_values(array_unique(array_merge($retrieval['aliases'],$retrieval['words'])));
+    $query_terms=$retrieval['query'];
     if($ids)$posts=get_posts(array_merge($args,array('post__in'=>$ids,'numberposts'=>250)));
     if($auto){
         // Search the entire public WP catalogue, not a recently exported slice.
         // Bound results per query; search products separately so blog hits cannot crowd them out.
         $types=array('post','page','product');
-        foreach(array_slice($words,0,5) as $term){
+        foreach($query_terms as $term){
             foreach($types as $type){
                 $posts=array_merge($posts,get_posts(array_merge($args,array('post_type'=>$type,'s'=>$term,'numberposts'=>12,'orderby'=>'relevance'))));
             }
@@ -344,18 +387,18 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
     foreach($posts as $post){
         if(isset($seen[$post->ID]))continue;$seen[$post->ID]=true;
         $row=fa_source_row($post);if(!$row)continue;
-        $score=0;$title=mb_strtolower($row['title']);$hay=mb_strtolower($row['excerpt']);
-        foreach(array_slice(array_unique($words),0,25) as $word)if(mb_strlen($word)>=3){
-            if(mb_strpos($title,$word)!==false)$score+=3;
-            if(mb_strpos($hay,$word)!==false)$score++;
-        }
+        $score=fa_match_score($row['title'],$words,4)+fa_match_score($row['excerpt'],$words,2);
+        // Score the public full description too; short product excerpts often
+        // omit the exact customer's wording. The response remains byte bounded.
+        $body=wp_strip_all_tags(strip_shortcodes($post->post_content));
+        $score+=fa_match_score(mb_substr($body,0,3000),$words,1);
         if($post->post_type==='product'){
             $product=wc_get_product($post->ID);
-            $sku=mb_strtolower((string)$product->get_sku());
+            $sku=mb_strtolower(remove_accents((string)$product->get_sku()));
             $terms=wp_get_post_terms($post->ID,fa_product_taxonomies(),array('fields'=>'names'));
-            $tax=is_wp_error($terms)?'':mb_strtolower(implode(' ',$terms));
-            $attributes=mb_strtolower(remove_accents($row['attributes']??''));
-            foreach($words as $word){if($sku&&mb_strpos($sku,$word)!==false)$score+=8;if(mb_strpos($tax,$word)!==false)$score+=3;if(mb_strpos($attributes,remove_accents($word))!==false)$score+=5;}
+            $tax=is_wp_error($terms)?'':implode(' ',$terms);
+            $score+=fa_match_score($tax,$words,3)+fa_match_score($row['attributes']??'',$words,5);
+            foreach($words as $word)if($sku&&mb_strpos($sku,$word)!==false)$score+=8;
         }
         if((int)$post->ID===$page_id)$score+=4;
         if(in_array((int)$post->ID,$ids,true)&&$post->post_type==='page'&&count($guide)<12)
@@ -363,7 +406,7 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
         if($score>0||(!$auto&&in_array((int)$post->ID,$ids,true)))$items[]=array('score'=>$score,'data'=>$row);
     }
     usort($items,function($a,$b){return $b['score']<=>$a['score'];});
-    $sources=fa_balanced_sources($items,8);
+    $sources=fa_balanced_sources($items,8,$retrieval['catalog']);
     foreach($sources as &$source)$source['excerpt']=fa_safe_text($source['excerpt'],480);unset($source);
     $out=array('site'=>$site,'page'=>$page,'sources'=>$sources,'guide'=>$guide,'visitor'=>array('kind'=>$actor_kind,'login_url'=>$actor_kind==='guest'?fa_login_url():'','registration_enabled'=>$actor_kind==='guest'&&!!fa_registration_url(),'registration_url'=>$actor_kind==='guest'?fa_registration_url():''),'source_mode'=>$auto?'public':'selected','note'=>$sources?'Vybrané veřejné zdroje, načtené při dotazu.':'Obsahové zdroje nejsou nastavené; základní identita webu je dostupná.');
     // Keep payload below the central byte cap even for non-ASCII text.

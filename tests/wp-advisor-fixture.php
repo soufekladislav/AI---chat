@@ -39,6 +39,17 @@ for($i=0;$i<12;$i++)$test_items[]=array('score'=>50-$i,'data'=>array('type'=>'po
 for($i=0;$i<6;$i++)$test_items[]=array('score'=>10-$i,'data'=>array('type'=>'product','title'=>'Product '.$i));
 $balanced=fa_balanced_sources($test_items,8);
 if(array_count_values(array_column($balanced,'type'))!==array('product'=>4,'post'=>4))throw new RuntimeException('balanced source ranking failed');
+
+$need=fa_context_search('Potřebuji někomu předat práci na sociálních sítích.',array(),'Test Paja','');
+if(!$need['catalog']||!in_array('socia',$need['query'],true)||!in_array('sit',$need['query'],true))throw new RuntimeException('service need retrieval failed');
+$follow=fa_context_search('Vím co dělám, jen potřebuji někoho, kdo prostě bude dělat sítě.',array(array('role'=>'user','content'=>'Potřebuji někomu předat práci na sociálních sítích.')),'Test Paja','');
+if(!$follow['catalog']||!in_array('socia',$follow['query'],true)||!in_array('sit',$follow['query'],true))throw new RuntimeException('service continuation retrieval failed');
+if(fa_match_score('Akvizice přes obsah a sociální sítě',$follow['words'],4)<=fa_match_score('Strategie firmy a práce specialisty',$follow['words'],4))throw new RuntimeException('service ranking failed');
+$other=fa_context_search('Kde je nejbližší plavecký bazén?',array(array('role'=>'user','content'=>'Potřebuji někomu předat práci na sociálních sítích.')),'Test Paja','');
+if(in_array('socia',$other['query'],true))throw new RuntimeException('unrelated topic inherited');
+$prioritized=fa_balanced_sources($test_items,8,true);
+if(array_count_values(array_column($prioritized,'type'))!==array('product'=>5,'post'=>3))throw new RuntimeException('catalogue choice priority failed');
+
 $default_button=do_shortcode('[fresh_advisor_button label="Najít cestu"]');
 if(strpos($default_button,'data-fresh-advisor-open')===false||strpos($default_button,'Najít cestu')===false||strpos($default_button,'type="button"')===false)throw new RuntimeException('shortcode default failed');
 $original=fa_settings();
