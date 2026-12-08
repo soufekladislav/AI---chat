@@ -10,5 +10,5 @@ archive=target/"fresh-advisor.zip"
 with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
     for name in ("fresh-advisor.php","bridge.js","updater.php","readme.txt"):
         z.write(source/name,"fresh-advisor/"+name)
-manifest={"version":version,"download_url":"https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-advisor/fresh-advisor.zip","sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),"product_url":"https://www.freshcrackers.cz/","requires":"6.2","requires_php":"7.4","description":"Fresh Advisor – webový AI poradce.","changelog":version+" – společná volba služeb a produktů, kontext hledání a diagnostické ID úlohy."}
+manifest={"version":version,"download_url":"https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-advisor/fresh-advisor.zip","sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),"product_url":"https://www.freshcrackers.cz/","requires":"6.2","requires_php":"7.4","description":"Fresh Advisor – webový AI poradce.","changelog":version+" – diagnostický testovací režim pro správce webu."}
 (target/"update.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")

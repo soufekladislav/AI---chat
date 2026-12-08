@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.12
+ * Version: 0.2.13
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.12');
+define('FA_VERSION','0.2.13');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -525,6 +525,10 @@ function fa_rpc(){
         $id=$data['conversation_id']??'';$rid=$data['request_id']??'';$message=$data['message']??'';
         if(!fa_uuid($id)||!fa_uuid($rid)||!is_string($message)||!trim($message)||mb_strlen($message)>4000)fa_fail('Neplatná zpráva.');
         $message=trim($message);
+        $diagnostic_test=false;
+        if($actor['kind']==='member'&&current_user_can('manage_options')&&strpos($message,'/diag ')===0&&trim(substr($message,6))!==''){
+            $message=trim(substr($message,6));$diagnostic_test=true;
+        }
         if($wpdb->query('START TRANSACTION')===false)fa_fail('Historie není dostupná.',503);
         $row=fa_get_thread($id,$actor,true);
         if(!$row||$row['archived']||$row['pending']){$wpdb->query('ROLLBACK');fa_fail('Rozhovor není dostupný nebo se již zpracovává.',409);}
@@ -537,7 +541,7 @@ function fa_rpc(){
         if($wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>$rid,'title'=>$title,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash']))===false){$wpdb->query('ROLLBACK');fa_fail('Požadavek nelze bezpečně uložit.',503);}
         if($wpdb->query('COMMIT')===false)fa_fail('Uložení požadavku nebylo potvrzeno.',503);
         $settings=fa_settings();
-        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'history'=>fa_history_context($history_before),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0),$history_before,$actor['kind']),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
+        $payload=array_merge(fa_site_payload(),array('request_id'=>$rid,'actor_hash'=>$actor['hash'],'actor_kind'=>$actor['kind'],'engine_key'=>fa_engine_key(),'message'=>$message,'diagnostic_test'=>$diagnostic_test,'diagnostic_thread_id'=>$diagnostic_test?$id:null,'history'=>fa_history_context($history_before),'knowledge'=>fa_knowledge($message,absint($input['page_id']??0),$history_before,$actor['kind']),'advisor'=>array('name'=>$settings['name'],'tone'=>$settings['tone'],'instruction'=>$settings['instruction'],'scenarios'=>$settings['scenarios'],'web_search'=>!empty($settings['web_search']))));
         // No paid call is retried automatically, even if the HTTP response is lost.
         $remote=fa_remote('/v2/advisor/run',$payload,fa_pair()['secret'],115);
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);

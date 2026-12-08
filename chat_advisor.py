@@ -293,6 +293,8 @@ def register_routes(app):
             "quality":"economy","prompt":prompt,"max_output_tokens":900,"max_cost_usd":slot/1000000,
             "context":{"system_instruction":instruction[:3900],"conversation":recent,"working_context":working,
             "application_context":knowledge,"public_search":public_search,"channel":"fresh-advisor","chat_request_id":d["request_id"]}}
+        if d.get("diagnostic_test") is True and d["actor_kind"]=="member":
+            payload["context"]["diagnostic_test"]=True
         if public_search["internet_configured"]:
             payload["operation"]="chat.auto"
             payload["input_data"]={"request_id":d["request_id"],"web_search":True}
@@ -326,7 +328,10 @@ def register_routes(app):
             public_search=chat_search.merge_engine_sources(public_search,result)
             reply,web_cards=chat_search.render_results(public_search,reply,fallback=not local_cards and public_search["search_requested"],limit=max(0,4-len(local_cards)))
             reply=chat_search.disclose_unavailable(public_search,reply)
-            return jsonify(ok=True,reply=reply,cards=(local_cards+web_cards)[:4],run_id=bounded(result.get("job_id") or result.get("run_id"),80))
+            cards=(local_cards+web_cards)[:4]
+            import chat_diagnostics
+            chat_diagnostics.record("fresh-advisor",d["request_id"],result,reply,cards,site_id=site["id"],test=d.get("diagnostic_test") is True and d["actor_kind"]=="member",prompt=prompt,public_search=public_search,knowledge=knowledge,thread_id=d.get("diagnostic_thread_id"))
+            return jsonify(ok=True,reply=reply,cards=cards,run_id=bounded(result.get("job_id") or result.get("run_id"),80))
         except Exception as exc:
             current_app.logger.warning("Advisor request unconfirmed: site=%s request=%s error_type=%s",site["id"],d["request_id"],type(exc).__name__)
             finish(site,d,"unknown",result if isinstance(result,dict) else None)
