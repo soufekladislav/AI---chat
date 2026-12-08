@@ -6,8 +6,10 @@ import chat_connector as connector
 
 class ConnectorTests(unittest.TestCase):
     def setUp(self):
-        chat.app.config.update(TESTING=True)
+        chat.app.config.update(TESTING=True,SECRET_KEY='test-host-encryption-key-with-at-least-32-characters')
         self.client=chat.app.test_client()
+        self.row_patch=patch.object(connector,'host_row',return_value=None)
+        self.row_patch.start();self.addCleanup(self.row_patch.stop)
         self.host={'origin':'https://ema.example.test','secret':'x'*40,'name':'Ema'}
     def test_unregistered_disabled(self):
         with patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':'{}'}):
@@ -30,3 +32,18 @@ class ConnectorTests(unittest.TestCase):
         with patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({'ema':self.host})}),patch.object(connector,'identity',return_value=None):
             data={'app_code':'ema','origin':self.host['origin'],'external_user_id':'1','host_session_ref':'session-1','nonce':'a'*32}
             self.assertEqual(self.client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+self.host['secret']}).status_code,403)
+
+    def test_db_host_and_disabled_override(self):
+        with chat.app.app_context():
+            encrypted=connector.cipher().encrypt(b'z'*40).decode()
+        row={'enabled':1,'origin':'https://hub.freshcrackers.cz','name':'Ema','secret_cipher':encrypted}
+        with patch.object(connector,'host_row',return_value=row):
+            response=self.client.get('/embed?app=ema')
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['Content-Security-Policy'],'frame-ancestors https://hub.freshcrackers.cz')
+            self.assertNotIn(b'z'*40,response.data)
+        with patch.object(connector,'host_row',return_value=dict(row,enabled=0)),patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({'ema':self.host})}):
+            self.assertEqual(self.client.get('/embed?app=ema').status_code,403)
+    def test_admin_requires_login_and_invalid_pair_fails(self):
+        self.assertIn(self.client.get('/admin/apps').status_code,(302,303))
+        self.assertEqual(self.client.post('/v1/embed/pair',json={'app_code':'ema'}).status_code,403)

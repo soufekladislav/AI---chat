@@ -7,3 +7,5 @@ Pillow>=11.3,<13
 python-docx>=1.2,<2
 openpyxl>=3.1,<4
 defusedxml>=0.7,<1
+
+cryptography>=44,<49

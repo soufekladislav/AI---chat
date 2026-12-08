@@ -70,7 +70,9 @@ def directory():
                           (secret_hash IS NOT NULL AND engine_hash IS NOT NULL) AS paired
                           FROM chat_advisor_sites ORDER BY origin LIMIT 500""")
     config=chat_search.settings()
-    return {"sites":[{"id":r["id"],"origin":public_url(r["origin"]),"name":test_text(r["name"],120),
+    hosts=store.fetchall("SELECT app_code,origin,name,enabled,connected_at,(secret_cipher IS NOT NULL) AS paired FROM chat_embed_hosts ORDER BY app_code LIMIT 100")
+    return {"worker_hosts":[{"app":r["app_code"],"origin":public_url(r["origin"]),"name":test_text(r["name"],120),"enabled":bool(r["enabled"]),"paired":bool(r["paired"]),"connected_at":_date(r["connected_at"])} for r in hosts],
+            "sites":[{"id":r["id"],"origin":public_url(r["origin"]),"name":test_text(r["name"],120),
                       "enabled":bool(r["enabled"]),"paired":bool(r["paired"]),
                       "connected_at":_date(r["connected_at"]),"last_seen":_date(r["last_seen"])} for r in rows],
             "public_sources":[{"name":test_text(s.get("name"),120),"origin":public_url(s.get("origin")),
