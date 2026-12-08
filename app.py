@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.10"
+APP_VERSION = "0.6.11"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -47,6 +47,7 @@ import chat_store as store
 import personality as personas
 import chat_connector as connector
 import chat_advisor
+import chat_diagnostics
 import chat_search
 from chat_dialogue import chat_instruction, context_bundle
 import chat_attachments as attachment_service
@@ -178,6 +179,33 @@ def engine_usage_directory():
     return jsonify(ok=True,users=[dict(chat_user_id=int(r['id']),
         fresh_user_id=int(r['fresh_user_id']) if r['fresh_user_id'] else None,
         account_kind='central' if r['fresh_user_id'] else 'local',display_name=r['display_name'],email=r['email']) for r in rows])
+
+
+@app.get('/internal/engine/diagnostics')
+def engine_diagnostics():
+    # The existing dedicated Engine reporting credential, never public/Engine API key.
+    key=request.headers.get("Authorization","")
+    if len(CHAT_REPORTING_SECRET)<32 or not hmac.compare_digest(key,"Bearer "+CHAT_REPORTING_SECRET):
+        return jsonify(ok=False,error="Unauthorized"),401
+    section=request.args.get("section","connections")
+    source=request.args.get("source","")
+    job_id=request.args.get("job_id","")
+    if source not in ("","fresh-chat","fresh-advisor") or (job_id and not chat_diagnostics.identifier(job_id)):
+        return jsonify(ok=False,error="Invalid filter"),400
+    try:
+        limit=max(1,min(50,int(request.args.get("limit",30))))
+        offset=max(0,min(10000,int(request.args.get("offset",0))))
+        if section=="connections":data=chat_diagnostics.directory()
+        elif section=="advisor_runs":data=chat_diagnostics.advisor_runs(source,limit,offset)
+        elif section in ("events","tests","job"):
+            include=request.args.get("include_test")=="1"
+            if section=="tests" and not include:return jsonify(ok=False,error="Test scope required"),403
+            data=chat_diagnostics.events(section,source,job_id,limit,offset,include)
+        else:return jsonify(ok=False,error="Unknown section"),400
+        return jsonify(ok=True,version=APP_VERSION,**data)
+    except (ValueError,TypeError):return jsonify(ok=False,error="Invalid filter"),400
+    except Exception:
+        return jsonify(ok=False,error="Diagnostics unavailable"),503
 
 
 @app.after_request
@@ -540,6 +568,7 @@ def api_chat():
     message=str(data.get('message','')).strip()
     conversation_id=str(data.get('conversation_id',''))
     files=request.files.getlist('attachments') if multipart else []
+    message,diagnostic_test=chat_diagnostics.mark_test(message,g.user.get('role')=='admin' and not g.chat_scope and not files and not request.headers.get('X-Fresh-Chat-Page'))
     if not message and files:message='Zpracuj přiložené soubory.'
     if not message: return jsonify(ok=False,error="Napiš zprávu."),400
     if len(message)>12000: return jsonify(ok=False,error="Zpráva je příliš dlouhá."),400
@@ -653,6 +682,7 @@ def api_chat():
             # Recheck after a potentially long AI call, before publishing any result.
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
+        chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search)
         return jsonify(response)
     except EngineBillingRejected as exc:
         # Engine explicitly declined before any paid provider call. Do not retry

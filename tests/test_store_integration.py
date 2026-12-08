@@ -176,3 +176,23 @@ class ConversationShareTests(unittest.TestCase):
         finally:
             with store.transaction() as cur:
                 for uid in users:cur.execute("DELETE FROM chat_users WHERE id=%s",(uid,))
+
+
+@unittest.skipUnless(os.getenv('CHAT_TEST_MARIADB')=='1','CI disposable MariaDB only')
+class DiagnosticsStoreTests(unittest.TestCase):
+    def test_test_text_explicit_and_bounded(self):
+        import chat_diagnostics as d
+        import chat_migrations
+        chat_migrations.migrate()
+        one,two=str(uuid.uuid4()),str(uuid.uuid4())
+        d.record("fresh-chat",one,{},"ORDINARY_PRIVATE_ANSWER",[],prompt="ORDINARY_PRIVATE_PROMPT")
+        d.record("fresh-chat",two,{},"TEST_ANSWER",[],test=True,prompt="TEST_QUESTION")
+        try:
+            rows=d.events("events","fresh-chat",limit=50)
+            self.assertNotIn("ORDINARY_PRIVATE",json.dumps(rows))
+            self.assertNotIn("TEST_ANSWER",json.dumps(rows))
+            rows=d.events("tests","fresh-chat",limit=50,include_test=True)
+            self.assertIn("TEST_ANSWER",json.dumps(rows))
+            self.assertIn("TEST_QUESTION",json.dumps(rows))
+        finally:
+            with store.transaction() as cur:cur.execute("DELETE FROM chat_diagnostic_events WHERE request_id IN (%s,%s)",(one,two))

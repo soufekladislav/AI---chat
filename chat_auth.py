@@ -472,7 +472,7 @@ def admin_index():
         (SELECT COUNT(*) FROM chat_advisor_runs WHERE created_at>=UTC_DATE()) AS advisor_today,
         (SELECT COUNT(*) FROM chat_advisor_runs WHERE state IN ('pending','unknown')) AS advisor_unconfirmed
     """)
-    return render_template('admin_dashboard.html',stats=stats)
+    return render_template('admin_dashboard.html',stats=stats,diagnostic_url='https://aiengine.freshcrackers.cz/admin/diagnostics')
 
 
 @bp.post('/api/feedback')
