@@ -328,7 +328,7 @@ def register_routes(app):
             reply=chat_search.disclose_unavailable(public_search,reply)
             cards=(local_cards+web_cards)[:4]
             import chat_diagnostics
-            chat_diagnostics.record("fresh-advisor",d["request_id"],result,reply,cards,site_id=site["id"],test=d.get("diagnostic_test") is True and d["actor_kind"]=="member",prompt=prompt,public_search=public_search,knowledge=knowledge)
+            chat_diagnostics.record("fresh-advisor",d["request_id"],result,reply,cards,site_id=site["id"],test=d.get("diagnostic_test") is True and d["actor_kind"]=="member",prompt=prompt,public_search=public_search,knowledge=knowledge,thread_id=d.get("diagnostic_thread_id"))
             return jsonify(ok=True,reply=reply,cards=cards,run_id=bounded(result.get("job_id") or result.get("run_id"),80))
         except Exception as exc:
             current_app.logger.warning("Advisor request unconfirmed: site=%s request=%s error_type=%s",site["id"],d["request_id"],type(exc).__name__)

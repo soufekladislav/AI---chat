@@ -199,6 +199,7 @@ def engine_diagnostics():
         elif section=="advisor_runs":data=chat_diagnostics.advisor_runs(source,limit,offset)
         elif section in ("events","tests","job"):
             include=request.args.get("include_test")=="1"
+            if include:limit=min(limit,10)
             if section=="tests" and not include:return jsonify(ok=False,error="Test scope required"),403
             data=chat_diagnostics.events(section,source,job_id,limit,offset,include)
         else:return jsonify(ok=False,error="Unknown section"),400
@@ -682,7 +683,7 @@ def api_chat():
             # Recheck after a potentially long AI call, before publishing any result.
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
-        chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search)
+        chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search,thread_id=conversation_id)
         return jsonify(response)
     except EngineBillingRejected as exc:
         # Engine explicitly declined before any paid provider call. Do not retry

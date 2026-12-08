@@ -33,7 +33,7 @@ def mark_test(message,allowed):
         if text:return text,True
     return message,False
 
-def record(source,request_id,result,reply,cards,*,site_id="",test=False,prompt="",public_search=None,knowledge=None):
+def record(source,request_id,result,reply,cards,*,site_id="",test=False,prompt="",public_search=None,knowledge=None,thread_id=None):
     if source not in ("fresh-chat","fresh-advisor") or not identifier(request_id):return
     if source=="fresh-advisor" and not identifier(site_id):return
     public_search=public_search if isinstance(public_search,dict) else {}
@@ -46,7 +46,11 @@ def record(source,request_id,result,reply,cards,*,site_id="",test=False,prompt="
           "local_source_count":len(knowledge.get("sources") or []) if isinstance(knowledge.get("sources"),list) else 0,
           "test":bool(test)}
     if test:
-        body.update(prompt=test_text(prompt,4000),answer=test_text(reply,16000))
+        body.update(prompt=test_text(prompt,4000),answer=test_text(reply,16000),test_thread_id=identifier(thread_id))
+        # TEXT is byte-bounded in MariaDB, independent of character count.
+        if len(json.dumps(body,ensure_ascii=False).encode("utf-8"))>60000:
+            body["answer"]=body["answer"].encode("utf-8")[:42000].decode("utf-8","ignore")
+            body["answer_truncated"]=True
     try:
         with store.transaction() as cur:
             cur.execute("DELETE FROM chat_diagnostic_events WHERE created_at<UTC_TIMESTAMP()-INTERVAL 24 HOUR")
@@ -89,7 +93,7 @@ def events(section,source="",job_id="",limit=30,offset=0,include_test=False):
         try:body=json.loads(r["payload_json"])
         except (ValueError,TypeError):continue
         if not include_test or not body.get("test"):
-            body.pop("prompt",None);body.pop("answer",None)
+            body.pop("prompt",None);body.pop("answer",None);body.pop("test_thread_id",None)
         out.append({"source":r["source"],"site_id":r["site_id"] or None,"request_id":r["request_id"],"job_id":r["job_id"],"created_at":_date(r["created_at"]),**body})
     return {"events":out,"pagination":{"total":int(count),"limit":limit,"offset":offset,"next_offset":offset+limit if offset+limit<count else None}}
 
