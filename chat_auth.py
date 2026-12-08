@@ -13,6 +13,7 @@ from functools import wraps
 from urllib.parse import urlencode
 
 import httpx
+import click
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
@@ -26,6 +27,61 @@ WP_API=f'{FRESH_URL}/wp-json/fresh-account/v1'
 PUBLIC_ORIGIN=os.getenv('CHAT_PUBLIC_ORIGIN','https://chat.freshcrackers.cz').rstrip('/')
 PRIVACY_URL='https://www.freshcrackers.cz/ochrana-osobnich-udaju/'
 WP_ACCOUNT_URL='https://www.freshcrackers.cz/muj-ucet/'
+
+
+def unified_account_enabled():
+    return os.getenv('FRESH_CHAT_UNIFIED_ACCOUNTS','false').strip().lower() in ('1','true','yes','on')
+
+
+def engine_bootstrap(user):
+    """No passwords or email-based account merging. Engine verifies central ID."""
+    if not user.get('fresh_user_id'):
+        return 'needs_verification'
+    root=os.getenv('FRESH_ENGINE_URL','https://aiengine.freshcrackers.cz').rstrip('/')
+    key=os.getenv('FRESH_ENGINE_API_KEY','').strip()
+    if not root.startswith('https://') or not key:
+        return 'unavailable'
+    identity={'chat_user_id':int(user['id']),'fresh_user_id':int(user['fresh_user_id']),'account_kind':'central'}
+    try:
+        with httpx.Client(timeout=12.0,follow_redirects=False) as client:
+            response=client.post(root+'/v1/internal/chat/account/bootstrap',
+                json={'chat_identity':identity},headers={'Authorization':'Bearer '+key})
+        if response.status_code==409:
+            return 'conflict'
+        if response.status_code==403:
+            return 'needs_verification'
+        if response.status_code==200 and response.json().get('ok') is True:
+            return 'linked'
+    except Exception:
+        pass
+    return 'unavailable'
+
+
+def provision_after_login(uid, fresh_id):
+    if not unified_account_enabled():
+        return
+    state=engine_bootstrap({'id':uid,'fresh_user_id':fresh_id})
+    if state!='linked':
+        flash('Propojení s AI Engine ještě není potvrzené. Zkontroluj Můj účet a zkus propojení znovu.', 'warning')
+
+
+@bp.cli.command('migrate-engine-accounts')
+@click.option('--apply',is_flag=True,help='Actually provision already verified central accounts.')
+def migrate_engine_accounts(apply):
+    """Idempotent migration, read-only by default; no emails/passwords in output."""
+    rows=store.fetchall('SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 ORDER BY id')
+    counts={'eligible':0,'needs_verification':0,'linked':0,'conflict':0,'unavailable':0}
+    for user in rows:
+        if not user.get('fresh_user_id'):
+            counts['needs_verification']+=1
+            if apply: click.echo(f"Chat ID {user['id']}: needs_verification")
+            continue
+        counts['eligible']+=1
+        if apply:
+            state=engine_bootstrap(user)
+            counts[state]+=1
+            if state!='linked':click.echo(f"Chat ID {user['id']}: {state}")
+    click.echo(('APPLY ' if apply else 'DRY RUN ')+str(counts))
 
 
 def central_configured():
@@ -77,7 +133,7 @@ def csrf_required(fn):
 
 @bp.app_context_processor
 def helpers():
-    return {'csrf_token':token,'privacy_url':PRIVACY_URL,'wp_account_url':WP_ACCOUNT_URL}
+    return {'csrf_token':token,'privacy_url':PRIVACY_URL,'wp_account_url':WP_ACCOUNT_URL,'unified_accounts':unified_account_enabled()}
 
 
 @bp.before_app_request
@@ -125,11 +181,14 @@ def _accept_remote(remote):
     if old and not old['is_active']:
         raise ValueError('Účet Chatu je deaktivovaný. Kontaktuj podporu.')
     if not old:
+        if unified_account_enabled() and store.local_credentials(str(remote.get('email') or '').strip().lower()):
+            raise ValueError('Existuje původní testovací účet. Přihlas se do něj původním heslem a v Můj účet jej propoj.')
         _pending_remote(remote)
         return redirect(url_for('account.confirm'))
     store.update_identity(old['id'],remote)
     session.clear(); session['chat_user_id']=int(old['id']); session.permanent=True
     token()
+    provision_after_login(old['id'],int(remote['user_id']))
     return redirect('/')
 
 
@@ -191,14 +250,17 @@ def login():
 
 @bp.route('/account/register',methods=['GET','POST'])
 def register():
-    if g.user: return redirect('/')
-    error=None; email=''
-    invite=os.getenv('CHAT_TESTER_INVITE_CODE','').strip()
+    unified=unified_account_enabled()
+    migration=bool(g.user and not g.user.get('fresh_user_id') and unified)
+    if g.user and not migration: return redirect('/')
+    error=None; email=g.user['email'] if migration else ''
+    invite='' if migration else os.getenv('CHAT_TESTER_INVITE_CODE','').strip()
     if request.method=='POST':
         if not csrf_valid(): abort(403)
         email=request.form.get('email','').strip().lower()
         password=request.form.get('password',''); again=request.form.get('password_confirm','')
-        if not _email(email): error='Zadej platný e-mail.'
+        if migration and email!=str(g.user['email']).strip().lower(): error='Použij e-mail původního účtu Chatu.'
+        elif not _email(email): error='Zadej platný e-mail.'
         elif password!=again: error='Hesla se neshodují.'
         elif len(password)<10 or len(password.encode('utf-8'))>1024: error='Heslo musí obsahovat alespoň 10 znaků, maximálně 1024 bajtů.'
         elif request.form.get('privacy')!='1': error='Potvrď prosím seznámení se zásadami ochrany osobních údajů.'
@@ -208,11 +270,17 @@ def register():
                     return render_template('register.html',error='Příliš mnoho pokusů. Zkus to později.',email=email,invite_required=bool(invite)),429
                 if invite and not hmac.compare_digest(invite.encode(),request.form.get('invite','').encode()):
                     raise ValueError('Pozvánkový kód nesouhlasí.')
+                if unified:
+                    result=central_request('account/register',{'email':email,'password':password,
+                        'privacy_ack':True,'return_url':f'{PUBLIC_ORIGIN}/account/login?verified=1'})
+                    if result.get('existing_account') and result.get('verified') and result.get('user') and not migration:
+                        return _accept_remote(result['user'])
+                    return render_template('register.html',error=None,email=email,invite_required=bool(invite),verification_sent=True)
                 uid=store.create_local_user(email,generate_password_hash(password,method='scrypt:32768:8:1'),_tester_capacity())
                 return _local_session(uid)
-            except ValueError as exc:error=str(exc)
+            except (CentralError,ValueError,RuntimeError) as exc:error=str(exc)
             except Exception:
-                current_app.logger.exception('Local registration failed')
+                current_app.logger.exception('Registration failed')
                 error='Registrace nyní není dostupná. Zkus to později.'
     return render_template('register.html',error=error,email=email,invite_required=bool(invite))
 
@@ -244,9 +312,24 @@ def forgot():
 
 @bp.get('/account/fresh/start')
 def sso_start():
+    return _sso_redirect()
+
+
+@bp.post('/account/fresh/link')
+@login_required
+@csrf_required
+def sso_link():
+    if not unified_account_enabled() or g.user.get('fresh_user_id'):
+        return redirect(url_for('account.profile'))
+    return _sso_redirect(local_id=int(g.user['id']))
+
+
+def _sso_redirect(local_id=None):
     if not central_configured(): return redirect(url_for('account.login'))
     state=secrets.token_urlsafe(32)
     session['sso_state']=state
+    session.pop('sso_link_local_id',None)
+    if local_id: session['sso_link_local_id']=local_id
     ret=f'{PUBLIC_ORIGIN}/account/fresh/callback'
     qs=urlencode({'fac_sso_start':'1','app_id':APP_ID,'return_url':ret,'state':state})
     return redirect(f'{FRESH_URL}/?{qs}')
@@ -257,7 +340,16 @@ def sso_callback():
     state=request.args.get('state',''); expected=session.pop('sso_state',None)
     if not expected or not hmac.compare_digest(expected,state) or not request.args.get('code'):
         return render_template('login.html',error='Přihlášení vypršelo. Zkus to znovu.',unverified=False,email=''),400
-    try: return _accept_remote(central_request('auth/exchange',{'code':request.args['code']}))
+    local_id=session.pop('sso_link_local_id',None)
+    try:
+        remote=central_request('auth/exchange',{'code':request.args['code']})
+        if local_id is not None:
+            if not g.user or int(g.user['id'])!=local_id or g.user.get('fresh_user_id'):
+                raise ValueError('Relace původního účtu vypršela.')
+            store.link_local_user(local_id,remote)
+            provision_after_login(local_id,int(remote['user_id']))
+            return redirect(url_for('account.profile'))
+        return _accept_remote(remote)
     except (CentralError,RuntimeError,ValueError) as exc:
         return render_template('login.html',error=str(exc),unverified=False,email=''),400
 
@@ -280,7 +372,9 @@ def confirm():
                 raise ValueError('Centrální účet není ověřený.')
             local_id=store.create_user(remote)
             session.clear(); session['chat_user_id']=int(local_id); session.permanent=True
-            token(); return redirect('/account/personality')
+            token()
+            provision_after_login(local_id,int(remote['user_id']))
+            return redirect('/account/personality')
         except Exception:
             current_app.logger.exception('Chat account provisioning failed')
             return render_template('confirm.html',error='Účet Chatu nyní nejde vytvořit. Zkus to prosím znovu.'),503
@@ -327,6 +421,26 @@ def credit_summary(user):
                 'activity':data.get('activity',[])[:20]}
     except Exception:
         return {'state':'unavailable'}
+
+
+@bp.get('/api/account/credits')
+@login_required
+def credits_api():
+    result=credit_summary(g.user)
+    return jsonify(ok=True,credit=result)
+
+
+@bp.post('/account/engine/retry')
+@login_required
+@csrf_required
+def engine_retry():
+    if not unified_account_enabled():
+        return redirect(url_for('account.profile'))
+    state=engine_bootstrap(g.user)
+    messages={'linked':'Účet AI Engine je propojený.','conflict':'Přihlas se do původního AI Engine účtu a dokonči jeho propojení; poté zkus znovu.',
+              'needs_verification':'Nejdříve ověř svůj účet Fresh Crackers.','unavailable':'AI Engine nyní není dostupný. Zkus znovu.'}
+    flash(messages[state],'success' if state=='linked' else 'warning')
+    return redirect(url_for('account.profile'))
 
 
 @bp.route('/account/profile',methods=['GET','POST'])

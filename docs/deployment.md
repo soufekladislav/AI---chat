@@ -35,3 +35,14 @@ Bez nové migrace (stávající schema 0.5.0 musí být nasazené). /admin je n�
 
 ## 0.5.4 – lokální registrace testerů
 Standardní updater provede novou migraci upgrade-0.5.4.sql: povolí NULL Fresh ID a vytvoří samostatné tabulky pro scrypt hashe a přihlašovací limity. Existující účty, ID, role a historie se nemění. Před nasazením záloha; starší aplikace není plně kompatibilní s novými lokálními účty (návrat na starou verzi pouze s vyhodnocením dopadu). Nastav CHAT_TESTER_INVITE_CODE jako neveřejný kód pro uzavřené testování; bez něj je registrace otevřená do výchozí kapacity 25 (CHAT_TESTER_MAX_ACCOUNTS, 0 vypne novou registraci). Dočasně bez ověření e-mailu a samoobslužného resetu. Zkontroluj registraci, odhlášení, opětovné přihlášení, stávající admin login, deaktivaci v Superadminu, /ready a skutečný AI dotaz. Lokální účty využívají stávající Chat Engine klíč bez předstírání Fresh identity, náklady zůstávají na provozovateli. Limit 30 zpráv/den a existující persona/rate limity nejsou finanční strop.
+
+## Jednotný účet a Fresh Key (P0)
+Nejdříve nasadit kompatibilní Engine s /v1/internal/chat/account/bootstrap.
+Použít dedikovaný klíč Fresh Chat, který odpovídá FRESH_CHAT_ENGINE_KEY v Engine.
+Zapnout FRESH_CHAT_UNIFIED_ACCOUNTS=true a FRESH_CHAT_BILLING_UI=true až po ověření služby.
+Před migrací záloha. V aktivním Chat venv a jeho aplikační složce:
+```bash
+python -m flask --app app account migrate-engine-accounts
+python -m flask --app app account migrate-engine-accounts --apply
+```
+První příkaz nic nemění, druhý ověřuje centrální ID přes Engine, zřídí či propojí existující kreditový účet a vypíše souhrn bez osobních údajů. Lokální účty bez ověření musí prokázat původní přihlášení a centrální SSO v Můj účet. Zachovává se Chat ID a historie; hesla se nekopírují. Konflikty nelze spojovat pouze podle shodného e-mailu. Nové registrace vyžadují centrální ověření a aktivaci Chatu; retry je v profilu. Před zapnutím FRESH_CHAT_CUSTOMER_BILLING v Engine ověřit, že všechny platící účty mají vazbu a testovací účty mají plán přechodu. Fresh Advisor používá dosavadní účtování webu. Bez nového DDL.

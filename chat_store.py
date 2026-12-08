@@ -93,6 +93,28 @@ def local_credentials(email):
                        WHERE c.email=%s""",(email,))
 
 
+def link_local_user(user_id, remote):
+    """Preserve Chat ID and history. Requires existing signed-in local account
+    plus a verified central SSO callback; never merge different Chat IDs."""
+    fresh_id=int(remote.get('user_id') or 0)
+    email=str(remote.get('email') or '').strip().lower()
+    if not remote.get('verified') or fresh_id<=0 or not email:
+        raise ValueError('Centrální účet není ověřený.')
+    with transaction() as cur:
+        cur.execute('SELECT id,email,fresh_user_id,is_active FROM chat_users WHERE id=%s FOR UPDATE',(user_id,))
+        user=cur.fetchone()
+        if not user or not user['is_active'] or user['fresh_user_id'] is not None or user['email'].strip().lower()!=email:
+            raise ValueError('Propojení vyžaduje ověřený účet se stejným e-mailem.')
+        cur.execute('SELECT id FROM chat_users WHERE fresh_user_id=%s FOR UPDATE',(fresh_id,))
+        if cur.fetchone():
+            raise ValueError('Centrální účet již má jiný Chat účet. Historie zůstává zachována; kontaktuj podporu.')
+        cur.execute('SELECT user_id FROM chat_local_credentials WHERE user_id=%s FOR UPDATE',(user_id,))
+        if not cur.fetchone():
+            raise ValueError('Původní přihlašovací účet není dostupný.')
+        cur.execute('UPDATE chat_users SET fresh_user_id=%s WHERE id=%s',(fresh_id,user_id))
+        cur.execute('DELETE FROM chat_local_credentials WHERE user_id=%s',(user_id,))
+
+
 def auth_attempt(key_hash, seconds, limit):
     """Fixed-window DB throttle, shared by Passenger processes; no raw IP/email."""
     import time
