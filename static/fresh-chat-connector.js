@@ -10,9 +10,10 @@ window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="em
   const iframe=document.createElement("iframe");iframe.title="Fresh Chat";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.referrerPolicy="no-referrer";
   iframe.src=origin+"/embed?app="+encodeURIComponent(appCode);
   let live=true,started=false;
+  const timer=setTimeout(()=>{if(live&&!started){iframe.remove();container.textContent='Fresh Chat se nepodařilo načíst. Ověř registraci aplikace a její origin v Superadminu.';}},12000);
   async function ready(event){
     if(!live||started||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.type!=="fresh-chat:ready"||typeof event.data.nonce!=="string")return;
-    started=true;
+    started=true;clearTimeout(timer);
     try{
       const response=await fetch(url.href,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json",...csrfHeaders},body:JSON.stringify({context,nonce:event.data.nonce,mode})});
       const data=await response.json();if(!response.ok||typeof data.grant!=="string")throw Error("Host authorization failed");
@@ -20,7 +21,7 @@ window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="em
     }catch{if(live){iframe.remove();container.textContent="Fresh Chat není dostupný nebo nemáš oprávnění."}}
   }
   window.addEventListener("message",ready);container.replaceChildren(iframe);
-  return {destroy(){live=false;window.removeEventListener("message",ready);iframe.remove();}};
+  return {destroy(){live=false;clearTimeout(timer);window.removeEventListener("message",ready);iframe.remove();}};
 },
 // Optional shared drawer shell. Host may instead use its own container with mount().
 mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",parent=document.body,localPage=null}){
