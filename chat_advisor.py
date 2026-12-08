@@ -293,6 +293,8 @@ def register_routes(app):
             "quality":"economy","prompt":prompt,"max_output_tokens":900,"max_cost_usd":slot/1000000,
             "context":{"system_instruction":instruction[:3900],"conversation":recent,"working_context":working,
             "application_context":knowledge,"public_search":public_search,"channel":"fresh-advisor","chat_request_id":d["request_id"]}}
+        if d.get("diagnostic_test") is True and d["actor_kind"]=="member":
+            payload["context"]["diagnostic_test"]=True
         if public_search["internet_configured"]:
             payload["operation"]="chat.auto"
             payload["input_data"]={"request_id":d["request_id"],"web_search":True}

@@ -96,7 +96,7 @@ class EngineBillingRejected(RuntimeError):
         super().__init__("AI Engine billing or authorization rejected")
 
 
-def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None) -> dict:
+def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None, diagnostic_test=False) -> dict:
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
@@ -119,6 +119,8 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
         "max_output_tokens": MAX_OUTPUT_TOKENS,
     }
 
+    if diagnostic_test and not attachments and application_context is None and not memory_candidates and not memory_operation:
+        payload["context"]["diagnostic_test"]=True
     if public_search is not None:
         payload["context"]["public_search"]=public_search
         if public_search.get("internet_configured"):
@@ -653,7 +655,7 @@ def api_chat():
             else:
                 base_instruction="Internetové vyhledávání nebylo v tomto požadavku spuštěno; netvrď, že jsi prohledal internet.\n"+base_instruction
             result=_engine_request(message,history,personas.system_instruction(base_instruction,persona),
-                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search)
+                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search,diagnostic_test=diagnostic_test and not context_attachments and not notes and not receipt)
         if result.get('provider')=='local' and result.get('model')=='memory-v1':
             output=str(result.get('output') or '')
             if output.startswith('V tvých uložených poznámkách jsem našel:'):
