@@ -2,6 +2,9 @@
 No automatic identity linking or cross-application data access. Host ACL is authoritative."""
 from __future__ import annotations
 import hashlib
+import base64
+from cryptography.fernet import Fernet, InvalidToken
+from pymysql.err import ProgrammingError
 import hmac
 import json
 import os
@@ -10,10 +13,10 @@ import secrets
 from functools import wraps
 from urllib.parse import urlsplit
 import httpx
-from flask import g, jsonify, request, render_template, current_app
+from flask import g, jsonify, request, render_template, current_app, abort, redirect
 import chat_store as store
 import personality as personas
-from chat_auth import csrf_valid
+from chat_auth import csrf_valid, admin_required
 
 APP_RE=re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
 NONCE_RE=re.compile(r"^[a-zA-Z0-9_-]{24,128}$")
@@ -27,11 +30,42 @@ class ConnectorError(Exception):
 def fail(status,message):
     raise ConnectorError(status,message)
 
+def valid_origin(origin):
+    try:
+        parsed=urlsplit(origin)
+        return bool(parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password
+            and not parsed.path and not parsed.query and not parsed.fragment and origin==f'https://{parsed.netloc}')
+    except (ValueError,TypeError,AttributeError): return False
+
+def cipher():
+    # Separate optional encryption key; stable across restarts. Session secret
+    # fallback has domain separation. Rotating it requires re-pairing hosts.
+    secret=os.getenv('CHAT_HOST_ENCRYPTION_SECRET','') or current_app.secret_key
+    if not isinstance(secret,str) or len(secret)<32: raise RuntimeError('Missing host encryption key')
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(('fresh-host-v1:'+secret).encode()).digest()))
+
+def legacy_hosts():
+    try:
+        hosts=json.loads(os.getenv('FRESH_CHAT_HOSTS_JSON','{}'))
+        return hosts if isinstance(hosts,dict) else {}
+    except (ValueError,TypeError): return {}
+
+def host_row(app_code):
+    try:
+        return store.fetchone('SELECT * FROM chat_embed_hosts WHERE app_code=%s',(app_code,))
+    except ProgrammingError as exc:
+        if exc.args[0]==1146:return None # upgrade not yet applied
+        raise
+
 def registered(app_code):
     if not isinstance(app_code,str) or not APP_RE.fullmatch(app_code): return None
     try:
-        hosts=json.loads(os.getenv('FRESH_CHAT_HOSTS_JSON','{}'))
-        host=hosts.get(app_code)
+        row=host_row(app_code)
+        if row is not None:
+            # A disabled DB entry deliberately overrides legacy env config.
+            if not row['enabled'] or not row['secret_cipher']:return None
+            return {'origin':row['origin'],'name':row['name'],'secret':cipher().decrypt(row['secret_cipher'].encode()).decode()}
+        host=legacy_hosts().get(app_code)
         if not isinstance(host,dict): return None
         origin=host.get('origin','')
         parsed=urlsplit(origin)
@@ -39,7 +73,7 @@ def registered(app_code):
         if not isinstance(host.get('secret'),str) or len(host['secret'])<32: return None
         if not isinstance(host.get('name'),str) or not 2<=len(host['name'])<=36: return None
         return host
-    except (ValueError,TypeError,AttributeError): return None
+    except (ValueError,TypeError,AttributeError,InvalidToken): return None
 
 def digest(value):
     return hashlib.sha256(value.encode('utf-8')).hexdigest()
@@ -175,6 +209,89 @@ def access(write=False):
     return decorator
 
 def register_routes(app):
+    @app.get('/admin/apps')
+    @admin_required
+    def connected_apps():
+        rows=store.fetchall('SELECT app_code,origin,name,enabled,connected_at FROM chat_embed_hosts ORDER BY app_code')
+        seen={r['app_code'] for r in rows}
+        for code,host in legacy_hosts().items():
+            if code not in seen and isinstance(host,dict) and APP_RE.fullmatch(code):
+                rows.append(dict(app_code=code,origin=host.get('origin',''),name=host.get('name',code),enabled=bool(registered(code)),legacy=True))
+        mappings=store.fetchall('SELECT b.app_code,b.external_user_id,b.chat_user_id,u.display_name FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id ORDER BY b.app_code,b.external_user_id')
+        users=store.fetchall('SELECT id,display_name,email FROM chat_users WHERE is_active=1 ORDER BY id LIMIT 500')
+        return render_template('admin_apps.html',hosts=rows,mappings=mappings,users=users)
+
+    @app.post('/admin/apps/pair')
+    @admin_required
+    def app_pair_form():
+        if not csrf_valid():abort(403)
+        code=request.form.get('app_code','').strip().lower()
+        origin=request.form.get('origin','').strip()
+        name=request.form.get('name','').strip()
+        # First-party workers only for this pilot. Do not allow arbitrary
+        # server-side HTTP targets or private network endpoints.
+        if not APP_RE.fullmatch(code) or not valid_origin(origin) or not 2<=len(name)<=36:
+            return 'Neplatný kód, HTTPS origin nebo název.',400
+        parsed=urlsplit(origin)
+        if parsed.port not in (None,443) or not parsed.hostname.endswith('.freshcrackers.cz'):
+            return 'Pilot podporuje pouze vlastní Fresh aplikace.',400
+        raw=secrets.token_urlsafe(32)
+        with store.transaction() as cur:
+            cur.execute("""INSERT INTO chat_embed_hosts(app_code,origin,name,enabled,pair_hash,pair_expires)
+                VALUES(%s,%s,%s,0,%s,UTC_TIMESTAMP()+INTERVAL 30 MINUTE)
+                ON DUPLICATE KEY UPDATE origin=VALUES(origin),name=VALUES(name),enabled=0,
+                secret_cipher=NULL,pair_hash=VALUES(pair_hash),pair_expires=VALUES(pair_expires)""",(code,origin,name,digest(raw)))
+        return render_template('admin_apps.html',pair=dict(app_code=code,origin=origin,code=raw))
+
+    @app.post('/v1/embed/pair')
+    def pair_host():
+        data=request.get_json(silent=True) or {}
+        if not isinstance(data,dict):return jsonify(ok=False,error='Invalid request'),400
+        code=data.get('app_code')
+        pair=data.get('pair_code')
+        secret=bearer()
+        if not isinstance(code,str) or not APP_RE.fullmatch(code) or not isinstance(pair,str) or not TOKEN_RE.fullmatch(pair) or not TOKEN_RE.fullmatch(secret):
+            return jsonify(ok=False,error='Invalid pairing'),403
+        encrypted=cipher().encrypt(secret.encode()).decode()
+        with store.transaction() as cur:
+            cur.execute("""UPDATE chat_embed_hosts SET secret_cipher=%s,enabled=1,connected_at=UTC_TIMESTAMP(),
+                pair_hash=NULL,pair_expires=NULL WHERE app_code=%s AND origin=%s AND pair_hash=%s
+                AND pair_expires>UTC_TIMESTAMP() AND enabled=0""",(encrypted,code,data.get('origin'),digest(pair)))
+            if cur.rowcount!=1:return jsonify(ok=False,error='Invalid or expired pairing'),403
+        return jsonify(ok=True,app_code=code)
+
+    @app.post('/admin/apps/disable')
+    @admin_required
+    def disable_host():
+        if not csrf_valid():abort(403)
+        code=request.form.get('app_code','')
+        host=registered(code)
+        if not host:abort(404)
+        with store.transaction() as cur:
+            cur.execute("""INSERT INTO chat_embed_hosts(app_code,origin,name,enabled) VALUES(%s,%s,%s,0)
+                ON DUPLICATE KEY UPDATE enabled=0,secret_cipher=NULL,pair_hash=NULL,pair_expires=NULL""",
+                (code,host['origin'],host['name']))
+            cur.execute('DELETE FROM chat_embed_sessions WHERE app_code=%s',(code,))
+        return redirect('/admin/apps',code=303)
+
+    @app.post('/admin/apps/identity')
+    @admin_required
+    def app_identity_form():
+        if not csrf_valid():abort(403)
+        code=request.form.get('app_code','')
+        external=request.form.get('external_user_id','').strip()
+        uid=request.form.get('chat_user_id','')
+        if not registered(code) or not external or len(external)>190 or not uid.isdecimal() or not store.user_by_id(int(uid)):
+            return 'Neplatná aplikace nebo identita.',400
+        if request.form.get('verified')!='1':return 'Potvrď ověření vlastnictví obou účtů.',400
+        with store.transaction() as cur:
+            cur.execute('SELECT chat_user_id FROM chat_embed_identities WHERE app_code=%s AND external_user_id=%s FOR UPDATE',(code,external))
+            existing=cur.fetchone()
+            if existing and int(existing['chat_user_id'])!=int(uid):return 'Identita je již propojena s jiným účtem.',409
+            if not existing:
+                cur.execute('INSERT INTO chat_embed_identities(app_code,external_user_id,chat_user_id) VALUES(%s,%s,%s)',(code,external,int(uid)))
+        return redirect('/admin/apps',code=303)
+
     @app.post('/v1/embed/sessions')
     def bootstrap():
         try:

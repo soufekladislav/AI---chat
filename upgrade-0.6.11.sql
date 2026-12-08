@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS chat_embed_hosts (
+ app_code VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+ origin VARCHAR(190) NOT NULL,
+ name VARCHAR(36) NOT NULL,
+ enabled TINYINT NOT NULL DEFAULT 0,
+ pair_hash CHAR(64) NULL,
+ pair_expires DATETIME NULL,
+ secret_cipher TEXT NULL,
+ connected_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
