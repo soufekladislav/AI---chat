@@ -200,3 +200,20 @@ class BalancedCardReferenceTests(unittest.TestCase):
         self.assertEqual([x["url"] for x in advisor.source_cards(k,reply,base)],[one["url"],two["url"]])
         self.assertEqual(advisor.render_source_references(k,"- **Správa sociálních sítí** – nedoporučuji.",base),"- **Správa sociálních sítí** – nedoporučuji.")
         self.assertEqual(advisor.render_source_references(k,"Jiná služba existuje.",base),"Jiná služba existuje.")
+
+
+class DiagnosticSupportTests(unittest.TestCase):
+    def test_explicit_admin_marker_and_private_url(self):
+        import chat_diagnostics as diag
+        self.assertEqual(diag.mark_test("/diag sauna",True),("sauna",True))
+        self.assertEqual(diag.mark_test("/diag sauna",False),("/diag sauna",False))
+        self.assertEqual(diag.public_url("https://example.test/a?token=secret"),"https://example.test/a")
+        self.assertEqual(diag.public_url("https://user:pass@example.test/a"),"")
+        self.assertNotIn("a@example.test",diag.test_text("a@example.test",100))
+    def test_service_endpoint_requires_distinct_secret(self):
+        client=chat.app.test_client()
+        with patch.object(chat,"CHAT_REPORTING_SECRET","x"*40),patch("chat_diagnostics.directory",return_value={"sites":[]}) as directory:
+            self.assertEqual(client.get("/internal/engine/diagnostics").status_code,401)
+            self.assertEqual(client.get("/internal/engine/diagnostics",headers={"Authorization":"Bearer "+"x"*40}).status_code,200)
+            directory.assert_called_once()
+            self.assertEqual(client.get("/internal/engine/diagnostics?section=tests",headers={"Authorization":"Bearer "+"x"*40}).status_code,403)

@@ -25,8 +25,9 @@ class SuperadminTests(unittest.TestCase):
         with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchone",return_value=STATS) as query:
             response=self.client.get("/admin")
         self.assertEqual(response.status_code,200)
-        for link in ("/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/health","/ready","/fresh-manifest.json"):
+        for link in ("/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/health","/ready","https://aiengine.freshcrackers.cz/admin/diagnostics"):
             self.assertIn(('href="'+link+'"').encode(),response.data)
+        self.assertNotIn(b'href="/fresh-manifest.json"',response.data)
         self.assertIn(b"fresh-account-drawer-config",response.data)
         self.assertIn(b'<strong>7</strong>',response.data)
         self.assertEqual(query.call_count,1)

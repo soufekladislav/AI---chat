@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.11"
+APP_VERSION = "0.6.12"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -47,6 +47,7 @@ import chat_store as store
 import personality as personas
 import chat_connector as connector
 import chat_advisor
+import chat_diagnostics
 import chat_search
 from chat_dialogue import chat_instruction, context_bundle
 import chat_attachments as attachment_service
@@ -95,7 +96,7 @@ class EngineBillingRejected(RuntimeError):
         super().__init__("AI Engine billing or authorization rejected")
 
 
-def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None) -> dict:
+def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None, diagnostic_test=False) -> dict:
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
@@ -118,6 +119,8 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
         "max_output_tokens": MAX_OUTPUT_TOKENS,
     }
 
+    if diagnostic_test and not attachments and application_context is None and not memory_candidates and not memory_operation:
+        payload["context"]["diagnostic_test"]=True
     if public_search is not None:
         payload["context"]["public_search"]=public_search
         if public_search.get("internet_configured"):
@@ -178,6 +181,34 @@ def engine_usage_directory():
     return jsonify(ok=True,users=[dict(chat_user_id=int(r['id']),
         fresh_user_id=int(r['fresh_user_id']) if r['fresh_user_id'] else None,
         account_kind='central' if r['fresh_user_id'] else 'local',display_name=r['display_name'],email=r['email']) for r in rows])
+
+
+@app.get('/internal/engine/diagnostics')
+def engine_diagnostics():
+    # The existing dedicated Engine reporting credential, never public/Engine API key.
+    key=request.headers.get("Authorization","")
+    if len(CHAT_REPORTING_SECRET)<32 or not hmac.compare_digest(key,"Bearer "+CHAT_REPORTING_SECRET):
+        return jsonify(ok=False,error="Unauthorized"),401
+    section=request.args.get("section","connections")
+    source=request.args.get("source","")
+    job_id=request.args.get("job_id","")
+    if source not in ("","fresh-chat","fresh-advisor") or (job_id and not chat_diagnostics.identifier(job_id)):
+        return jsonify(ok=False,error="Invalid filter"),400
+    try:
+        limit=max(1,min(50,int(request.args.get("limit",30))))
+        offset=max(0,min(10000,int(request.args.get("offset",0))))
+        if section=="connections":data=chat_diagnostics.directory()
+        elif section=="advisor_runs":data=chat_diagnostics.advisor_runs(source,limit,offset)
+        elif section in ("events","tests","job"):
+            include=request.args.get("include_test")=="1"
+            if include:limit=min(limit,10)
+            if section=="tests" and not include:return jsonify(ok=False,error="Test scope required"),403
+            data=chat_diagnostics.events(section,source,job_id,limit,offset,include)
+        else:return jsonify(ok=False,error="Unknown section"),400
+        return jsonify(ok=True,version=APP_VERSION,**data)
+    except (ValueError,TypeError):return jsonify(ok=False,error="Invalid filter"),400
+    except Exception:
+        return jsonify(ok=False,error="Diagnostics unavailable"),503
 
 
 @app.after_request
@@ -540,6 +571,7 @@ def api_chat():
     message=str(data.get('message','')).strip()
     conversation_id=str(data.get('conversation_id',''))
     files=request.files.getlist('attachments') if multipart else []
+    message,diagnostic_test=chat_diagnostics.mark_test(message,g.user.get('role')=='admin' and not g.chat_scope and not files and not request.headers.get('X-Fresh-Chat-Page'))
     if not message and files:message='Zpracuj přiložené soubory.'
     if not message: return jsonify(ok=False,error="Napiš zprávu."),400
     if len(message)>12000: return jsonify(ok=False,error="Zpráva je příliš dlouhá."),400
@@ -623,7 +655,7 @@ def api_chat():
             else:
                 base_instruction="Internetové vyhledávání nebylo v tomto požadavku spuštěno; netvrď, že jsi prohledal internet.\n"+base_instruction
             result=_engine_request(message,history,personas.system_instruction(base_instruction,persona),
-                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search)
+                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search,diagnostic_test=diagnostic_test and not context_attachments and not notes and not receipt)
         if result.get('provider')=='local' and result.get('model')=='memory-v1':
             output=str(result.get('output') or '')
             if output.startswith('V tvých uložených poznámkách jsem našel:'):
@@ -653,6 +685,7 @@ def api_chat():
             # Recheck after a potentially long AI call, before publishing any result.
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
+        chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search,thread_id=conversation_id)
         return jsonify(response)
     except EngineBillingRejected as exc:
         # Engine explicitly declined before any paid provider call. Do not retry
