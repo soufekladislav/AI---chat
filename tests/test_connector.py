@@ -6,7 +6,7 @@ import chat_connector as connector
 
 class ConnectorTests(unittest.TestCase):
     def setUp(self):
-        chat.app.config.update(TESTING=True)
+        chat.app.config.update(TESTING=True,SECRET_KEY='test-host-encryption-key-with-at-least-32-characters')
         self.client=chat.app.test_client()
         self.row_patch=patch.object(connector,'host_row',return_value=None)
         self.row_patch.start();self.addCleanup(self.row_patch.stop)
