@@ -4,7 +4,8 @@ export type Credit = {state:"ready"|"unlinked"|"unavailable";credits?:number;bil
 export type Config = {initial?:{conversations:Thread[];latest:Detail|null};isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
-export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[];cards?:SourceCard[]}|null;request_state?:"pending"|"completed"|"unknown"|"failed"|null};
+export type WorkProposal={request_id:string;label:string;operation:string;arguments:Record<string,string|number|null>;state:"pending"|"executing"|"executed"|"unknown"};
+export type StoredMessage = {id:string;role:"user"|"assistant";content:string;created_at:string;meta?:{persona?:Persona;provider?:string;model?:string;attachments?:Attachment[];cards?:SourceCard[];work?:WorkProposal}|null;request_state?:"pending"|"completed"|"unknown"|"failed"|null};
 export type Detail = {id:string;persona:Persona;messages:StoredMessage[]};
 export function getConfig():Config {
   const element=document.getElementById("fresh-chat-config");
@@ -38,10 +39,11 @@ export function makeApi(config:Config) {
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
     remove:(id:string)=>request("/api/conversations/"+encodeURIComponent(id),{method:"DELETE"}),
     send:(id:string,message:string,requestId:string,files:File[]=[])=>{
-      if(config.advisor)return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[]}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
+      if(config.advisor)return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[];work?:WorkProposal}>("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
       const body=new FormData();body.set("conversation_id",id);body.set("message",message);body.set("request_id",requestId);files.forEach(file=>body.append("attachments",file));
-      return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[]}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
+      return request<{reply:string;persona:Persona;meta?:StoredMessage["meta"];messages?:StoredMessage[];work?:WorkProposal}>("/api/chat",{method:"POST",body:files.length?body:JSON.stringify({conversation_id:id,message,request_id:requestId})});
     },
+    approveWork:(id:string,rid:string)=>request<{executed:boolean;reply:string}>("/api/conversations/"+encodeURIComponent(id)+"/work/"+encodeURIComponent(rid)+"/approve",{method:"POST",body:JSON.stringify({confirmed:true})}),
     share:(id:string)=>request<{path:string;expires_days:number}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"POST",body:JSON.stringify({confirmed:true})}),
     revokeShare:(id:string)=>request<{revoked:boolean}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"DELETE"}),
     download:async(file:Attachment)=>{

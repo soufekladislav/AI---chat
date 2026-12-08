@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
 import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,UserRound,Wallet,LogOut,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText} from "lucide-react";
-import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment,type Credit} from "./api";
+import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment,type Credit,type WorkProposal} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
 import "./theme.css";
@@ -112,6 +112,9 @@ function App(){
   const [id,setId]=useState<string|null>(null);
   const [messages,setMessages]=useState<ThreadMessageLike[]>([]);
   const [busy,setBusy]=useState(false);
+  const [pendingWork,setPendingWork]=useState<WorkProposal|null>(null);
+  const [workBusy,setWorkBusy]=useState(false);
+  const pendingFrom=(items:StoredMessage[])=>[...items].reverse().find(m=>m.meta?.work?.state==="pending")?.meta?.work||null;
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("");
@@ -140,7 +143,7 @@ function App(){
     pending.current=true;setLoading(true);setError("");setUnsent("");setFiles([]);
     try{
       const data=next?await api.open(next):null;
-      active.current=next;remember(next,isArchived);setId(next);setCurrentArchived(isArchived);setMessages(data?data.messages.map(toMessage):[]);setEpoch(e=>e+1);setMobileOpen(false);
+      active.current=next;remember(next,isArchived);setId(next);setCurrentArchived(isArchived);setMessages(data?data.messages.map(toMessage):[]);setPendingWork(data?pendingFrom(data.messages):null);setEpoch(e=>e+1);setMobileOpen(false);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{pending.current=false;setLoading(false);}
   },[]);
@@ -207,6 +210,7 @@ function App(){
       const uid=crypto.randomUUID();
       setMessages(prev=>[...prev,{id:uid,role:"user",content:normalizeChatLinks(text,config.advisor?config.brand?.origin:location.origin)}]);
       const result=await api.send(threadId,text,uid,files);
+      if(embedded&&!config.advisor)setPendingWork(result.work?.state==="pending"?result.work:null);
       setFiles([]);
       try{const key="fc:draft:"+config.draftNamespace+":"+threadId;if(sessionStorage.getItem(key)?.trim()===text)sessionStorage.removeItem(key);}catch{}
       setMessages(prev=>[...prev,{id:crypto.randomUUID(),role:"assistant",content:normalizeChatLinks(result.reply,config.advisor?config.brand?.origin:location.origin),metadata:{custom:{cards:result.meta?.cards||[]}}}]);
@@ -224,6 +228,19 @@ function App(){
       else{try{await refresh();}catch{/* list can be refreshed manually */}locked.current=false;setBusy(false);}
     }
   },[refresh,files]);
+  const approveWork=async()=>{
+    if(!id||!pendingWork||workBusy||busy||locked.current||!config.accessToken)return;
+    const rid=pendingWork.request_id,thread=id;
+    setWorkBusy(true);setError("");locked.current=true;
+    try{
+      const result=await api.approveWork(thread,rid);
+      setPendingWork(null);
+      const detail=await api.open(thread);
+      if(active.current===thread)setMessages(detail.messages.map(toMessage));
+      if(!result.executed)setError(result.reply);
+    }catch(e){setPendingWork(null);setError((e instanceof Error?e.message:String(e))+" Ověř úkoly v Emě před opakováním.");}
+    finally{locked.current=false;setWorkBusy(false);}
+  };
   const remove=useCallback(async(current:string)=>{
 
     if(!current||locked.current||pending.current||!confirm("Smazat tuto konverzaci včetně všech zpráv?"))return;
@@ -283,6 +300,7 @@ function App(){
       {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
       {config.advisor&&canClaim&&<div className="fc-advisor-login"><button type="button" disabled={busy||loading} onClick={()=>void claimGuest()}>Převzít dočasné rozhovory</button></div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
+      {config.accessToken&&pendingWork&&<section className="fc-work-proposal" role="status"><strong>{pendingWork.label} – potvrzení</strong><dl>{Object.entries(pendingWork.arguments).map(([k,v])=><div key={k}><dt>{({organization_id:"Firma ID",project_id:"Projekt ID",title:"Název",description:"Popis",due_date:"Termín",task_id:"Úkol ID"} as Record<string,string>)[k]||k}</dt><dd>{v===null?"—":String(v)}</dd></div>)}</dl><button type="button" disabled={workBusy||busy||loading} onClick={()=>void approveWork()}>{workBusy?"Provádím…":"Potvrdit provedení"}</button><button type="button" disabled={workBusy} onClick={()=>setPendingWork(null)}>Teď ne</button></section>}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
       {!embedded&&<Feedback/>}
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}

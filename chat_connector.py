@@ -184,7 +184,7 @@ def authenticate():
     host,ctx,user,labels,snapshot=verify_row(row)
     g.user=user
     g.chat_scope=scope_key(row['app_code'],ctx,ctx['authorization_revision'])
-    g.chat_context={'app_code':row['app_code'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
+    g.chat_context={'app_code':row['app_code'],'external_user_id':ctx['external_user_id'],'host_origin':host['origin'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
         'module':ctx.get('module'),'resource_id':ctx.get('resource_id'),**labels,'scope_snapshot':snapshot}
     g.chat_persona=worker_persona(host)
     g.chat_instruction=str(host.get('instruction') or '')[:1200]

@@ -303,6 +303,7 @@ def finish_turn(user_id, conversation_id, request_id, result, response, persona=
     meta={k:result.get(k) for k in ('provider','model','latency_ms','estimated_cost_usd','job_id')}
     meta['request_id']=request_id
     if result.get('cards'):meta['cards']=result['cards']
+    if response.get('work'):meta['work']=response['work']
     if persona is not None: meta['persona']=persona
     with transaction() as cur:
         cur.execute('SELECT id,title,persona_snapshot_json FROM chat_conversations WHERE id=%s AND user_id=%s AND scope_key=%s FOR UPDATE',
@@ -500,3 +501,42 @@ def read_conversation_share(token):
     snapshot=json.loads(row["snapshot_json"])
     snapshot["expires_at"]=row["expires_at"].isoformat()
     return snapshot
+
+
+def claim_work_approval(uid,cid,rid,scope):
+    """Claim the exact saved proposal once, under a scoped transaction."""
+    with transaction() as cur:
+        cur.execute("""SELECT r.response_json FROM chat_requests r JOIN chat_conversations c ON c.id=r.conversation_id
+            WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s AND c.scope_key=%s
+            AND c.archived_at IS NULL AND r.state='completed' FOR UPDATE""",(uid,uid,cid,rid,scope))
+        row=cur.fetchone()
+        if not row:return None
+        try:data=json.loads(row['response_json'] or '{}')
+        except (ValueError,TypeError):return None
+        if not isinstance(data,dict) or not isinstance(data.get('work'),dict) or data['work'].get('state')!='pending' or not isinstance(data.get('_work_token'),str):
+            return None
+        data['work']['state']='executing'
+        cur.execute("UPDATE chat_requests SET response_json=%s WHERE user_id=%s AND conversation_id=%s AND request_id=%s",(json.dumps(data,ensure_ascii=False),uid,cid,rid))
+        return data
+
+
+def finish_work_approval(uid,cid,rid,scope,ok,reply):
+    with transaction() as cur:
+        cur.execute("""SELECT r.response_json FROM chat_requests r JOIN chat_conversations c ON c.id=r.conversation_id
+            WHERE r.user_id=%s AND c.user_id=%s AND r.conversation_id=%s AND r.request_id=%s AND c.scope_key=%s FOR UPDATE""",(uid,uid,cid,rid,scope))
+        row=cur.fetchone()
+        if not row:raise ValueError("Work request no longer exists")
+        data=json.loads(row['response_json'])
+        if data.get('work',{}).get('state')!='executing':raise ValueError("Work is not claimed")
+        data['work']['state']='executed' if ok else 'unknown'
+        data.pop('_work_token',None)
+        cur.execute("UPDATE chat_requests SET response_json=%s WHERE user_id=%s AND conversation_id=%s AND request_id=%s",(json.dumps(data,ensure_ascii=False),uid,cid,rid))
+        cur.execute("""SELECT id,metadata_json FROM chat_messages WHERE conversation_id=%s AND role='assistant'
+            AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json,'$.request_id'))=%s FOR UPDATE""",(cid,rid))
+        for msg in cur.fetchall():
+            meta=json.loads(msg['metadata_json'] or '{}')
+            if meta.get('work'):
+                meta['work']=data['work']
+                cur.execute("UPDATE chat_messages SET metadata_json=%s WHERE id=%s",(json.dumps(meta,ensure_ascii=False),msg['id']))
+        cur.execute("INSERT INTO chat_messages(conversation_id,role,content,metadata_json) VALUES(%s,'assistant',%s,%s)",(cid,reply,json.dumps({"work_receipt":rid,"work_confirmed":ok},ensure_ascii=False)))
+        cur.execute("UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s",(cid,))
