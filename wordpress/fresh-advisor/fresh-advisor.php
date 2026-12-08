@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.11
+ * Version: 0.2.12
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.11');
+define('FA_VERSION','0.2.12');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -543,11 +543,13 @@ function fa_rpc(){
         $success=!empty($remote['data']['ok'])&&is_string($remote['data']['reply']??null);
         $history[count($history)-1]['request_state']=$success?'completed':(in_array((int)$remote['status'],array(400,402,403,429),true)?'failed':'unknown');
         $cards=$success&&is_array($remote['data']['cards']??null)?array_slice($remote['data']['cards'],0,4):array();
-        if($success)$history[]=array('id'=>wp_generate_uuid4(),'role'=>'assistant','content'=>$remote['data']['reply'],'created_at'=>gmdate('c'),'meta'=>array('cards'=>$cards));
+        $meta=array('cards'=>$cards,'request_id'=>$rid);
+        if($success&&fa_uuid($remote['data']['run_id']??''))$meta['job_id']=$remote['data']['run_id'];
+        if($success)$history[]=array('id'=>wp_generate_uuid4(),'role'=>'assistant','content'=>$remote['data']['reply'],'created_at'=>gmdate('c'),'meta'=>$meta);
         $saved=$wpdb->update($table,array('messages'=>wp_json_encode($history),'pending'=>null,'updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$id,'owner'=>$actor['hash'],'pending'=>$rid));
         if($saved!==1)fa_fail('Výsledek historie nebyl potvrzen. Neopakuj požadavek.',503);
         if(!$success)fa_fail($remote['data']['error']??'Výsledek není potvrzen.',max(400,min(599,(int)$remote['status'])));
-        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona(),'meta'=>array('cards'=>$cards),'messages'=>$history));
+        fa_ok(array('reply'=>$remote['data']['reply'],'persona'=>fa_persona(),'meta'=>$meta,'messages'=>$history));
     }
     fa_fail('Nepodporovaná operace.',404);
 }
