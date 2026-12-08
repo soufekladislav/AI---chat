@@ -254,7 +254,7 @@ def register():
     migration=bool(g.user and not g.user.get('fresh_user_id') and unified)
     if g.user and not migration: return redirect('/')
     error=None; email=g.user['email'] if migration else ''
-    invite='' if unified else os.getenv('CHAT_TESTER_INVITE_CODE','').strip()
+    invite='' if migration else os.getenv('CHAT_TESTER_INVITE_CODE','').strip()
     if request.method=='POST':
         if not csrf_valid(): abort(403)
         email=request.form.get('email','').strip().lower()
@@ -275,7 +275,7 @@ def register():
                         'privacy_ack':True,'return_url':f'{PUBLIC_ORIGIN}/account/login?verified=1'})
                     if result.get('existing_account') and result.get('verified') and result.get('user') and not migration:
                         return _accept_remote(result['user'])
-                    return render_template('register.html',error=None,email=email,invite_required=False,verification_sent=True)
+                    return render_template('register.html',error=None,email=email,invite_required=bool(invite),verification_sent=True)
                 uid=store.create_local_user(email,generate_password_hash(password,method='scrypt:32768:8:1'),_tester_capacity())
                 return _local_session(uid)
             except (CentralError,ValueError,RuntimeError) as exc:error=str(exc)

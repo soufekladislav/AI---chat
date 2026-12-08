@@ -25,3 +25,16 @@ class UnifiedAccountsTests(unittest.TestCase):
             r=runner.invoke(args=["account","migrate-engine-accounts","--apply"])
             self.assertEqual(r.exit_code,0,r.output)
             boot.assert_called_once_with({"id":1,"fresh_user_id":12})
+
+    def test_new_registration_uses_central_verification_not_local_credentials(self):
+        chat.app.config.update(TESTING=True)
+        client=chat.app.test_client()
+        with patch.dict(os.environ,{"FRESH_CHAT_UNIFIED_ACCOUNTS":"true","CHAT_TESTER_INVITE_CODE":""}),patch("chat_auth._throttle",return_value=True),patch("chat_auth.central_request",return_value={"verified":False}) as central,patch("chat_store.create_local_user") as local:
+            client.get("/account/register")
+            with client.session_transaction() as s:
+                token=s["csrf"]
+            response=client.post("/account/register",data={"email":"new@example.test","password":"long-enough-password","password_confirm":"long-enough-password","privacy":"1","csrf":token})
+            self.assertEqual(response.status_code,200)
+            self.assertIn("Zkontroluj e-mail".encode(),response.data)
+            self.assertEqual(central.call_args.args[0],"account/register")
+            local.assert_not_called()
