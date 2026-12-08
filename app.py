@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.12"
+APP_VERSION = "0.6.13"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -596,7 +596,7 @@ def api_chat():
         page_context=local_page_context(local_page,persona) if local_page else None
         attempt=store.begin_turn(g.user['id'],conversation_id,request_id,message,scope=g.chat_scope,attachments=attachments,page_context_key=local_page)
         state=attempt['state']
-        if state=='completed': return jsonify(attempt['response'])
+        if state=='completed': return jsonify(public_chat_response(attempt['response']))
         if state!='claimed':
             code=404 if state=='missing' else 429 if state in ('rate_limit','tester_daily_limit') else 409
             msg={'missing':'Konverzace neexistuje.','rate_limit':'Dosáhl jsi krátkodobého limitu zpráv.','tester_daily_limit':'Dosáhl jsi denního limitu 30 zpráv testovacího účtu.',
@@ -681,12 +681,17 @@ def api_chat():
                  "latency_ms":result.get("latency_ms",0),"job_id":result.get("job_id")}
         if result.get('cards'):response.setdefault('meta',{})['cards']=result['cards']
         response['request_id']=request_id
+        if g.chat_scope and result.get('work') and isinstance(result.get('approval_token'),str):
+            work=result['work']
+            if isinstance(work,dict) and work.get('request_id')==request_id:
+                response['work']=dict(work,state='pending')
+                response['_work_token']=result['approval_token']
         if g.chat_scope:
             # Recheck after a potentially long AI call, before publishing any result.
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
         chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search,thread_id=conversation_id)
-        return jsonify(response)
+        return jsonify(public_chat_response(response))
     except EngineBillingRejected as exc:
         # Engine explicitly declined before any paid provider call. Do not retry
         # the same request automatically or revoke an otherwise valid embed.
@@ -713,13 +718,55 @@ def api_chat():
         return jsonify(ok=False,error="Výsledek požadavku se nepodařilo potvrdit. Zkontroluj historii; požadavek automaticky neopakujeme.",request_id=request_id),502
 
 
+def public_chat_response(data):
+    return {k:v for k,v in data.items() if k!='_work_token'} if isinstance(data,dict) else data
+
+
+@app.post("/api/embed/conversations/<uuid:conversation_id>/work/<uuid:request_id>/approve")
+@connector.access(write=True)
+def approve_ema_work(conversation_id,request_id):
+    body=request.get_json(silent=True)
+    if not isinstance(body,dict) or body.get('confirmed') is not True:
+        return jsonify(ok=False,error="Provedení musíš výslovně potvrdit."),400
+    if not g.chat_scope or g.chat_context.get('app_code')!='ema':
+        return jsonify(ok=False,error="Tato operace patří Emě."),403
+    uid=g.user['id'];scope=g.chat_scope;cid=str(conversation_id);rid=str(request_id)
+    proposal=store.claim_work_approval(uid,cid,rid,scope)
+    if not proposal:
+        return jsonify(ok=False,error="Návrh již není dostupný nebo byl zpracován."),409
+    identity={'chat_user_id':int(uid),'fresh_user_id':int(g.user['fresh_user_id']) if g.user.get('fresh_user_id') else None}
+    ok=False
+    reply="Výsledek zápisu se nepodařilo potvrdit. Zkontroluj úkoly v Emě; automaticky jej neopakuji."
+    try:
+        # The signed proposal stays on the server and never enters model history.
+        with httpx.Client(timeout=httpx.Timeout(30.0,connect=8.0),follow_redirects=False) as client:
+            remote=client.post(ENGINE_URL+"/v1/internal/chat/work/approve",
+                headers={"Authorization":"Bearer "+ENGINE_API_KEY},
+                json={"chat_identity":identity,"application_context":g.chat_context,
+                      "approval_token":proposal['_work_token']})
+        result=remote.json()
+        task=result.get('task') if isinstance(result,dict) else None
+        if remote.status_code==200 and result.get('ok') is True and isinstance(task,dict) and type(task.get('id')) is int and task['id']>0:
+            href=g.chat_context['host_origin']+"/tasks?task="+str(task['id'])
+            title=str(task.get('title') or 'Úkol').replace("\n"," ").replace("\r"," ")
+            title=re.sub(r"([\\\[\]<>*_`])",r"\\\1",title)[:240]
+            reply="**Ema potvrdila provedení.** ["+title+"]("+href+") (ID "+str(task['id'])+")."
+            ok=True
+    except Exception:
+        app.logger.warning("Ema work outcome unconfirmed, request %s",rid)
+    store.finish_work_approval(uid,cid,rid,scope,ok,reply)
+    # Never publish data if the host access has changed while the work ran.
+    connector.authenticate()
+    return jsonify(ok=True,executed=ok,reply=reply)
+
+
 @app.get("/api/conversations/<uuid:conversation_id>/requests/<uuid:request_id>")
 @app.get("/api/embed/conversations/<uuid:conversation_id>/requests/<uuid:request_id>")
 @connector.access()
 def api_request_status(conversation_id,request_id):
     row=store.request_status(g.user['id'],str(conversation_id),str(request_id),scope=g.chat_scope)
     if not row: return jsonify(ok=False,error="Požadavek neexistuje."),404
-    return jsonify(ok=True,state=row['state'],response=json.loads(row['response_json']) if row['response_json'] else None)
+    return jsonify(ok=True,state=row['state'],response=public_chat_response(json.loads(row['response_json'])) if row['response_json'] else None)
 
 
 
