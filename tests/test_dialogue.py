@@ -45,7 +45,7 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn("invalid",str(work))
 
     def test_shared_preflight_and_decision_output(self):
-        for phrase in ("Jasné zadání splň rovnou","stručně shrň pochopení","jednu cílenou otázku","2–4 smysluplné varianty","zachovej neovlivněné části","Vision/OCR zde zatím nejsou aktivní"):
+        for phrase in ("Jasné zadání splň rovnou","stručně shrň pochopení","jednu cílenou otázku","2–3 relevantní možnosti","zachovej neovlivněné části","Vision/OCR zde zatím nejsou aktivní"):
             self.assertIn(phrase,DIALOGUE_POLICY)
         from chat_advisor import advisor_instruction
         cfg={"name":"Pája","tone":"T"*600,"instruction":"Z"*1480+" END_OF_BUSINESS_RULE","scenarios":"Vandr: nabídni vybavení. | hledat: batoh"}
@@ -65,3 +65,8 @@ class DialogueTests(unittest.TestCase):
         self.assertIn("Rozpočet 2000",work["recent_user_evidence"][1]["excerpt"])
         self.assertNotIn("Neověřená nabídka",str(work["recent_user_evidence"]))
         self.assertLessEqual(sum(len(x["excerpt"]) for x in work["recent_user_evidence"]),2000)
+
+
+    def test_choice_is_conditional_and_direct_advice_is_direct(self):
+        for phrase in ("2–3 relevantní možnosti","přímými ověřenými odkazy","Existuje-li jen jedna","Na konkrétní radu odpověz přímo","Respektuj hotovou strategii"):
+            self.assertIn(phrase,DIALOGUE_POLICY)

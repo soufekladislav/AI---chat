@@ -143,3 +143,27 @@ class SearchTests(unittest.TestCase):
         reply,cards=s.render_results({"results":[row]},"Nemám relevantní produkty.",fallback=True)
         self.assertEqual(reply,"Nemám relevantní produkty.")
         self.assertEqual(cards,[])
+
+
+    def test_delegation_service_and_followup(self):
+        h=[{"role":"user","content":"Potřebuji někomu předat práci na sociálních sítích."}]
+        first=s.plan_search(h[0]["content"])
+        self.assertTrue(first["wanted"]);self.assertTrue(first["purchase"]);self.assertTrue(first["service_need"])
+        p=s.plan_search("Vím co dělám, jen potřebuji někoho, kdo prostě bude dělat sítě.",h)
+        self.assertTrue(p["wanted"]);self.assertIn("sociálních",p["query"])
+        product={"title":"Obsahový specialista","excerpt":"Příspěvky na sociální sítě","type":"product"}
+        self.assertTrue(s.relevant_own([product],p))
+        self.assertFalse(s.relevant_own([{"title":"Strategie firmy","type":"product","excerpt":"Práce specialisty"}],p))
+        self.assertFalse(s.relevant_own([dict(product,type="post")],p))
+        self.assertFalse(s.plan_search("Jak funguje plánování obsahu?")["wanted"])
+
+    def test_named_options_use_verified_urls_without_extra_candidates(self):
+        rows=[{"lookup_id":"1","title":"Veřejná sauna","url":"https://example.test/sauna","type":"page"},
+              {"lookup_id":"2","title":"Bazén a sauna","url":"https://example.test/bazen","type":"page"},
+              {"lookup_id":"3","title":"Motorola","url":"https://example.test/unused","type":"page"}]
+        reply,cards=s.render_results({"results":rows},"- **Veřejná sauna** – první možnost [[lookup:1]]\n- **Bazén a sauna** – druhá možnost")
+        self.assertIn(rows[0]["url"],reply);self.assertIn(rows[1]["url"],reply)
+        self.assertNotIn(rows[2]["url"],reply)
+        self.assertEqual(len(cards),2)
+        reply,cards=s.render_results({"results":rows},"Zvol jednu možnost.",fallback=True)
+        self.assertEqual(cards,[])

@@ -187,3 +187,16 @@ class BalancedCardReferenceTests(unittest.TestCase):
         self.assertEqual(advisor.source_cards(k,"[Wrong](/bike?variant=other)",base),[])
 
 
+
+    def test_alias_exact_named_options_and_no_unselected_cards(self):
+        base="https://advisor.example.test"
+        one={"source_id":"7654","type":"product","title":"Obsahový specialista","url":base+"/content/","price":"1000 Kč"}
+        two={"source_id":"7655","type":"product","title":"Správa sociálních sítí","url":base+"/social/","price":"5000 Kč"}
+        three={"source_id":"7656","type":"product","title":"Jiná služba","url":base+"/unused/"}
+        k={"sources":[three,two,one,dict(three,source_id="7657",url="https://evil.example/")]}
+        reply=advisor.render_source_references(k,"1. **Obsahový specialista** – práce podle zadání [[source:7654]]\n2. **Správa sociálních sítí** – pravidelná realizace.\n[[source:7657]] [[zdroj:9999]]",base)
+        self.assertIn(one["url"],reply);self.assertIn(two["url"],reply)
+        self.assertNotIn("[[source:",reply);self.assertNotIn("evil.example",reply);self.assertNotIn(three["url"],reply)
+        self.assertEqual([x["url"] for x in advisor.source_cards(k,reply,base)],[one["url"],two["url"]])
+        self.assertEqual(advisor.render_source_references(k,"- **Správa sociálních sítí** – nedoporučuji.",base),"- **Správa sociálních sítí** – nedoporučuji.")
+        self.assertEqual(advisor.render_source_references(k,"Jiná služba existuje.",base),"Jiná služba existuje.")
