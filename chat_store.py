@@ -269,6 +269,13 @@ def mark_turn_unknown(user_id, conversation_id, request_id):
                        AND request_id=%s AND state='pending'""",(user_id,conversation_id,request_id))
 
 
+def mark_turn_failed(user_id, conversation_id, request_id):
+    """Confirmed rejection before processing, unlike an unknown outcome."""
+    with transaction() as cur:
+        cur.execute("""UPDATE chat_requests SET state='failed' WHERE user_id=%s AND conversation_id=%s
+                       AND request_id=%s AND state='pending'""",(user_id,conversation_id,request_id))
+
+
 def finish_turn(user_id, conversation_id, request_id, result, response, persona=None, scope=''):
     reply=str(result.get('output') or '')
     meta={k:result.get(k) for k in ('provider','model','latency_ms','estimated_cost_usd','job_id')}

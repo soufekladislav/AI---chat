@@ -295,6 +295,40 @@ def logout():
     return redirect(url_for('account.login'))
 
 
+def credit_summary(user):
+    """Server-to-server read of the existing Engine account, no AI calls."""
+    if os.getenv('FRESH_CHAT_BILLING_UI','false').strip().lower() not in ('1','true','yes','on'):
+        return None
+    root=os.getenv('FRESH_ENGINE_URL','https://aiengine.freshcrackers.cz').rstrip('/')
+    key=os.getenv('FRESH_ENGINE_API_KEY','').strip()
+    if not key or not root.startswith('https://'):
+        return {'state':'unavailable'}
+    fresh_id=user.get('fresh_user_id')
+    if not fresh_id:
+        return {'state':'unlinked'}
+    identity={'chat_user_id':int(user['id']),'fresh_user_id':int(fresh_id),'account_kind':'central'}
+    try:
+        with httpx.Client(timeout=5.0,follow_redirects=False) as client:
+            response=client.post(root+'/v1/internal/chat/billing',
+                json={'chat_identity':identity},headers={'Authorization':'Bearer '+key})
+        if response.status_code==403:
+            return {'state':'unlinked'}
+        if response.status_code!=200:
+            return {'state':'unavailable'}
+        data=response.json()
+        if not isinstance(data,dict) or data.get('ok') is not True:
+            return {'state':'unavailable'}
+        credits=float(data['credits'])
+        price=float(data['credit_price_czk'])
+        if not __import__('math').isfinite(credits) or not __import__('math').isfinite(price):
+            return {'state':'unavailable'}
+        return {'state':'ready','credits':credits,'credit_price_czk':price,
+                'billing_enabled':data.get('billing_enabled') is True,
+                'activity':data.get('activity',[])[:20]}
+    except Exception:
+        return {'state':'unavailable'}
+
+
 @bp.route('/account/profile',methods=['GET','POST'])
 @login_required
 def profile():
@@ -308,7 +342,7 @@ def profile():
             with store.transaction() as cur:
                 cur.execute('UPDATE chat_users SET display_name=%s WHERE id=%s',(name,g.user['id']))
             return redirect(url_for('account.profile'))
-    return render_template('profile.html',error=error)
+    return render_template('profile.html',error=error,credit=credit_summary(g.user))
 
 
 @bp.get('/admin')

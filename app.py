@@ -89,10 +89,17 @@ def _clean_history(raw_history):
     return list(reversed(cleaned))
 
 
+class EngineBillingRejected(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__("AI Engine billing or authorization rejected")
+
+
 def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None) -> dict:
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
+    request_id = request_id or str(uuid.uuid4())
     recent,working=context_bundle(message,history)
     payload = {
         "source": "fresh-chat",
@@ -146,6 +153,8 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
             json=payload,
         )
 
+    if response.status_code in (402,403,422):
+        raise EngineBillingRejected(response.status_code)
     if response.is_error:
         raise RuntimeError(f"Fresh AI Engine HTTP {response.status_code}")
 
@@ -644,6 +653,19 @@ def api_chat():
             connector.authenticate()
         store.finish_turn(g.user['id'],conversation_id,request_id,result,response,persona=persona,scope=g.chat_scope)
         return jsonify(response)
+    except EngineBillingRejected as exc:
+        # Engine explicitly declined before any paid provider call. Do not retry
+        # the same request automatically or revoke an otherwise valid embed.
+        if claimed:
+            try: store.mark_turn_failed(g.user['id'],conversation_id,request_id)
+            except Exception: app.logger.exception('Could not record request state')
+        if exc.status == 402:
+            message = "Nedostatek kreditů. Dobij kredit ve svém účtu AI Engine a odešli nový požadavek."
+        elif exc.status == 403:
+            message = "Ověř propojení účtu a oprávnění v AI Engine."
+        else:
+            message = "AI Engine odmítl parametry požadavku."
+        return jsonify(ok=False,error=message,request_id=request_id),402 if exc.status==402 else 422
     except connector.ConnectorError:
         if claimed:
             try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
@@ -724,6 +746,8 @@ def personality_generate():
         proposed=personas.validate({"preset":"custom", "assistant_name":data.get("name"),
                  "tone":data.get("tone"),"greeting":data.get("greeting"),"avatar_key":"partak"})
         return jsonify(ok=True,proposal=proposed)
+    except EngineBillingRejected as exc:
+        return jsonify(ok=False,error=("Nedostatek kreditů v AI Engine." if exc.status==402 else "Ověř účet a oprávnění AI Engine.")),402 if exc.status==402 else 422
     except Exception:
         app.logger.exception("Persona suggestion failed")
         return jsonify(ok=False,error="Návrh se nepodařilo vytvořit. Zkus zadání upravit nebo vyplň osobnost ručně."),502
