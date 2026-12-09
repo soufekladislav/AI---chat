@@ -11,6 +11,7 @@ from chat_auth import admin_required,csrf_valid
 import chat_store as store
 from chat_dialogue import DIALOGUE_POLICY, select_scenarios, context_bundle
 import chat_search
+import chat_tools
 
 ROOT=Path(__file__).resolve().parent
 HEX=re.compile(r"^[a-f0-9]{64}$")
@@ -263,7 +264,7 @@ def register_routes(app):
     def advisor_status():
         d=body();site=site_auth(d)
         if not site:return error("Web není připojen.",403)
-        return jsonify(ok=True,version=current_app.config["CHAT_VERSION"],web_search=chat_search.advisor_enabled() if d.get("check_search",True) is not False else False)
+        return jsonify(ok=True,version=current_app.config["CHAT_VERSION"],web_search=chat_search.advisor_enabled() if d.get("check_search",True) is not False and chat_tools.enabled("advisor","advisor.web_search") else False)
     @app.get("/advisor/frame")
     def advisor_frame():
         site=get_site(request.args.get("site"))
@@ -279,6 +280,7 @@ def register_routes(app):
         if not key:return error("Engine klíč neodpovídá párování.",403)
         try:prompt,history,knowledge,config,digest=prepare_turn(d)
         except ValueError as exc:return error(str(exc),400)
+        config["web_search"]=config["web_search"] and chat_tools.enabled("advisor","advisor.web_search")
         slot=reserve(site,d,digest)
         if slot=="actor_limit":return error("Denní limit komunikace byl vyčerpán. "+("Pro další dotazy se přihlas k účtu webu." if d["actor_kind"]=="guest" else "Zkus to zítra."),429)
         if slot=="site_limit":return error("Provozní limit poradce byl vyčerpán.",429)

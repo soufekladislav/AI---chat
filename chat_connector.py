@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 from flask import g, jsonify, request, render_template, current_app, abort, redirect
 import chat_store as store
+import chat_tools
 import personality as personas
 from chat_auth import csrf_valid, admin_required
 
@@ -232,6 +233,7 @@ def authenticate():
     g.chat_scope=scope_key(row['app_code'],ctx,ctx['authorization_revision'])
     g.chat_context={'app_code':row['app_code'],'external_user_id':ctx['external_user_id'],'host_origin':host['origin'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
         'module':ctx.get('module'),'resource_id':ctx.get('resource_id'),**labels,'scope_snapshot':snapshot}
+    g.chat_context=chat_tools.apply_policy(g.chat_context)
     g.host_engine_key=host['engine_key']
     g.chat_persona=worker_persona(host)
     g.chat_instruction=str(host.get('instruction') or '')[:1200]
@@ -258,12 +260,12 @@ def access(write=False):
 def admin_apps_data():
     # PyMySQL can return an empty tuple, including with DictCursor.
     # Always make a mutable list before appending legacy registrations.
-    rows=list(store.fetchall('SELECT app_code,origin,name,enabled,connected_at,(engine_key_cipher IS NOT NULL) AS billing_ready FROM chat_embed_hosts ORDER BY app_code') or ())
+    rows=list(store.fetchall('SELECT app_code,origin,name,enabled,connected_at,(engine_key_cipher IS NOT NULL AND secret_cipher IS NOT NULL) AS billing_ready FROM chat_embed_hosts ORDER BY app_code') or ())
     seen={r['app_code'] for r in rows}
     for code,host in legacy_hosts().items():
         if code not in seen and isinstance(host,dict) and APP_RE.fullmatch(code):
             rows.append(dict(app_code=code,origin=host.get('origin',''),name=host.get('name',code),enabled=bool(registered(code)),legacy=True))
-    return dict(hosts=rows)
+    return dict(hosts=rows,**chat_tools.catalog_rows())
 
 
 def register_routes(app):
@@ -277,6 +279,17 @@ def register_routes(app):
             current_app.logger.error("Connected applications database error (code %s)",code)
             migration_missing=code in (1054,1146)
             return render_template('admin_apps.html',registry_error='schema' if migration_missing else 'database'),503
+
+    @app.post('/admin/apps/tools')
+    @admin_required
+    def tool_setting():
+        if not csrf_valid():abort(403)
+        scope=request.form.get('scope','')
+        code=request.form.get('tool_code','')
+        value=request.form.get('enabled')
+        if value not in ('0','1') or not chat_tools.controllable(scope,code):abort(400)
+        chat_tools.change(scope,code,value=='1')
+        return redirect('/admin/apps?tab='+('advisor' if scope=='advisor' else 'tools'),code=303)
 
     @app.post('/admin/apps/pair')
     @admin_required
@@ -333,9 +346,29 @@ def register_routes(app):
         if not host:abort(404)
         with store.transaction() as cur:
             cur.execute("""INSERT INTO chat_embed_hosts(app_code,origin,name,enabled) VALUES(%s,%s,%s,0)
-                ON DUPLICATE KEY UPDATE enabled=0,secret_cipher=NULL,engine_key_cipher=NULL,pair_hash=NULL,pair_expires=NULL""",
+                ON DUPLICATE KEY UPDATE enabled=0,pair_hash=NULL,pair_expires=NULL""",
                 (code,host['origin'],host['name']))
             cur.execute('DELETE FROM chat_embed_sessions WHERE app_code=%s',(code,))
+        return redirect('/admin/apps',code=303)
+
+    @app.post('/admin/apps/enable')
+    @admin_required
+    def enable_host():
+        if not csrf_valid():abort(403)
+        code=request.form.get('app_code','')
+        row=host_row(code) if APP_RE.fullmatch(code) else None
+        if not row or not row.get('secret_cipher') or not row.get('engine_key_cipher'):abort(409)
+        try:
+            secret=cipher().decrypt(row['secret_cipher'].encode()).decode()
+            key=cipher().decrypt(row['engine_key_cipher'].encode()).decode()
+            if not TOKEN_RE.fullmatch(secret):abort(409)
+            verify_engine_connector(key,code)
+        except (InvalidToken,ConnectorError,ValueError):
+            return "Původní připojení nelze obnovit. Ověř klíč nebo proveď nové párování.",409
+        with store.transaction() as cur:
+            cur.execute("""UPDATE chat_embed_hosts SET enabled=1 WHERE app_code=%s AND enabled=0
+                AND secret_cipher=%s AND engine_key_cipher=%s""",(code,row['secret_cipher'],row['engine_key_cipher']))
+            if cur.rowcount!=1:abort(409)
         return redirect('/admin/apps',code=303)
 
     @app.post('/v1/embed/sessions')

@@ -1,6 +1,6 @@
 {% extends 'auth_base.html' %}{% block title %}Připojené weby · Fresh Chat{% endblock %}{% block content %}
 <h1>Připojené weby a aplikace</h1><p class="intro">Fresh Advisor. Historie návštěvníků zůstává na webu, účtování spravuje AI Engine.</p>
-<div class="inline-actions"><a class="button secondary" href="/admin/advisors/plugin">Stáhnout plugin ZIP</a><a class="button outline" href="/admin/advisors/update">Aktualizační manifest</a></div>
+<div class="inline-actions"><a class="button secondary" href="/admin/apps?tab=advisor">Fresh Tools · Advisor</a><a class="button secondary" href="/admin/advisors/plugin">Stáhnout plugin ZIP</a><a class="button outline" href="/admin/advisors/update">Aktualizační manifest</a></div>
 {% if pair %}
 <div class="notice success"><strong>Párování {{ pair.origin }} (30 minut)</strong><p>ID webu: <code>{{ pair.id }}</code></p><p>Párovací kód: <code>{{ pair.code }}</code></p><p>Zkopíruj do administrace pluginu. Kód už znovu nezobrazíme.</p></div><p><a href="/admin/advisors">Zpět na připojení</a></p>
 {% else %}
