@@ -88,6 +88,7 @@ def events(section,source="",job_id="",limit=30,offset=0,include_test=False):
     if source:where.append("source=%s");args.append(source)
     if job_id:where.append("job_id=%s");args.append(job_id)
     if section=="tests":where.append("JSON_EXTRACT(payload_json,'$.test')=true")
+    if section=="errors":where.append("JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.status')) IN ('failed','unknown')")
     condition=" AND ".join(where)
     count=store.fetchone("SELECT COUNT(*) AS n FROM chat_diagnostic_events WHERE "+condition,tuple(args))["n"]
     rows=store.fetchall("SELECT source,site_id,request_id,job_id,payload_json,created_at FROM chat_diagnostic_events WHERE "+condition+" ORDER BY created_at DESC,request_id DESC LIMIT %s OFFSET %s",tuple(args+[limit,offset]))
@@ -100,12 +101,34 @@ def events(section,source="",job_id="",limit=30,offset=0,include_test=False):
         out.append({"source":r["source"],"site_id":r["site_id"] or None,"request_id":r["request_id"],"job_id":r["job_id"],"created_at":_date(r["created_at"]),**body})
     return {"events":out,"pagination":{"total":int(count),"limit":limit,"offset":offset,"next_offset":offset+limit if offset+limit<count else None}}
 
-def advisor_runs(source="",limit=30,offset=0):
+def advisor_runs(source="",limit=30,offset=0,errors_only=False):
     # Includes failures before an Engine job exists and pending requests.
+    if source=="fresh-chat":return {"runs":[],"next_offset":None}
+    failure_clause=" AND r.state IN ('failed','unknown')" if errors_only else ""
     rows=store.fetchall("""SELECT r.site_id,s.origin,r.request_id,r.run_id,r.state,r.cost_microusd,r.created_at,r.finished_at
                            FROM chat_advisor_runs r JOIN chat_advisor_sites s ON s.id=r.site_id
-                           WHERE r.created_at>=UTC_TIMESTAMP()-INTERVAL 24 HOUR ORDER BY r.created_at DESC,r.request_id DESC LIMIT %s OFFSET %s""",(limit,offset))
+                           WHERE r.created_at>=UTC_TIMESTAMP()-INTERVAL 24 HOUR"""+failure_clause+" ORDER BY r.created_at DESC,r.request_id DESC LIMIT %s OFFSET %s",(limit,offset))
     return {"runs":[{"site_id":r["site_id"],"origin":public_url(r["origin"]),"request_id":r["request_id"],
                       "job_id":identifier(r["run_id"]),"status":r["state"],"cost_usd":r["cost_microusd"]/1000000 if r["cost_microusd"] is not None else None,
                       "created_at":_date(r["created_at"]),"finished_at":_date(r["finished_at"])} for r in rows],
             "next_offset":offset+limit if len(rows)==limit else None}
+
+
+def record_error(request_id,category):
+    if not identifier(request_id):return
+    if not isinstance(category,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}",category):category="ChatError"
+    body={"stage":"chat_renderer","status":"failed","error_category":category,"test":False}
+    try:
+        with store.transaction() as cur:
+            cur.execute("DELETE FROM chat_diagnostic_events WHERE created_at<UTC_TIMESTAMP()-INTERVAL 24 HOUR")
+            cur.execute("""INSERT IGNORE INTO chat_diagnostic_events(source,site_id,request_id,job_id,payload_json)
+                           VALUES('fresh-chat','',%s,NULL,%s)""",(request_id,json.dumps(body)))
+    except Exception:pass
+
+def errors(source="",job_id="",limit=30,offset=0):
+    from chat_diagnostic_log import configured_errors
+    data=events("errors",source,job_id,limit,offset,False)
+    if not job_id:
+        data.update(advisor_runs(source,limit,offset,errors_only=True))
+        data["runtime_log"]=configured_errors(limit=limit) if not source or source=="fresh-chat" else {"state":"not_applicable"}
+    return data

@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.14"
+APP_VERSION = "0.6.15"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -199,13 +199,16 @@ def engine_diagnostics():
         offset=max(0,min(10000,int(request.args.get("offset",0))))
         if section=="connections":data=chat_diagnostics.directory()
         elif section=="advisor_runs":data=chat_diagnostics.advisor_runs(source,limit,offset)
+        elif section=="errors":data=chat_diagnostics.errors(source,job_id,limit,offset)
         elif section in ("events","tests","job"):
             include=request.args.get("include_test")=="1"
             if include:limit=min(limit,10)
             if section=="tests" and not include:return jsonify(ok=False,error="Test scope required"),403
             data=chat_diagnostics.events(section,source,job_id,limit,offset,include)
         else:return jsonify(ok=False,error="Unknown section"),400
-        return jsonify(ok=True,version=APP_VERSION,**data)
+        response=jsonify(ok=True,version=APP_VERSION,**data)
+        response.headers["Cache-Control"]="private, no-store"
+        return response
     except (ValueError,TypeError):return jsonify(ok=False,error="Invalid filter"),400
     except Exception:
         return jsonify(ok=False,error="Diagnostics unavailable"),503
@@ -693,6 +696,7 @@ def api_chat():
         chat_diagnostics.record('fresh-chat',request_id,result,response['reply'],result.get('cards'),test=diagnostic_test and not context_attachments and not notes and not receipt,prompt=message,public_search=public_search,thread_id=conversation_id)
         return jsonify(public_chat_response(response))
     except EngineBillingRejected as exc:
+        if claimed:chat_diagnostics.record_error(request_id,"EngineHTTP"+str(exc.status))
         # Engine explicitly declined before any paid provider call. Do not retry
         # the same request automatically or revoke an otherwise valid embed.
         if claimed:
@@ -706,11 +710,13 @@ def api_chat():
             message = "AI Engine odmítl parametry požadavku."
         return jsonify(ok=False,error=message,request_id=request_id),402 if exc.status==402 else 422
     except connector.ConnectorError:
+        if claimed:chat_diagnostics.record_error(request_id,"ConnectorError")
         if claimed:
             try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
             except Exception: app.logger.exception('Could not record request state')
         raise
-    except Exception:
+    except Exception as exc:
+        if claimed:chat_diagnostics.record_error(request_id,type(exc).__name__)
         if claimed:
             try: store.mark_turn_unknown(g.user['id'],conversation_id,request_id)
             except Exception: app.logger.exception('Could not record request state')
