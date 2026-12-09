@@ -69,7 +69,7 @@ def provision_after_login(uid, fresh_id):
 @click.option('--apply',is_flag=True,help='Actually provision already verified central accounts.')
 def migrate_engine_accounts(apply):
     """Idempotent migration, read-only by default; no emails/passwords in output."""
-    rows=store.fetchall('SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id')
+    rows=store.fetchall("SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id")
     counts={'eligible':0,'needs_verification':0,'linked':0,'conflict':0,'unavailable':0}
     for user in rows:
         if not user.get('fresh_user_id'):

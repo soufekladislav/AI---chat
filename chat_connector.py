@@ -119,6 +119,10 @@ def authorize_host(app_code,host,ctx):
     except ConnectorError: raise
     except Exception: fail(503,'Pracovní kontext není dostupný.')
     if not isinstance(result,dict) or result.get('allowed') is not True: fail(403,'Přístup k pracovnímu kontextu byl odepřen.')
+    # The host confirms the currently verified application connector on every
+    # context check; changing the Ema key forces re-pairing, not stale billing.
+    if host.get('engine_key') and result.get('billing_key_hash')!=digest(host['engine_key']):
+        fail(403,'Provozní API klíč aplikace se změnil nebo není ověřený.')
     revision=result.get('authorization_revision')
     if not isinstance(revision,str) or not 1<=len(revision)<=128: fail(503,'Aplikace neposkytla revizi oprávnění.')
     # Never trust a browser-supplied label or raw resource body. Snapshot must be
