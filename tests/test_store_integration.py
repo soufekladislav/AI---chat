@@ -24,6 +24,43 @@ class StoreTests(unittest.TestCase):
         self.persona={'preset':'partak','assistant_name':'Fresh','avatar_key':'partak','greeting':'Ahoj!','tone':'Komunikuj věcně.'}
     def cleanup_user(self):
         with store.transaction() as cur: cur.execute('DELETE FROM chat_users WHERE id=%s',(self.uid,))
+    def test_connected_apps_real_database_and_pairing(self):
+        import app as chat
+        import chat_connector as connector
+        import chat_migrations
+        chat_migrations.migrate()
+        code='test-'+uuid.uuid4().hex[:12]
+        origin='https://test-worker.freshcrackers.cz'
+        secret='x'*48
+        with store.transaction() as cur:
+            cur.execute("UPDATE chat_users SET role='admin' WHERE id=%s",(self.uid,))
+        client=chat.app.test_client()
+        with client.session_transaction() as sess:sess.update(chat_user_id=self.uid,csrf='registry-test')
+        try:
+            with patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({code:{'origin':origin,'name':'Test worker','secret':secret}})}):
+                page=client.get('/admin/apps')
+                self.assertEqual(page.status_code,200)
+                self.assertIn(origin.encode(),page.data)
+                self.assertNotIn(secret.encode(),page.data)
+                pair=client.post('/admin/apps/pair',data={'csrf':'registry-test','app_code':code,'name':'Test worker','origin':origin})
+                self.assertEqual(pair.status_code,200)
+                import re
+                match=re.search(rb'<code>([A-Za-z0-9_-]{43})</code>',pair.data)
+                self.assertIsNotNone(match)
+                payload={'app_code':code,'origin':origin,'pair_code':match.group(1).decode()}
+                header={'Authorization':'Bearer '+secret}
+                self.assertEqual(client.post('/v1/embed/pair',json=payload,headers=header).status_code,200)
+                self.assertEqual(client.post('/v1/embed/pair',json=payload,headers=header).status_code,403)
+                self.assertEqual(client.get('/embed?app='+code).status_code,200)
+                self.assertEqual(client.post('/admin/apps/identity',data={'csrf':'registry-test','app_code':code,'external_user_id':'1','chat_user_id':str(self.uid),'verified':'1'}).status_code,303)
+                self.assertEqual(client.get('/admin/apps').status_code,200)
+                self.assertEqual(client.post('/admin/apps/disable',data={'csrf':'registry-test','app_code':code}).status_code,303)
+                self.assertEqual(client.get('/embed?app='+code).status_code,403)
+        finally:
+            with store.transaction() as cur:
+                cur.execute('DELETE FROM chat_embed_identities WHERE app_code=%s',(code,))
+                cur.execute('DELETE FROM chat_embed_hosts WHERE app_code=%s',(code,))
+
     def test_persist_dedup_and_scope(self):
         scope='a'*64
         cid=store.new_conversation(self.uid,self.persona,scope=scope)

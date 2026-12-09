@@ -8,9 +8,9 @@ ROOT=Path(__file__).resolve().parent
 
 def check(database=True):
     if sys.version_info[:2]!=(3,11):raise RuntimeError("Požadován Python 3.11 (Passenger).")
-    for module in ("flask","httpx","dotenv","pymysql","PIL.Image","pypdf","docx","openpyxl","defusedxml.ElementTree"):
+    for module in ("flask","httpx","dotenv","pymysql","PIL.Image","pypdf","docx","openpyxl","defusedxml.ElementTree","cryptography.fernet"):
         importlib.import_module(module)
-    for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","templates/assistant.html","templates/embed.html","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest","static/advisor-frame.js","templates/advisor_frame.html","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json"):
+    for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","templates/assistant.html","templates/embed.html","templates/admin_apps.html","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest","static/advisor-frame.js","templates/advisor_frame.html","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json"):
         if not (ROOT/name).is_file() or not (ROOT/name).stat().st_size:raise RuntimeError("Chybí soubor "+name)
     from passenger_wsgi import application
     with application.test_client() as client:
@@ -25,6 +25,12 @@ def check(database=True):
         if database:
             import chat_migrations
             chat_migrations.check()
+            # Exercise the real read path, including an empty registry with legacy hosts.
+            # Do not log account rows or secrets, and never write production data here.
+            import chat_connector
+            with application.app_context():
+                chat_connector.admin_apps_data()
+                application.jinja_env.get_template("admin_apps.html")
             response=client.get("/ready")
             if response.status_code!=200 or not response.json.get("ok"):raise RuntimeError("Backend readiness selhal.")
     print("START OK: "+str(application.config["CHAT_VERSION"])+(" / DB OK" if database else ""))
