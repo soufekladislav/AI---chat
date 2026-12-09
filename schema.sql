@@ -233,6 +233,7 @@ CREATE TABLE IF NOT EXISTS chat_embed_hosts (
  pair_hash CHAR(64) NULL,
  pair_expires DATETIME NULL,
  secret_cipher TEXT NULL,
+ engine_key_cipher TEXT NULL,
  connected_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

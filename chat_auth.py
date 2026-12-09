@@ -69,7 +69,7 @@ def provision_after_login(uid, fresh_id):
 @click.option('--apply',is_flag=True,help='Actually provision already verified central accounts.')
 def migrate_engine_accounts(apply):
     """Idempotent migration, read-only by default; no emails/passwords in output."""
-    rows=store.fetchall('SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 ORDER BY id')
+    rows=store.fetchall("SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id")
     counts={'eligible':0,'needs_verification':0,'linked':0,'conflict':0,'unavailable':0}
     for user in rows:
         if not user.get('fresh_user_id'):
@@ -536,14 +536,14 @@ def engine_usage():
 @admin_required
 def admin_users():
     users=store.fetchall('''SELECT u.*, (SELECT COUNT(*) FROM chat_conversations c WHERE c.user_id=u.id) AS conversation_count
-                             FROM chat_users u ORDER BY created_at DESC LIMIT 500''')
+                             FROM chat_users u WHERE u.role<>'embedded' ORDER BY created_at DESC LIMIT 500''')
     return render_template('admin.html',users=users,usage=engine_usage())
 
 
 @bp.route('/admin/users/<int:user_id>',methods=['GET','POST'])
 @admin_required
 def admin_user(user_id):
-    user=store.fetchone('SELECT * FROM chat_users WHERE id=%s',(user_id,))
+    user=store.fetchone("SELECT * FROM chat_users WHERE id=%s AND role<>'embedded'",(user_id,))
     if not user: abort(404)
     error=None
     if request.method=='POST':
