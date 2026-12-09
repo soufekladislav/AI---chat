@@ -1,5 +1,5 @@
-"""Fresh Chat Connector v1: explicit host registry, one-time bootstrap, scoped read-only context.
-No automatic identity linking or cross-application data access. Host ACL is authoritative."""
+"""Fresh Chat host connector. Pair once, automatically provision technical
+actor IDs, charge the registered application connector; host ACL is authoritative."""
 from __future__ import annotations
 import hashlib
 import base64
@@ -64,7 +64,8 @@ def registered(app_code):
         if row is not None:
             # A disabled DB entry deliberately overrides legacy env config.
             if not row['enabled'] or not row['secret_cipher']:return None
-            return {'origin':row['origin'],'name':row['name'],'secret':cipher().decrypt(row['secret_cipher'].encode()).decode()}
+            return {'origin':row['origin'],'name':row['name'],'secret':cipher().decrypt(row['secret_cipher'].encode()).decode(),
+                    'engine_key':cipher().decrypt(row['engine_key_cipher'].encode()).decode() if row.get('engine_key_cipher') else None}
         host=legacy_hosts().get(app_code)
         if not isinstance(host,dict): return None
         origin=host.get('origin','')
@@ -140,6 +141,45 @@ def identity(app_code,external_id):
     return store.fetchone("""SELECT u.* FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id
                               WHERE b.app_code=%s AND b.external_user_id=%s AND u.is_active=1""",(app_code,external_id))
 
+def provision_identity(app_code,external_id):
+    """Call only after the registered host has verified the local user's session.
+    Serialize on the host row; preserve any existing pilot mapping/history.
+    Technical actors have no standalone credentials or central customer ID.
+    """
+    with store.transaction() as cur:
+        cur.execute("SELECT app_code FROM chat_embed_hosts WHERE app_code=%s AND enabled=1 AND engine_key_cipher IS NOT NULL FOR UPDATE",(app_code,))
+        if not cur.fetchone():fail(403,'Aplikaci je nutné spárovat s provozním API klíčem.')
+        cur.execute("""SELECT u.* FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id
+            WHERE b.app_code=%s AND b.external_user_id=%s FOR UPDATE""",(app_code,external_id))
+        old=cur.fetchone()
+        if old:
+            if not old['is_active']:fail(403,'Účet je deaktivován.')
+            return old
+        # .invalid is a reserved domain, never a real customer email.
+        alias='host-'+digest(app_code+'\x00'+external_id)+'@embed.invalid'
+        cur.execute("""INSERT INTO chat_users(fresh_user_id,email,display_name,role,is_active,privacy_ack_at)
+            VALUES(NULL,%s,%s,'embedded',1,UTC_TIMESTAMP())""",(alias,''))
+        uid=cur.lastrowid
+        cur.execute("INSERT INTO chat_embed_identities(app_code,external_user_id,chat_user_id) VALUES(%s,%s,%s)",(app_code,external_id,uid))
+        cur.execute("SELECT * FROM chat_users WHERE id=%s",(uid,))
+        return cur.fetchone()
+
+
+def verify_engine_connector(key,code):
+    import app as chat
+    if not isinstance(key,str) or not 20<=len(key)<=512 or any(c.isspace() for c in key) or hmac.compare_digest(key,chat.ENGINE_API_KEY):
+        fail(403,'Chybí samostatný provozní API klíč aplikace.')
+    try:
+        with httpx.Client(timeout=12,follow_redirects=False,trust_env=False) as client:
+            response=client.post(chat.ENGINE_URL+'/v1/internal/hosted-chat/verify',
+                headers={'Authorization':'Bearer '+key,'X-Fresh-Chat-Service':chat.ENGINE_API_KEY},
+                json={'app_code':code,'external_user_id':'pairing'})
+        if response.status_code!=200 or response.json().get('ok') is not True:
+            fail(402 if response.status_code==402 else 403,'Provozní API klíč aplikace není ověřený nebo nemá kredity.')
+    except ConnectorError:raise
+    except Exception:fail(503,'AI Engine není dostupný pro ověření konektoru.')
+
+
 def create_grant(app_code,ctx,uid):
     raw=secrets.token_urlsafe(48)
     with store.transaction() as cur:
@@ -161,6 +201,8 @@ def verify_row(row):
     if not host: fail(403,'Aplikace není povolena.')
     ctx=json.loads(row['context_json'])
     if ctx.get('host_origin')!=host['origin']: fail(403,'Registrace aplikace se změnila.')
+    if not host.get('engine_key') or ctx.get('billing_key_hash')!=digest(host['engine_key']):
+        fail(403,'Provozní konektor se změnil. Otevři chat znovu po spárování.')
     user=identity(app_code,ctx['external_user_id'])
     if not user or int(user['id'])!=int(row['chat_user_id']): fail(403,'Identita již není propojena.')
     revision,labels,snapshot=authorize_host(app_code,host,ctx)
@@ -186,6 +228,7 @@ def authenticate():
     g.chat_scope=scope_key(row['app_code'],ctx,ctx['authorization_revision'])
     g.chat_context={'app_code':row['app_code'],'external_user_id':ctx['external_user_id'],'host_origin':host['origin'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
         'module':ctx.get('module'),'resource_id':ctx.get('resource_id'),**labels,'scope_snapshot':snapshot}
+    g.host_engine_key=host['engine_key']
     g.chat_persona=worker_persona(host)
     g.chat_instruction=str(host.get('instruction') or '')[:1200]
 
@@ -211,14 +254,12 @@ def access(write=False):
 def admin_apps_data():
     # PyMySQL can return an empty tuple, including with DictCursor.
     # Always make a mutable list before appending legacy registrations.
-    rows=list(store.fetchall('SELECT app_code,origin,name,enabled,connected_at FROM chat_embed_hosts ORDER BY app_code') or ())
+    rows=list(store.fetchall('SELECT app_code,origin,name,enabled,connected_at,(engine_key_cipher IS NOT NULL) AS billing_ready FROM chat_embed_hosts ORDER BY app_code') or ())
     seen={r['app_code'] for r in rows}
     for code,host in legacy_hosts().items():
         if code not in seen and isinstance(host,dict) and APP_RE.fullmatch(code):
             rows.append(dict(app_code=code,origin=host.get('origin',''),name=host.get('name',code),enabled=bool(registered(code)),legacy=True))
-    mappings=store.fetchall('SELECT b.app_code,b.external_user_id,b.chat_user_id,u.display_name FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id ORDER BY b.app_code,b.external_user_id')
-    users=store.fetchall('SELECT id,display_name,email FROM chat_users WHERE is_active=1 ORDER BY id LIMIT 500')
-    return dict(hosts=rows,mappings=mappings,users=users)
+    return dict(hosts=rows)
 
 
 def register_routes(app):
@@ -252,7 +293,7 @@ def register_routes(app):
             cur.execute("""INSERT INTO chat_embed_hosts(app_code,origin,name,enabled,pair_hash,pair_expires)
                 VALUES(%s,%s,%s,0,%s,UTC_TIMESTAMP()+INTERVAL 30 MINUTE)
                 ON DUPLICATE KEY UPDATE origin=VALUES(origin),name=VALUES(name),enabled=0,
-                secret_cipher=NULL,pair_hash=VALUES(pair_hash),pair_expires=VALUES(pair_expires)""",(code,origin,name,digest(raw)))
+                secret_cipher=NULL,engine_key_cipher=NULL,pair_hash=VALUES(pair_hash),pair_expires=VALUES(pair_expires)""",(code,origin,name,digest(raw)))
         return render_template('admin_apps.html',pair=dict(app_code=code,origin=origin,code=raw))
 
     @app.post('/v1/embed/pair')
@@ -264,11 +305,18 @@ def register_routes(app):
         secret=bearer()
         if not isinstance(code,str) or not APP_RE.fullmatch(code) or not isinstance(pair,str) or not TOKEN_RE.fullmatch(pair) or not TOKEN_RE.fullmatch(secret):
             return jsonify(ok=False,error='Invalid pairing'),403
+        # Validate the one-time registration before requesting Engine verification.
+        row=store.fetchone("SELECT app_code FROM chat_embed_hosts WHERE app_code=%s AND origin=%s AND pair_hash=%s AND pair_expires>UTC_TIMESTAMP() AND enabled=0",(code,data.get('origin'),digest(pair)))
+        if not row:return jsonify(ok=False,error='Invalid or expired pairing'),403
+        engine_key=request.headers.get('X-Fresh-Engine-Key','')
+        try:verify_engine_connector(engine_key,code)
+        except ConnectorError as exc:return jsonify(ok=False,error=str(exc)),exc.status
         encrypted=cipher().encrypt(secret.encode()).decode()
+        engine_cipher=cipher().encrypt(engine_key.encode()).decode()
         with store.transaction() as cur:
-            cur.execute("""UPDATE chat_embed_hosts SET secret_cipher=%s,enabled=1,connected_at=UTC_TIMESTAMP(),
+            cur.execute("""UPDATE chat_embed_hosts SET secret_cipher=%s,engine_key_cipher=%s,enabled=1,connected_at=UTC_TIMESTAMP(),
                 pair_hash=NULL,pair_expires=NULL WHERE app_code=%s AND origin=%s AND pair_hash=%s
-                AND pair_expires>UTC_TIMESTAMP() AND enabled=0""",(encrypted,code,data.get('origin'),digest(pair)))
+                AND pair_expires>UTC_TIMESTAMP() AND enabled=0""",(encrypted,engine_cipher,code,data.get('origin'),digest(pair)))
             if cur.rowcount!=1:return jsonify(ok=False,error='Invalid or expired pairing'),403
         return jsonify(ok=True,app_code=code)
 
@@ -281,27 +329,9 @@ def register_routes(app):
         if not host:abort(404)
         with store.transaction() as cur:
             cur.execute("""INSERT INTO chat_embed_hosts(app_code,origin,name,enabled) VALUES(%s,%s,%s,0)
-                ON DUPLICATE KEY UPDATE enabled=0,secret_cipher=NULL,pair_hash=NULL,pair_expires=NULL""",
+                ON DUPLICATE KEY UPDATE enabled=0,secret_cipher=NULL,engine_key_cipher=NULL,pair_hash=NULL,pair_expires=NULL""",
                 (code,host['origin'],host['name']))
             cur.execute('DELETE FROM chat_embed_sessions WHERE app_code=%s',(code,))
-        return redirect('/admin/apps',code=303)
-
-    @app.post('/admin/apps/identity')
-    @admin_required
-    def app_identity_form():
-        if not csrf_valid():abort(403)
-        code=request.form.get('app_code','')
-        external=request.form.get('external_user_id','').strip()
-        uid=request.form.get('chat_user_id','')
-        if not registered(code) or not external or len(external)>190 or not uid.isdecimal() or not store.user_by_id(int(uid)):
-            return 'Neplatná aplikace nebo identita.',400
-        if request.form.get('verified')!='1':return 'Potvrď ověření vlastnictví obou účtů.',400
-        with store.transaction() as cur:
-            cur.execute('SELECT chat_user_id FROM chat_embed_identities WHERE app_code=%s AND external_user_id=%s FOR UPDATE',(code,external))
-            existing=cur.fetchone()
-            if existing and int(existing['chat_user_id'])!=int(uid):return 'Identita je již propojena s jiným účtem.',409
-            if not existing:
-                cur.execute('INSERT INTO chat_embed_identities(app_code,external_user_id,chat_user_id) VALUES(%s,%s,%s)',(code,external,int(uid)))
         return redirect('/admin/apps',code=303)
 
     @app.post('/v1/embed/sessions')
@@ -314,9 +344,10 @@ def register_routes(app):
             if not host or not hmac.compare_digest(bearer(),host['secret']): fail(401,'Aplikace není autorizována.')
             if data.get('origin')!=host['origin']: fail(403,'Nepovolený origin.')
             ctx=clean_context(data)
-            user=identity(app_code,ctx['external_user_id'])
-            if not user: fail(403,'Identita není propojena.')
+            if not host.get('engine_key'):fail(403,'Aplikaci je nutné spárovat s provozním API klíčem.')
             revision,_,_=authorize_host(app_code,host,ctx)
+            user=provision_identity(app_code,ctx['external_user_id'])
+            ctx['billing_key_hash']=digest(host['engine_key'])
             ctx['authorization_revision']=revision
             ctx['host_origin']=host['origin']
             return jsonify(ok=True,grant=create_grant(app_code,ctx,user['id']),expires_in=60),201

@@ -83,3 +83,18 @@ class ConnectorTests(unittest.TestCase):
         with patch('chat_store.user_by_id',return_value={'id':1,'role':'user'}),patch('chat_store.fetchall') as query:
             self.assertEqual(self.client.get('/admin/apps').status_code,403)
             query.assert_not_called()
+
+
+    def test_only_verified_host_can_provision_actor(self):
+        host=dict(self.host,engine_key='app-connector-'+'x'*40)
+        data={'app_code':'ema','origin':host['origin'],'external_user_id':'123','host_session_ref':'session-1','nonce':'a'*32}
+        with patch.object(connector,'registered',return_value=host),patch.object(connector,'authorize_host',side_effect=connector.ConnectorError(403,'Denied')),patch.object(connector,'provision_identity') as provision:
+            response=self.client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+host['secret']})
+            self.assertEqual(response.status_code,403)
+            provision.assert_not_called()
+        with patch.object(connector,'registered',return_value=host),patch.object(connector,'authorize_host',return_value=('r1',{},{})),patch.object(connector,'provision_identity',return_value={'id':7}) as provision,patch.object(connector,'create_grant',return_value='grant') as grant:
+            response=self.client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+host['secret']})
+            self.assertEqual(response.status_code,201)
+            provision.assert_called_once_with('ema','123')
+            self.assertEqual(grant.call_args.args[1]['billing_key_hash'],connector.digest(host['engine_key']))
+            self.assertNotIn(host['engine_key'].encode(),response.data)

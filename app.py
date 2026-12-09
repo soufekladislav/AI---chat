@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.15"
+APP_VERSION = "0.6.16"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -96,7 +96,7 @@ class EngineBillingRejected(RuntimeError):
         super().__init__("AI Engine billing or authorization rejected")
 
 
-def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None, diagnostic_test=False) -> dict:
+def _engine_request(message: str, history: list[dict], system_instruction: str | None = None, memory_candidates=None, memory_operation=None, chat_user=None, request_id=None, application_context=None, attachments=None, public_search=None, diagnostic_test=False, host_engine_key=None) -> dict:
     if not ENGINE_API_KEY:
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
@@ -136,7 +136,7 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
     # Identity is taken exclusively from the authenticated server-side session,
     # not from the browser request. Only Engine's dedicated trusted Chat key
     # may accept and store it. Do not send chat text to the reporting directory.
-    if chat_user and chat_user.get('id'):
+    if chat_user and chat_user.get('id') and not host_engine_key:
         payload['context']['chat_identity'] = {
             'chat_user_id': int(chat_user['id']),
             'fresh_user_id': int(chat_user['fresh_user_id']) if chat_user.get('fresh_user_id') else None,
@@ -145,14 +145,15 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
             'email': str(chat_user.get('email') or '')[:190],
         }
 
-    with httpx.Client(timeout=httpx.Timeout(130.0, connect=15.0)) as client:
+    headers={"Authorization":"Bearer "+(host_engine_key or ENGINE_API_KEY),
+             "Content-Type":"application/json","Accept":"application/json"}
+    if host_engine_key:
+        headers["X-Fresh-Chat-Service"]=ENGINE_API_KEY
+        payload["source"]=str(application_context.get("app_code") or "hosted-chat")
+    with httpx.Client(timeout=httpx.Timeout(130.0, connect=15.0),follow_redirects=False,trust_env=False) as client:
         response = client.post(
             f"{ENGINE_URL}/v1/engine/run",
-            headers={
-                "Authorization": f"Bearer {ENGINE_API_KEY}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
+            headers=headers,
             json=payload,
         )
 
@@ -658,7 +659,8 @@ def api_chat():
             else:
                 base_instruction="Internetové vyhledávání nebylo v tomto požadavku spuštěno; netvrď, že jsi prohledal internet.\n"+base_instruction
             result=_engine_request(message,history,personas.system_instruction(base_instruction,persona),
-                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search,diagnostic_test=diagnostic_test and not context_attachments and not notes and not receipt)
+                                   memory_candidates=notes,memory_operation=receipt,chat_user=g.user,request_id=request_id,application_context=page_context or g.chat_context,attachments=context_attachments,public_search=public_search,diagnostic_test=diagnostic_test and not context_attachments and not notes and not receipt,
+                                   **({"host_engine_key":g.host_engine_key} if g.chat_scope else {}))
         if result.get('provider')=='local' and result.get('model')=='memory-v1':
             output=str(result.get('output') or '')
             if output.startswith('V tvých uložených poznámkách jsem našel:'):
@@ -740,15 +742,14 @@ def approve_ema_work(conversation_id,request_id):
     proposal=store.claim_work_approval(uid,cid,rid,scope)
     if not proposal:
         return jsonify(ok=False,error="Návrh již není dostupný nebo byl zpracován."),409
-    identity={'chat_user_id':int(uid),'fresh_user_id':int(g.user['fresh_user_id']) if g.user.get('fresh_user_id') else None}
     ok=False
     reply="Výsledek zápisu se nepodařilo potvrdit. Zkontroluj úkoly v Emě; automaticky jej neopakuji."
     try:
         # The signed proposal stays on the server and never enters model history.
         with httpx.Client(timeout=httpx.Timeout(30.0,connect=8.0),follow_redirects=False) as client:
-            remote=client.post(ENGINE_URL+"/v1/internal/chat/work/approve",
-                headers={"Authorization":"Bearer "+ENGINE_API_KEY},
-                json={"chat_identity":identity,"application_context":g.chat_context,
+            remote=client.post(ENGINE_URL+"/v1/internal/hosted-chat/work/approve",
+                headers={"Authorization":"Bearer "+g.host_engine_key,"X-Fresh-Chat-Service":ENGINE_API_KEY},
+                json={"application_context":g.chat_context,
                       "approval_token":proposal['_work_token']})
         result=remote.json()
         task=result.get('task') if isinstance(result,dict) else None

@@ -48,16 +48,30 @@ class StoreTests(unittest.TestCase):
                 match=re.search(rb'<code>([A-Za-z0-9_-]{43})</code>',pair.data)
                 self.assertIsNotNone(match)
                 payload={'app_code':code,'origin':origin,'pair_code':match.group(1).decode()}
-                header={'Authorization':'Bearer '+secret}
-                self.assertEqual(client.post('/v1/embed/pair',json=payload,headers=header).status_code,200)
+                header={'Authorization':'Bearer '+secret,'X-Fresh-Engine-Key':'test-connector-'+'k'*40}
+                with patch.object(connector,'verify_engine_connector') as verify:
+                    self.assertEqual(client.post('/v1/embed/pair',json=payload,headers=header).status_code,200)
+                    verify.assert_called_once_with(header['X-Fresh-Engine-Key'],code)
                 self.assertEqual(client.post('/v1/embed/pair',json=payload,headers=header).status_code,403)
                 self.assertEqual(client.get('/embed?app='+code).status_code,200)
-                self.assertEqual(client.post('/admin/apps/identity',data={'csrf':'registry-test','app_code':code,'external_user_id':'1','chat_user_id':str(self.uid),'verified':'1'}).status_code,303)
+                data={'app_code':code,'origin':origin,'external_user_id':'1','host_session_ref':'session-1','nonce':'a'*32}
+                with patch.object(connector,'authorize_host',return_value=('r1',{},{})):
+                    self.assertEqual(client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+secret}).status_code,201)
+                    uid=connector.identity(code,'1')['id']
+                    self.assertNotEqual(uid,self.uid)
+                    self.assertEqual(connector.identity(code,'1')['role'],'embedded')
+                    self.assertEqual(client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+secret}).status_code,201)
+                    self.assertEqual(connector.identity(code,'1')['id'],uid)
+                    data['external_user_id']='2'
+                    self.assertEqual(client.post('/v1/embed/sessions',json=data,headers={'Authorization':'Bearer '+secret}).status_code,201)
+                    self.assertNotEqual(connector.identity(code,'2')['id'],uid)
+                self.assertEqual(client.post('/admin/apps/identity',data={'csrf':'registry-test'}).status_code,404)
                 self.assertEqual(client.get('/admin/apps').status_code,200)
                 self.assertEqual(client.post('/admin/apps/disable',data={'csrf':'registry-test','app_code':code}).status_code,303)
                 self.assertEqual(client.get('/embed?app='+code).status_code,403)
         finally:
             with store.transaction() as cur:
+                cur.execute("DELETE u FROM chat_users u JOIN chat_embed_identities b ON b.chat_user_id=u.id WHERE b.app_code=%s AND u.role='embedded'",(code,))
                 cur.execute('DELETE FROM chat_embed_identities WHERE app_code=%s',(code,))
                 cur.execute('DELETE FROM chat_embed_hosts WHERE app_code=%s',(code,))
 
@@ -94,8 +108,8 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.delete_conversation(self.uid,cid),1)
     def test_embed_grant_single_use_acl_and_scope(self):
         import chat_connector as connector
-        host={'origin':'https://ema.example.test','secret':'test-secret-'+'a'*32,'name':'Ema'}
-        ctx={'external_user_id':'local1','host_session_ref':'session1','organization_id':'org1','project_id':'project1','module':'tasks','resource_id':None,'nonce':'a'*32,'mode':'drawer','authorization_revision':'r1','host_origin':host['origin']}
+        host={'origin':'https://ema.example.test','secret':'test-secret-'+'a'*32,'name':'Ema','engine_key':'test-key-'+'x'*40}
+        ctx={'external_user_id':'local1','host_session_ref':'session1','organization_id':'org1','project_id':'project1','module':'tasks','resource_id':None,'nonce':'a'*32,'mode':'drawer','authorization_revision':'r1','host_origin':host['origin'],'billing_key_hash':connector.digest(host['engine_key'])}
         with store.transaction() as cur: cur.execute("INSERT INTO chat_embed_identities(app_code,external_user_id,chat_user_id) VALUES('ema','local1',%s)",(self.uid,))
         labels={'organization_label':'Org','project_label':'Project','module_label':'Tasks'}
         with patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({'ema':host})}),patch.object(connector,'authorize_host',return_value=('r1',labels,{'tasks':[]})):
