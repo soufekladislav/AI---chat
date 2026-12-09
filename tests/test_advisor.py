@@ -217,3 +217,15 @@ class DiagnosticSupportTests(unittest.TestCase):
             self.assertEqual(client.get("/internal/engine/diagnostics",headers={"Authorization":"Bearer "+"x"*40}).status_code,200)
             directory.assert_called_once()
             self.assertEqual(client.get("/internal/engine/diagnostics?section=tests",headers={"Authorization":"Bearer "+"x"*40}).status_code,403)
+
+
+class DiagnosticErrorSectionTests(unittest.TestCase):
+    def test_errors_service_is_authorized_and_no_store(self):
+        import app as chat
+        client=chat.app.test_client()
+        with patch.object(chat,"CHAT_REPORTING_SECRET","x"*40),patch("chat_diagnostics.errors",return_value={"events":[],"runs":[],"runtime_log":{"state":"not_configured"}}) as read:
+            self.assertEqual(client.get("/internal/engine/diagnostics?section=errors").status_code,401)
+            res=client.get("/internal/engine/diagnostics?section=errors",headers={"Authorization":"Bearer "+"x"*40})
+            self.assertEqual(res.status_code,200)
+            self.assertIn("no-store",res.headers["Cache-Control"])
+            read.assert_called_once()

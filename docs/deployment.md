@@ -55,3 +55,6 @@ Až po spárování a ověřené vazbě Emy v Engine, nastav Engine work API pod
 
 ## 0.6.14 – oprava Připojených aplikací
 Prázdný výsledek DB registru může být n-tice; před přidáním původních FRESH_CHAT_HOSTS_JSON vazeb se převede na seznam. Pokud schéma chybí, Superadmin zobrazí kontrolovanou chybu 503 a návod k migraci místo HTTP 500. Deploy smoke nově ověří skutečnou čtecí cestu registru. CI testuje přihlášeného správce, legacy registr, prázdnou DB, párovací kód, opakování, ruční vazbu účtu a odpojení. Není nová migrace, zachovány 0.6.11/0.6.12; standardní deploy. Produkční příčina bez tracebacku není jistá. Ověřit /health, /ready a přihlášený /admin/apps.
+
+## 0.6.15 – centrální chyby
+Engine /internal/engine/diagnostics?section=errors vrací provozní chyby Chatu a neúspěšné Advisor runs; bez obsahu zákaznických zpráv. Zápis chyb je best effort; nepřerušuje odpověď. Volitelně FRESH_DIAGNOSTIC_LOG_FILE (absolutní lokální soubor) a FRESH_DIAGNOSTIC_LOG_TZ umožní omezený výpis typů chyb z existujícího logu. Nepředává raw logy. Pro chyby před startem Passengeru musí soubor existovat a čtecí proces být funkční; použij samostatný hostitelský sběrač v Engine repo. Žádné nové DDL, žádný update WP pluginu.
