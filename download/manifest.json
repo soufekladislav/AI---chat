@@ -1,10 +1,10 @@
 {
-  "version": "0.6.16",
+  "version": "0.6.17",
   "archive": "fresh-chat.zip",
-  "sha256": "81f1fd707c4bfc39862901fa88983c10aa42ff4439b00d4b90874ceea9e9e0a8",
+  "sha256": "b890649baa3586346e433c8dda0cfd9342ee33bb7f4afd777bee5d90a40873b2",
   "pwa": {
     "manifest": "/manifest.webmanifest",
     "service_worker": "/service-worker.js",
-    "version": "0.6.16"
+    "version": "0.6.17"
   }
 }
