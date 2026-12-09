@@ -52,3 +52,6 @@ Aktualizace obsahuje aditivní upgrade-0.6.11.sql; standardní deploy jej apliku
 
 ## Ema pracovní dialog (0.6.12)
 Až po spárování a ověřené vazbě Emy v Engine, nastav Engine work API podle Ema pilot dokumentace. Vložený chat předává ověřený kontext; Engine zvolí čtení/navigaci nebo typovaný návrh úkolu. Potvrzení tlačítkem je serverový požadavek mimo model. Skutečné potvrzení Emy se uloží do historie s ID a odkazem; nejistý zápis se neopakuje automaticky. Paušální účtování a nástroje pošty zatím neaktivovány. Standalone a Advisor beze změny.
+
+## 0.6.14 – oprava Připojených aplikací
+Prázdný výsledek DB registru může být n-tice; před přidáním původních FRESH_CHAT_HOSTS_JSON vazeb se převede na seznam. Pokud schéma chybí, Superadmin zobrazí kontrolovanou chybu 503 a návod k migraci místo HTTP 500. Deploy smoke nově ověří skutečnou čtecí cestu registru. CI testuje přihlášeného správce, legacy registr, prázdnou DB, párovací kód, opakování, ruční vazbu účtu a odpojení. Není nová migrace, zachovány 0.6.11/0.6.12; standardní deploy. Produkční příčina bez tracebacku není jistá. Ověřit /health, /ready a přihlášený /admin/apps.

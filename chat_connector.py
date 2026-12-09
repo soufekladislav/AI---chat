@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import base64
 from cryptography.fernet import Fernet, InvalidToken
-from pymysql.err import ProgrammingError
+from pymysql.err import ProgrammingError, MySQLError
 import hmac
 import json
 import os
@@ -208,18 +208,30 @@ def access(write=False):
         return wrapper
     return decorator
 
+def admin_apps_data():
+    # PyMySQL can return an empty tuple, including with DictCursor.
+    # Always make a mutable list before appending legacy registrations.
+    rows=list(store.fetchall('SELECT app_code,origin,name,enabled,connected_at FROM chat_embed_hosts ORDER BY app_code') or ())
+    seen={r['app_code'] for r in rows}
+    for code,host in legacy_hosts().items():
+        if code not in seen and isinstance(host,dict) and APP_RE.fullmatch(code):
+            rows.append(dict(app_code=code,origin=host.get('origin',''),name=host.get('name',code),enabled=bool(registered(code)),legacy=True))
+    mappings=store.fetchall('SELECT b.app_code,b.external_user_id,b.chat_user_id,u.display_name FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id ORDER BY b.app_code,b.external_user_id')
+    users=store.fetchall('SELECT id,display_name,email FROM chat_users WHERE is_active=1 ORDER BY id LIMIT 500')
+    return dict(hosts=rows,mappings=mappings,users=users)
+
+
 def register_routes(app):
     @app.get('/admin/apps')
     @admin_required
     def connected_apps():
-        rows=store.fetchall('SELECT app_code,origin,name,enabled,connected_at FROM chat_embed_hosts ORDER BY app_code')
-        seen={r['app_code'] for r in rows}
-        for code,host in legacy_hosts().items():
-            if code not in seen and isinstance(host,dict) and APP_RE.fullmatch(code):
-                rows.append(dict(app_code=code,origin=host.get('origin',''),name=host.get('name',code),enabled=bool(registered(code)),legacy=True))
-        mappings=store.fetchall('SELECT b.app_code,b.external_user_id,b.chat_user_id,u.display_name FROM chat_embed_identities b JOIN chat_users u ON u.id=b.chat_user_id ORDER BY b.app_code,b.external_user_id')
-        users=store.fetchall('SELECT id,display_name,email FROM chat_users WHERE is_active=1 ORDER BY id LIMIT 500')
-        return render_template('admin_apps.html',hosts=rows,mappings=mappings,users=users)
+        try:
+            return render_template('admin_apps.html',**admin_apps_data())
+        except MySQLError as exc:
+            code=exc.args[0] if exc.args and isinstance(exc.args[0],int) else 0
+            current_app.logger.error("Connected applications database error (code %s)",code)
+            migration_missing=code in (1054,1146)
+            return render_template('admin_apps.html',registry_error='schema' if migration_missing else 'database'),503
 
     @app.post('/admin/apps/pair')
     @admin_required

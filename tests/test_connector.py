@@ -47,3 +47,39 @@ class ConnectorTests(unittest.TestCase):
     def test_admin_requires_login_and_invalid_pair_fails(self):
         self.assertIn(self.client.get('/admin/apps').status_code,(302,303))
         self.assertEqual(self.client.post('/v1/embed/pair',json={'app_code':'ema'}).status_code,403)
+
+
+    def test_authenticated_admin_empty_registry_and_legacy_env(self):
+        admin=dict(id=1,role='admin',display_name='Test admin',email='admin@example.test',is_active=1)
+        with self.client.session_transaction() as session:session.update(chat_user_id=1,csrf='test-csrf')
+        with patch('chat_store.user_by_id',return_value=admin),patch('chat_store.fetchall',side_effect=[(),(),[admin]]),patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':json.dumps({'ema':self.host})}):
+            response=self.client.get('/admin/apps')
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b'https://ema.example.test',response.data)
+        self.assertIn(b'/admin/apps/pair',response.data)
+        self.assertNotIn(self.host['secret'].encode(),response.data)
+
+    def test_authenticated_admin_empty_registry_without_legacy_env(self):
+        admin=dict(id=1,role='admin',display_name='Test admin',email='admin@example.test',is_active=1)
+        with self.client.session_transaction() as session:session.update(chat_user_id=1,csrf='test-csrf')
+        with patch('chat_store.user_by_id',return_value=admin),patch('chat_store.fetchall',side_effect=[(),(),[admin]]),patch.dict(os.environ,{'FRESH_CHAT_HOSTS_JSON':'{}'}):
+            response=self.client.get('/admin/apps')
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b'/admin/apps/pair',response.data)
+
+    def test_authenticated_admin_missing_registry_explains_migration(self):
+        from pymysql.err import ProgrammingError
+        admin=dict(id=1,role='admin',display_name='Test admin',email='admin@example.test',is_active=1)
+        with self.client.session_transaction() as session:session.update(chat_user_id=1,csrf='test-csrf')
+        with patch('chat_store.user_by_id',return_value=admin),patch('chat_store.fetchall',side_effect=ProgrammingError(1146,'private database details')):
+            response=self.client.get('/admin/apps')
+        self.assertEqual(response.status_code,503)
+        self.assertIn(b'chat_migrations.py --apply',response.data)
+        self.assertNotIn(b'private database details',response.data)
+        self.assertNotIn(b'action="/admin/apps/pair"',response.data)
+
+    def test_regular_user_cannot_access_connected_apps(self):
+        with self.client.session_transaction() as session:session.update(chat_user_id=1,csrf='test-csrf')
+        with patch('chat_store.user_by_id',return_value={'id':1,'role':'user'}),patch('chat_store.fetchall') as query:
+            self.assertEqual(self.client.get('/admin/apps').status_code,403)
+            query.assert_not_called()
