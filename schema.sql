@@ -248,3 +248,11 @@ CREATE TABLE IF NOT EXISTS chat_diagnostic_events (
   KEY ix_diagnostic_created (created_at),
   KEY ix_diagnostic_job (job_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_tool_settings (
+  scope_code VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  tool_code VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY(scope_code,tool_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

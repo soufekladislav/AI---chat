@@ -69,6 +69,10 @@ class StoreTests(unittest.TestCase):
                 self.assertEqual(client.get('/admin/apps').status_code,200)
                 self.assertEqual(client.post('/admin/apps/disable',data={'csrf':'registry-test','app_code':code}).status_code,303)
                 self.assertEqual(client.get('/embed?app='+code).status_code,403)
+                with patch.object(connector,'verify_engine_connector'):
+                    self.assertEqual(client.post('/admin/apps/enable',data={'csrf':'registry-test','app_code':code}).status_code,303)
+                self.assertEqual(client.get('/embed?app='+code).status_code,200)
+                self.assertEqual(connector.identity(code,'1')['id'],uid)
         finally:
             with store.transaction() as cur:
                 cur.execute("DELETE u FROM chat_users u JOIN chat_embed_identities b ON b.chat_user_id=u.id WHERE b.app_code=%s AND u.role='embedded'",(code,))
