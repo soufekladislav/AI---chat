@@ -1,5 +1,8 @@
 # Fresh Chat
 
+> **Společná architektura Fresh Crackers (9. 12. 2026):** [FRESH-ARCHITECTURE.md](FRESH-ARCHITECTURE.md) – cílový standard a role tohoto projektu; má přednost před historickými návrhy architektury. Starší dokumentace zůstává evidencí dosavadního stavu.
+
+
 Centrální AI chat Fresh Crackers s Assistant UI (React/TypeScript/Vite, Flask, MariaDB). AI odpovědi a routing zajišťuje Fresh AI Engine. Aktuální vydání **0.5.3** (přílohy DOCX/XLSX a plovoucí chat). Produkční přejímka Fresh Advisoru 0.2.0 a funkční aktualizace potvrzeny uživatelem; provozní náklady a druhý web se ověřují následně.
 
 ## Vývoj
