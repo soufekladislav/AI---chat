@@ -22,13 +22,16 @@ function Feedback(){
   const [message,setMessage]=useState("");
   const [result,setResult]=useState("");
   const [sending,setSending]=useState(false);
+  const feedbackRequest=useRef<{value:string;id:string}|null>(null);
   async function submit(){
     if(sending||message.trim().length<5)return;
     setSending(true);setResult("");
     try{
-      const response=await fetch("/api/feedback",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":config.csrf},body:JSON.stringify({category,message})});
+      const value=JSON.stringify({category,message:message.trim()});
+      if(!feedbackRequest.current||feedbackRequest.current.value!==value)feedbackRequest.current={value,id:crypto.randomUUID()};
+      const response=await fetch("/api/feedback",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":config.csrf},body:JSON.stringify({category,message,source_id:feedbackRequest.current.id})});
       const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Odeslání selhalo.");
-      setMessage("");setResult("Děkujeme. Zpětná vazba byla uložena.");
+      feedbackRequest.current=null;setMessage("");setResult("Děkujeme. Zpětná vazba byla uložena.");
     }catch(e){setResult(e instanceof Error?e.message:"Odeslání selhalo.");}finally{setSending(false);}
   }
   return <><button type="button" className="fc-feedback-tab" onClick={()=>dialog.current?.showModal()}>Zpětná vazba</button>
