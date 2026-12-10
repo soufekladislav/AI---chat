@@ -507,6 +507,18 @@ def feedback():
         return jsonify(ok=False,error='Zpětnou vazbu nyní nelze uložit.'),503
 
 
+@bp.get('/account/feedback')
+@login_required
+def own_feedback():
+    if karel_feedback.mode()=='central':
+        try:
+            result=karel_feedback.list_page(request.args.get('after_id',0,type=int),user_id=str(g.user['id']))
+            return render_template('admin_feedback.html',rows=result['records'],central=True,own=True,has_more=result['has_more'],next_after_id=result['next_after_id'])
+        except (karel_feedback.FeedbackUnavailable,KeyError):
+            return render_template('admin_feedback.html',rows=[],central=True,own=True,unavailable=True),503
+    rows=store.fetchall("SELECT f.*,u.display_name FROM chat_feedback f JOIN chat_users u ON u.id=f.user_id WHERE f.user_id=%s ORDER BY f.id DESC LIMIT 300",(g.user['id'],))
+    return render_template('admin_feedback.html',rows=rows,own=True,frozen=karel_feedback.mode()=='freeze')
+
 @bp.get('/admin/feedback')
 @admin_required
 def admin_feedback():
