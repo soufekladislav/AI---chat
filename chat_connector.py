@@ -406,7 +406,7 @@ def register_routes(app):
             grant=data.get('grant')
             if not isinstance(grant,str): fail(400,'Chybí grant.')
             raw,host,ctx,user,labels,app_code=exchange(grant,data.get('nonce'),data.get('app_code'))
-            return jsonify(ok=True,accessToken=raw,mode=ctx['mode'],persona=worker_persona(host),
+            return jsonify(ok=True,accessToken=raw,expiresIn=900,mode=ctx['mode'],persona=worker_persona(host),
                            displayName=user.get('display_name') or '',draftNamespace=str(user['id'])+':'+scope_key(app_code,ctx,ctx['authorization_revision']),
                            context=labels,version=current_app.config['CHAT_VERSION'],csrf='',showModelMeta=False)
         except ConnectorError as exc: return jsonify(ok=False,error=str(exc)),exc.status
