@@ -18,6 +18,18 @@ export function makeApi(config:Config) {
   let revoked=false;
   let expiresAt=Date.now()+Math.min(900,Math.max(1,config.expiresIn||900))*1000;
   let renewing:Promise<void>|null=null;
+  let activeRequests=0;
+  let idleResolve:(()=>void)|null=null;
+  function waitForIdle():Promise<void>{return activeRequests===0?Promise.resolve():new Promise(resolve=>{idleResolve=resolve;});}
+  function release(){activeRequests--;if(activeRequests===0){const done=idleResolve;idleResolve=null;done?.();}}
+  async function beginRequest(){
+    await ensureSession();
+    // A renewal may have started while this caller awaited ensureSession.
+    if(renewing)await renewing;
+    if(revoked)throw revoke();
+    activeRequests++;
+    return release;
+  }
   const renewal=()=> (window as Window & {FreshChatRenewSession?:()=>Promise<Config>}).FreshChatRenewSession;
   function revoke(){
     if(!revoked){revoked=true;config.accessToken=undefined;window.dispatchEvent(new Event('fc-embed-revoked'));}
@@ -31,8 +43,13 @@ export function makeApi(config:Config) {
     if(!force&&Date.now()<expiresAt-180000)return;
     const renew=renewal();
     if(!renew){if(force||Date.now()>=expiresAt)throw revoke();return;}
+    if(force)expiresAt=0;
     renewing=(async()=>{
       try{
+        // Host bootstrap revokes the old host reference. Never renew while an
+        // existing AI response, approval or other API operation is in flight.
+        await waitForIdle();
+        if(revoked)throw revoke();
         signal("renewing");
         const next=await renew();
         if(revoked||next.draftNamespace!==config.draftNamespace||next.mode!==config.mode)throw revoke();
@@ -52,7 +69,7 @@ export function makeApi(config:Config) {
   async function request<T>(path:string, init:RequestInit={}, retry=true):Promise<T> {
     if(revoked)throw revoke();
     if(config.advisor){if(!rpc)throw Error("Chybí hostitelský adaptér.");return await rpc("api",{path,method:init.method||"GET",body:typeof init.body==="string"?JSON.parse(init.body):null}) as T;}
-    await ensureSession();
+    const end=await beginRequest();
     const headers=new Headers(init.headers);
     const usedToken=config.accessToken;
     if(embedded) headers.set("Authorization","Bearer "+usedToken);
@@ -60,10 +77,15 @@ export function makeApi(config:Config) {
     headers.set("Accept","application/json");
     if(!embedded&&config.localPage&&path==="/api/chat")headers.set("X-Fresh-Chat-Page",config.localPage);
     if(init.body&&!(init.body instanceof FormData)) headers.set("Content-Type","application/json");
-    const res=await fetch(embedded?path.replace("/api/","/api/embed/"):path,{...init,headers,credentials:embedded?"omit":"same-origin",cache:"no-store"});
-    const body=await res.json().catch(()=>({}));
+    let res:Response;
+    let body;
+    try{
+      res=await fetch(embedded?path.replace("/api/","/api/embed/"):path,{...init,headers,credentials:embedded?"omit":"same-origin",cache:"no-store"});
+      body=await res.json().catch(()=>({}));
+    }finally{end();}
     if(embedded&&res.status===403)throw revoke();
     if(embedded&&res.status===401){
+      if(!retry){expiresAt=0;signal("unavailable");throw Error("Spojení stále není dostupné. Zkus to znovu.");}
       if(usedToken===config.accessToken)await ensureSession(true);
       // Read-only requests may be repeated once. Never replay a mutation or a paid AI request.
       if(retry&&(!init.method||init.method==="GET"))return request<T>(path,init,false);
@@ -88,12 +110,18 @@ export function makeApi(config:Config) {
     share:(id:string)=>request<{path:string;expires_days:number}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"POST",body:JSON.stringify({confirmed:true})}),
     revokeShare:(id:string)=>request<{revoked:boolean}>("/api/conversations/"+encodeURIComponent(id)+"/share",{method:"DELETE"}),
     download:async(file:Attachment)=>{
-      await ensureSession();
-      const fetchFile=()=>fetch((embedded?"/api/embed/attachments/":"/api/attachments/")+encodeURIComponent(file.id),{credentials:embedded?"omit":"same-origin",headers:embedded?{"Authorization":"Bearer "+config.accessToken}:{},cache:"no-store"});
-      const usedToken=config.accessToken;
+      let usedToken=config.accessToken;
+      const fetchFile=async()=>{
+        const end=await beginRequest();
+        try{
+          usedToken=config.accessToken;
+          return await fetch((embedded?"/api/embed/attachments/":"/api/attachments/")+encodeURIComponent(file.id),{credentials:embedded?"omit":"same-origin",headers:embedded?{"Authorization":"Bearer "+usedToken}:{},cache:"no-store"});
+        }finally{end();}
+      };
       let res=await fetchFile();
       if(embedded&&res.status===401){if(usedToken===config.accessToken)await ensureSession(true);res=await fetchFile();}
       if(embedded&&res.status===403)throw revoke();
+      if(embedded&&res.status===401){expiresAt=0;signal("unavailable");}
       if(revoked)throw revoke();
       if(!res.ok)throw Error("Přílohu nelze stáhnout.");
       const url=URL.createObjectURL(await res.blob());const link=document.createElement("a");link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
