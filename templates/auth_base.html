@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/account.css?v={{ app_version }}">
+<link rel="stylesheet" href="/static/account-feedback-v11.css?v={{ app_version }}">
+<script defer src="/static/account-feedback-v11.js?v={{ app_version }}"></script>
 </head>
 <body class="{{ 'account-authenticated' if g.user else 'account-public' }}">
 {% macro navigation() %}
@@ -19,7 +21,6 @@
   <span class="nav-caption">Můj účet</span>
   <a href="/account/profile"{% if request.path=='/account/profile' %} aria-current="page"{% endif %}>Můj profil</a>
   <a href="/account/personality"{% if request.path=='/account/personality' %} aria-current="page"{% endif %}>Osobnost</a>
-  <a href="/account/feedback"{% if request.path=='/account/feedback' %} aria-current="page"{% endif %}>Zpětná vazba</a>
   <a href="/account/memory"{% if request.path=='/account/memory' %} aria-current="page"{% endif %}>Paměť</a>
   {% if g.user.role=='admin' %}<span class="nav-caption">Správa aplikace</span><a href="/admin"{% if request.path.startswith('/admin') %} aria-current="page"{% endif %}>Superadmin</a>{% endif %}
   <div class="account-signout"><span class="account-name">{{ g.user.display_name or g.user.email }}</span><form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">Odhlásit se</button></form></div>
@@ -42,5 +43,17 @@
   <footer><a href="https://www.freshcrackers.cz/ochrana-osobnich-udaju/" target="_blank" rel="noopener">Ochrana osobních údajů</a> · <a href="https://www.freshcrackers.cz/" target="_blank" rel="noopener">Fresh Crackers</a> · {{ app_version }}</footer>
 </main>
 </div>
+{% if g.user %}
+<div class="account-feedback" data-fresh-feedback data-csrf="{{ csrf_token() }}">
+  <button type="button" class="account-feedback-tab" data-feedback-open aria-haspopup="dialog" aria-controls="account-feedback-dialog">Zpětná vazba</button>
+  <dialog id="account-feedback-dialog" aria-labelledby="account-feedback-title"><form action="/api/feedback" method="post">
+    <div class="account-feedback-title"><strong id="account-feedback-title">Zpětná vazba</strong><button type="button" data-feedback-close aria-label="Zavřít">×</button></div>
+    <p>Co nefunguje nebo co můžeme zlepšit? Zpráva jde do administrace, nikoli do AI. Historie chatu se neposílá.</p>
+    <label>Typ<select name="category"><option value="bug">Chyba</option><option value="idea">Nápad / zlepšení</option><option value="other">Ostatní</option></select></label>
+    <label>Zpráva<textarea name="message" minlength="5" maxlength="3000" rows="5" required></textarea></label>
+    <button type="submit" class="account-feedback-submit">Odeslat</button><p role="status" aria-live="polite"></p>
+  </form></dialog>
+</div>
+{% endif %}
 {% if account_drawer %}<script id="fresh-account-drawer-config" type="application/json">{{ account_drawer|tojson }}</script><script src="/static/fresh-chat-connector.js?v={{ account_drawer.version }}"></script><script src="/static/account-drawer.js?v={{ account_drawer.version }}"></script>{% endif %}
 </body></html>
