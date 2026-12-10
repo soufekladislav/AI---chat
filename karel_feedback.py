@@ -54,7 +54,7 @@ def import_legacy(row):
     # MariaDB historical DATETIME is interpreted as UTC; verify server time zone before running.
     dt=row['created_at']
     if dt.tzinfo is None: dt=dt.replace(tzinfo=timezone.utc)
-    payload=dict(source_id='legacy:'+str(row['id']),user_id=str(row['user_id']),display_name=str(row.get('display_name') or '')[:190],category=row['category'],message=row['message'].strip(),created_at=dt.astimezone(timezone.utc).isoformat().replace('+00:00','Z'),status=row['status'])
+    payload=dict(source_id='legacy:'+str(row['id']),user_id=str(row['user_id']),display_name=str(row.get('display_name') or '')[:190],category=row['category'],message=row['message'],created_at=dt.astimezone(timezone.utc).isoformat().replace('+00:00','Z'),status=row['status'])
     data=request('POST',json=payload)
     result=data.get('record') or {}
     if data.get('ok') is not True or result.get('app_code')!='fresh-chat' or any(result.get(k)!=v for k,v in payload.items() if k not in ('display_name',)):
