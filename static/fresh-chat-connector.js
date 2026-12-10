@@ -4,24 +4,41 @@
 (()=>{
 "use strict";
 const origin=new URL(document.currentScript.src).origin;
-window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="embedded",csrfHeaders={}}){
+window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="embedded",csrfHeaders={},onError=null}){
   if(!(container instanceof HTMLElement)||!["embedded","drawer"].includes(mode)||!/^[a-z][a-z0-9_-]{1,31}$/.test(appCode))throw Error("Invalid Fresh Chat host configuration");
   const url=new URL(grantUrl,location.origin);if(url.origin!==location.origin)throw Error("Grant endpoint must be same-origin");
   const iframe=document.createElement("iframe");iframe.title="Fresh Chat";iframe.style.cssText="display:block;width:100%;height:100%;border:0";iframe.referrerPolicy="no-referrer";
   iframe.src=origin+"/embed?app="+encodeURIComponent(appCode);
   let live=true,started=false;
-  const timer=setTimeout(()=>{if(live&&!started){iframe.remove();container.textContent='Fresh Chat se nepodařilo načíst. Ověř registraci aplikace a její origin v Superadminu.';}},12000);
+  const controller=new AbortController();
+  function report(code,status=0){
+    if(!live)return;
+    iframe.remove();
+    container.textContent=code==="frame_timeout"?"Fresh Chat se nepodařilo načíst. Ověř registraci aplikace a její origin v Superadminu.":"Fresh Chat není dostupný nebo nemáš oprávnění.";
+    // The local host may render its own safe, allowlisted diagnosis. Do not
+    // display arbitrary upstream error text, credentials or response bodies.
+    if(typeof onError==="function"){try{onError({code,status});}catch{}}
+  }
+  const timer=setTimeout(()=>{if(live&&!started)report("frame_timeout");},12000);
   async function ready(event){
     if(!live||started||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.type!=="fresh-chat:ready"||typeof event.data.nonce!=="string")return;
     started=true;clearTimeout(timer);
     try{
-      const response=await fetch(url.href,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json",...csrfHeaders},body:JSON.stringify({context,nonce:event.data.nonce,mode})});
-      const data=await response.json();if(!response.ok||typeof data.grant!=="string")throw Error("Host authorization failed");
+      const timeout=setTimeout(()=>controller.abort(),25000);
+      let response,data;
+      try{
+        response=await fetch(url.href,{method:"POST",credentials:"same-origin",signal:controller.signal,headers:{"Content-Type":"application/json",...csrfHeaders},body:JSON.stringify({context,nonce:event.data.nonce,mode})});
+        try{data=await response.json();}catch{report("host_response_invalid",response.status);return;}
+      }finally{clearTimeout(timeout);}
+      if(!response.ok||typeof data?.grant!=="string"){
+        const code=typeof data?.code==="string"&&/^[a-z][a-z0-9_]{0,39}$/.test(data.code)?data.code:"host_rejected";
+        report(code,response.status);return;
+      }
       if(live)iframe.contentWindow.postMessage({type:"fresh-chat:grant",grant:data.grant,nonce:event.data.nonce},origin);
-    }catch{if(live){iframe.remove();container.textContent="Fresh Chat není dostupný nebo nemáš oprávnění."}}
+    }catch{report(controller.signal.aborted?"host_timeout":"host_network");}
   }
   window.addEventListener("message",ready);container.replaceChildren(iframe);
-  return {destroy(){live=false;clearTimeout(timer);window.removeEventListener("message",ready);iframe.remove();}};
+  return {destroy(){live=false;controller.abort();clearTimeout(timer);window.removeEventListener("message",ready);iframe.remove();}};
 },
 // Optional shared drawer shell. Host may instead use its own container with mount().
 mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",parent=document.body,localPage=null}){
