@@ -130,6 +130,7 @@ function App(){
   const [credit,setCredit]=useState<Credit|null>(null);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [revoked,setRevoked]=useState(false);
+  const [connection,setConnection]=useState("ready");
   const [canClaim,setCanClaim]=useState(Boolean(config.canClaimGuest));
   const [epoch,setEpoch]=useState(0);
   const [unsent,setUnsent]=useState("");
@@ -173,8 +174,14 @@ function App(){
     if(!embedded)return;
     const revoke=()=>{setRevoked(true);setMessages([]);setThreads([]);setUnsent("");setFiles([]);try{for(let i=sessionStorage.length-1;i>=0;i--){const key=sessionStorage.key(i);if(key?.startsWith("fc:draft:"+config.draftNamespace+":"))sessionStorage.removeItem(key);}}catch{}};
     window.addEventListener("fc-embed-revoked",revoke);
-    const interval=window.setInterval(()=>{void api.checkContext().catch(()=>{});},30000);
-    return()=>{window.removeEventListener("fc-embed-revoked",revoke);window.clearInterval(interval);};
+    const connectionChanged=(event:Event)=>setConnection((event as CustomEvent<string>).detail);
+    window.addEventListener("fc-embed-connection",connectionChanged);
+    const check=()=>{void api.checkContext().catch(()=>{});};
+    const visible=()=>{if(!document.hidden)check();};
+    const interval=window.setInterval(check,30000);
+    window.addEventListener("focus",check);window.addEventListener("online",check);
+    document.addEventListener("visibilitychange",visible);
+    return()=>{window.removeEventListener("fc-embed-revoked",revoke);window.removeEventListener("fc-embed-connection",connectionChanged);window.removeEventListener("focus",check);window.removeEventListener("online",check);document.removeEventListener("visibilitychange",visible);window.clearInterval(interval);};
   },[]);
   useEffect(()=>{
     if(!mobileOpen)return;
@@ -274,7 +281,7 @@ function App(){
   const menuAction=(mode:"rename"|"archive"|"delete")=>{if(!historyMenu)return;const item=historyMenu.thread;closeHistoryMenu(true);if(mode==="delete")void remove(item.id);else void editThread(item,mode);};
   const claimGuest=async()=>{if(busy||loading||!confirm("Převést dočasné rozhovory z tohoto prohlížeče do tvého přihlášeného účtu?"))return;setLoading(true);try{await api.claimGuest();setCanClaim(false);const list=await refresh();await select(list[0]?.id||null);}catch(e){setError(String(e));}finally{setLoading(false);}};
   const download=async(file:Attachment)=>{try{await api.download(file);}catch(e){setError(String(e));}};
-  if(revoked)return <main className="fc-revoked" role="alert">Relace vypršela nebo se změnila oprávnění. Zavři a znovu otevři Fresh Chat v aplikaci.</main>;
+  if(revoked)return <main className="fc-revoked" role="alert">Přihlášení nebo oprávnění v aplikaci již není platné. Po ověření účtu otevři Fresh Chat znovu.</main>;
   return <><div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor fc-advisor-"+(document.documentElement.dataset.advisorTheme==="dark"?"dark":"light"):"")+(config.guest?" fc-guest":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
@@ -299,6 +306,7 @@ function App(){
       {!config.advisor&&(embedded||localPanel)&&config.context&&<div className="fc-context">{localPanel?"Aktuální stránka: ":""}{[config.context.organization_label,config.context.project_label,config.context.module_label].filter(Boolean).join(" · ")||"Pracovní kontext aplikace"}{localPanel&&<small>Uložené údaje · pouze čtení</small>}</div>}
       {config.advisor&&config.guest&&config.loginUrl&&<div className="fc-advisor-login"><a href={config.loginUrl} target="_top" rel="noopener">Přihlásit se / vytvořit účet</a> · Dočasná historie</div>}
       {config.advisor&&canClaim&&<div className="fc-advisor-login"><button type="button" disabled={busy||loading} onClick={()=>void claimGuest()}>Převzít dočasné rozhovory</button></div>}
+      {connection!=="ready"&&!config.advisor&&<div className="fc-loading" role="status">{connection==="renewing"?"Obnovuji spojení…":"Spojení se nepodařilo obnovit."} {connection==="unavailable"&&<button type="button" onClick={()=>void api.checkContext().catch(()=>{})}>Zkusit znovu</button>}</div>}
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       {config.accessToken&&pendingWork&&<section className="fc-work-proposal" role="status"><strong>{pendingWork.label} – potvrzení</strong><dl>{Object.entries(pendingWork.arguments).map(([k,v])=><div key={k}><dt>{({organization_id:"Firma ID",project_id:"Projekt ID",title:"Název",description:"Popis",due_date:"Termín",task_id:"Úkol ID"} as Record<string,string>)[k]||k}</dt><dd>{v===null?"—":String(v)}</dd></div>)}</dl><button type="button" disabled={workBusy||busy||loading} onClick={()=>void approveWork()}>{workBusy?"Provádím…":"Potvrdit provedení"}</button><button type="button" disabled={workBusy} onClick={()=>setPendingWork(null)}>Teď ne</button></section>}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
