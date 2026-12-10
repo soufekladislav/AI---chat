@@ -1,0 +1,11 @@
+.account-feedback-tab{position:fixed;right:0;top:50%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;z-index:9998;border:1px solid #7e9e3b;border-radius:0 9px 9px 0;padding:12px 7px;background:#1f3827;color:#fff;font:600 13px/1.2 Poppins,system-ui,sans-serif;cursor:pointer}
+.account-feedback-tab:focus-visible{outline:2px solid #9ec415;outline-offset:2px}
+.account-feedback dialog{margin:auto;width:min(420px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid #dfe6d7;border-radius:14px;padding:20px;background:#fff;color:#17251a;font:14px/1.55 Poppins,system-ui,sans-serif;box-shadow:0 12px 48px #0003}
+.account-feedback dialog::backdrop{background:#17251a88}
+.account-feedback-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.account-feedback-title button{border:0;background:transparent;color:inherit;font-size:23px;cursor:pointer}
+.account-feedback label{display:block;margin:10px 0}
+.account-feedback textarea,.account-feedback select{display:block;width:100%;font:inherit;margin-top:6px;box-sizing:border-box;border:1px solid #dfe6d7;border-radius:8px;padding:10px}
+.account-feedback textarea{min-height:110px;resize:vertical}
+.account-feedback-submit{border:0;border-radius:8px;padding:10px 16px;background:#9ec415;color:#17251a;font-weight:600;cursor:pointer}
+@media(max-width:700px){.account-feedback-tab{top:43%;font-size:12px;padding:9px 6px}.account-feedback textarea,.account-feedback select{font-size:16px}}
