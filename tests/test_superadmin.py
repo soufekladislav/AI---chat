@@ -41,7 +41,7 @@ class SuperadminTests(unittest.TestCase):
             self.assertIn(b'account-user-row',page.data)
             self.assertIn(b'href="/admin/users/1"',page.data)
             self.assertIn(b'account-mobile-nav',page.data)
-        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=[site]):
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",side_effect=lambda sql,*args: [] if "chat_tool_settings" in sql else [site]):
             page=self.client.get("/admin/advisors")
             self.assertEqual(page.status_code,200)
             self.assertIn(b'fresh-account-drawer-config',page.data)
