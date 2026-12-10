@@ -1,0 +1,19 @@
+name: Hosted connector regression
+on:
+  pull_request:
+    paths:
+      - 'static/fresh-chat-connector.js'
+      - 'tests/test_connector_host_errors.cjs'
+      - '.github/workflows/hosted-connector.yml'
+permissions:
+  contents: read
+jobs:
+  connector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check static/fresh-chat-connector.js
+      - run: node --test tests/test_connector_host_errors.cjs
