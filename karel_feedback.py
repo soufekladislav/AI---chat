@@ -43,10 +43,12 @@ def submit(user, category, message, identifier):
         raise FeedbackUnavailable('unconfirmed')
     return row
 
-def list_page(after_id=0):
-    data=request('GET',params={'after_id':max(0,after_id),'limit':100})
+def list_page(after_id=0,user_id=None):
+    params={'after_id':max(0,after_id),'limit':100}
+    if user_id is not None: params['user_id']=str(user_id)
+    data=request('GET',params=params)
     rows=data.get('records')
-    if not isinstance(rows,list) or any(not isinstance(r,dict) or r.get('app_code')!='fresh-chat' for r in rows):
+    if not isinstance(rows,list) or any(not isinstance(r,dict) or r.get('app_code')!='fresh-chat' or (user_id is not None and r.get('user_id')!=str(user_id)) for r in rows):
         raise FeedbackUnavailable('invalid_scope')
     return data
 

@@ -19,6 +19,7 @@
   <span class="nav-caption">Můj účet</span>
   <a href="/account/profile"{% if request.path=='/account/profile' %} aria-current="page"{% endif %}>Můj profil</a>
   <a href="/account/personality"{% if request.path=='/account/personality' %} aria-current="page"{% endif %}>Osobnost</a>
+  <a href="/account/feedback"{% if request.path=='/account/feedback' %} aria-current="page"{% endif %}>Zpětná vazba</a>
   <a href="/account/memory"{% if request.path=='/account/memory' %} aria-current="page"{% endif %}>Paměť</a>
   {% if g.user.role=='admin' %}<span class="nav-caption">Správa aplikace</span><a href="/admin"{% if request.path.startswith('/admin') %} aria-current="page"{% endif %}>Superadmin</a>{% endif %}
   <div class="account-signout"><span class="account-name">{{ g.user.display_name or g.user.email }}</span><form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">Odhlásit se</button></form></div>
