@@ -64,3 +64,6 @@ Po nasazení kompatibilního Engine 0.8.16+ a aditivní migraci 0.6.16 znovu jed
 
 ## Fresh Tools 0.6.17
 Nasadit nejprve Engine 0.8.17 (vynucuje seznam povolených nástrojů současného Ema pilotu i při potvrzení), potom Chat 0.6.17 s aditivní migrací. Superadmin → Připojené aplikace → Fresh Tools · aplikace / Advisor. Stav je revize kódu, nikoli živá certifikace. Ema pilot má přepínače navigace/projektů/úkolů; data vypnutého výpisu se neposílají v novém snapshotu, historie se nemaže. Advisor má globální bránu web search, lokální konfigurace zůstává další podmínkou. Plánované nástroje nejsou spustitelné. Odpojit zruší relace, zachová šifrované párovací údaje; Znovu připojit ověří API klíč a obnoví existující konektor. Nové párování je potřebné při změně klíče, originu či prvním připojení. Přímý pracovní kontrakt mezi aplikacemi zůstává další etapou.
+
+## 0.6.18
+Superadmin má dvě oddělené stránky: Připojené weby = konektory a funkce Fresh Advisoru; Aplikace = konektory a funkce pracovních aplikací. Staré odkazy ?tab=tools/advisor jsou přesměrovány. Beze změn databáze nebo párování.

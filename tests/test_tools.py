@@ -27,3 +27,20 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(client.post("/admin/apps/tools",data={"csrf":"test-csrf","scope":"app:ema","tool_code":"mail.search","enabled":"1"}).status_code,400)
             self.assertEqual(client.post("/admin/apps/tools",data={"csrf":"test-csrf","scope":"app:ema","tool_code":"ema.tasks.list","enabled":"0"}).status_code,303)
             change.assert_called_once_with("app:ema","ema.tasks.list",False)
+
+    def test_sections_and_old_links(self):
+        client=chat.app.test_client()
+        with client.session_transaction() as s:s.update(chat_user_id=1,csrf="test-csrf")
+        admin={"id":1,"role":"admin","is_active":1,"email":"admin@example.test","display_name":"Admin"}
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=[]):
+            apps=client.get("/admin/apps")
+            self.assertEqual(apps.status_code,200)
+            self.assertIn(b"ema.tasks.list",apps.data)
+            self.assertNotIn(b"advisor.web_search",apps.data)
+            self.assertIn(b"/admin/apps/pair",apps.data)
+            sites=client.get("/admin/advisors")
+            self.assertEqual(sites.status_code,200)
+            self.assertIn(b"advisor.web_search",sites.data)
+            self.assertNotIn(b"ema.tasks.list",sites.data)
+            self.assertIn(b"/admin/advisors/pair",sites.data)
+            self.assertEqual(client.get("/admin/apps?tab=advisor").headers["Location"],"/admin/advisors#tools")

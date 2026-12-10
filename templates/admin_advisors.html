@@ -1,6 +1,6 @@
 {% extends 'auth_base.html' %}{% block title %}Připojené weby · Fresh Chat{% endblock %}{% block content %}
-<h1>Připojené weby a aplikace</h1><p class="intro">Fresh Advisor. Historie návštěvníků zůstává na webu, účtování spravuje AI Engine.</p>
-<div class="inline-actions"><a class="button secondary" href="/admin/apps?tab=advisor">Fresh Tools · Advisor</a><a class="button secondary" href="/admin/advisors/plugin">Stáhnout plugin ZIP</a><a class="button outline" href="/admin/advisors/update">Aktualizační manifest</a></div>
+<h1>Připojené weby</h1><p class="intro">Fresh Advisor. Historie návštěvníků zůstává na webu, účtování spravuje AI Engine.</p>
+<div class="inline-actions"><a class="button secondary" href="/admin/advisors/plugin">Stáhnout plugin ZIP</a><a class="button outline" href="/admin/advisors/update">Aktualizační manifest</a></div>
 {% if pair %}
 <div class="notice success"><strong>Párování {{ pair.origin }} (30 minut)</strong><p>ID webu: <code>{{ pair.id }}</code></p><p>Párovací kód: <code>{{ pair.code }}</code></p><p>Zkopíruj do administrace pluginu. Kód už znovu nezobrazíme.</p></div><p><a href="/admin/advisors">Zpět na připojení</a></p>
 {% else %}
@@ -19,4 +19,7 @@
 <label class="check"><input name="enabled" type="checkbox" value="1" {% if s.enabled %}checked{% endif %}> Povolit provoz</label><button class="primary" type="submit">Uložit</button></form></details>
 <details class="site-settings"><summary>Technické údaje</summary><p class="hint">ID: {{ s.id }}<br>Instalace: {{ s.installation_id or 'nepřipojeno' }}<br>Poslední provoz: {{ s.last_seen or '—' }}<br>Autoritou nákladů je AI Engine.</p></details>
 </article>{% else %}<p>Zatím žádné weby.</p>{% endfor %}</div>
+<h2 id="tools">Fresh Tools · funkce Fresh Advisoru</h2>
+<p class="hint">Společný seznam funkcí veřejných poradců. Přepínač webového vyhledávání platí pro všechny weby; lokální nastavení zůstává další podmínkou.</p>
+{% set tools=advisor_tools %}{% include 'fresh_tools_table.html' %}
 {% endif %}{% endblock %}
