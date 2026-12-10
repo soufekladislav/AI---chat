@@ -194,7 +194,7 @@ def register_routes(app):
             (SELECT COUNT(*) FROM chat_advisor_runs r WHERE r.site_id=s.id AND r.state IN ('unknown','pending')) AS uncertain,
             (SELECT COALESCE(SUM(cost_microusd),0) FROM chat_advisor_runs r WHERE r.site_id=s.id) AS known_cost
             FROM chat_advisor_sites s ORDER BY created_at DESC""")
-        return render_template("admin_advisors.html",sites=rows)
+        return render_template("admin_advisors.html",sites=rows,advisor_tools=chat_tools.catalog_rows()["advisor_tools"])
     @app.post("/admin/advisors/pair")
     @admin_required
     def advisor_pair_form():

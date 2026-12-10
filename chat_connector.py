@@ -272,6 +272,8 @@ def register_routes(app):
     @app.get('/admin/apps')
     @admin_required
     def connected_apps():
+        if request.args.get('tab')=='advisor':return redirect('/admin/advisors#tools',code=302)
+        if request.args.get('tab')=='tools':return redirect('/admin/apps#tools',code=302)
         try:
             return render_template('admin_apps.html',**admin_apps_data())
         except MySQLError as exc:
@@ -289,7 +291,7 @@ def register_routes(app):
         value=request.form.get('enabled')
         if value not in ('0','1') or not chat_tools.controllable(scope,code):abort(400)
         chat_tools.change(scope,code,value=='1')
-        return redirect('/admin/apps?tab='+('advisor' if scope=='advisor' else 'tools'),code=303)
+        return redirect(('/admin/advisors' if scope=='advisor' else '/admin/apps')+'#tools',code=303)
 
     @app.post('/admin/apps/pair')
     @admin_required
