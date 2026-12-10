@@ -1,7 +1,7 @@
 {
   "version": "0.2.13",
   "download_url": "https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-advisor/fresh-advisor.zip",
-  "sha256": "804cf5b4557de04f8f4177968d49393c25772ab4583184b808570e0555c3ca3e",
+  "sha256": "fa8c17610677e37dadf365891374a19c02b363385989f27f7d0da1ac1533aeda",
   "product_url": "https://www.freshcrackers.cz/",
   "requires": "6.2",
   "requires_php": "7.4",
