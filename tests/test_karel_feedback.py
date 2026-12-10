@@ -26,3 +26,10 @@ class CentralFeedbackTests(unittest.TestCase):
             self.assertIn(b'&lt;script&gt;',response.data)
             self.assertNotIn(b'/admin/feedback/2',response.data)
             self.assertEqual(self.client.post('/admin/feedback/2',data={'csrf':'test-csrf','status':'resolved'}).status_code,403)
+
+    def test_own_list_does_not_expose_other_users_or_allow_status_changes(self):
+        with patch.dict(os.environ,{'FRESH_FEEDBACK_MODE':'central'}),patch('chat_store.user_by_id',return_value=self.user),patch('karel_feedback.list_page',return_value={'records':[],'has_more':False,'next_after_id':0}) as page:
+            self.assertEqual(self.client.get('/account/feedback').status_code,200)
+            self.assertEqual(page.call_args.kwargs['user_id'],'1')
+            self.assertEqual(self.client.get('/admin/feedback').status_code,403)
+            self.assertEqual(self.client.post('/admin/feedback/1',data={'csrf':'test-csrf','status':'resolved'}).status_code,403)
