@@ -18,6 +18,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
 import chat_store as store
+import karel_feedback
 
 bp=Blueprint('account',__name__)
 FRESH_URL=os.getenv('FRESH_ACCOUNT_URL','https://www.freshcrackers.cz').rstrip('/')
@@ -488,6 +489,16 @@ def feedback():
     try:
         if not _throttle('feedback-user',str(g.user['id']),3600,10):
             return jsonify(ok=False,error='Příliš mnoho zpráv. Zkus to později.'),429
+        if karel_feedback.mode()=='freeze':
+            return jsonify(ok=False,error='Probíhá přesun zpětné vazby. Text zůstává, zkus odeslat znovu.'),503
+        if karel_feedback.mode()=='central':
+            try:
+                karel_feedback.submit(g.user,category,message,data.get('source_id'))
+            except ValueError:
+                return jsonify(ok=False,error='Obnov stránku a zkus odeslat znovu.'),400
+            except karel_feedback.FeedbackUnavailable:
+                return jsonify(ok=False,error='Uložení u Karla nebylo potvrzeno. Zkus odeslat znovu.'),503
+            return jsonify(ok=True)
         with store.transaction() as cur:
             cur.execute("INSERT INTO chat_feedback(user_id,category,message) VALUES(%s,%s,%s)",(g.user['id'],category,message.strip()))
         return jsonify(ok=True)
@@ -499,15 +510,22 @@ def feedback():
 @bp.get('/admin/feedback')
 @admin_required
 def admin_feedback():
+    if karel_feedback.mode()=='central':
+        try:
+            result=karel_feedback.list_page(request.args.get('after_id',0,type=int))
+            return render_template('admin_feedback.html',rows=result['records'],central=True,has_more=result['has_more'],next_after_id=result['next_after_id'])
+        except (karel_feedback.FeedbackUnavailable,KeyError):
+            return render_template('admin_feedback.html',rows=[],central=True,unavailable=True),503
     rows=store.fetchall("""SELECT f.*,u.display_name,u.email FROM chat_feedback f JOIN chat_users u ON u.id=f.user_id
                             ORDER BY (f.status='new') DESC,f.id DESC LIMIT 300""")
-    return render_template('admin_feedback.html',rows=rows)
+    return render_template('admin_feedback.html',rows=rows,frozen=karel_feedback.mode()=='freeze')
 
 
 @bp.post('/admin/feedback/<int:feedback_id>')
 @admin_required
 @csrf_required
 def feedback_status(feedback_id):
+    if karel_feedback.mode()!='legacy':abort(403)
     status=request.form.get('status')
     if status not in ('new','resolved'):abort(400)
     with store.transaction() as cur:
@@ -571,3 +589,26 @@ def admin_user(user_id):
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
     usage=engine_usage()
     return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None)
+
+@bp.cli.command('migrate-karel-feedback')
+@click.option('--apply',is_flag=True,help='Import and verify feedback in Karel; never deletes source records.')
+def migrate_karel_feedback(apply):
+    if apply and karel_feedback.mode()!='freeze':
+        raise click.ClickException('Set FRESH_FEEDBACK_MODE=freeze and restart all Chat workers before importing.')
+    expected=store.fetchone('SELECT COUNT(*) AS n FROM chat_feedback')['n']
+    if not apply:
+        click.echo('DRY RUN: '+str(expected)+' legacy rows; no writes.')
+        return
+    last=0; confirmed=0
+    while True:
+        rows=store.fetchall("""SELECT f.*,u.display_name FROM chat_feedback f JOIN chat_users u ON u.id=f.user_id WHERE f.id>%s ORDER BY f.id LIMIT 100""",(last,))
+        if not rows: break
+        for row in rows:
+            try: karel_feedback.import_legacy(row)
+            except (karel_feedback.FeedbackUnavailable,ValueError):
+                raise click.ClickException('Import not verified at legacy ID '+str(row['id'])+'; rerun after fixing. No source rows deleted.') from None
+            confirmed+=1; last=row['id']
+    actual=store.fetchone('SELECT COUNT(*) AS n FROM chat_feedback')['n']
+    if confirmed!=expected or actual!=expected:
+        raise click.ClickException('Source count changed or not all rows verified.')
+    click.echo('Verified '+str(confirmed)+' of '+str(expected)+' legacy rows. Keep legacy table read-only.')
