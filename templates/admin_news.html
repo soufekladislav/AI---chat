@@ -1,0 +1,10 @@
+{% extends 'auth_base.html' %}
+{% from 'news_source_fields.html' import fields %}
+{% block title %}Fresh News · Superadmin{% endblock %}
+{% block content %}
+<h1>Fresh News</h1><p class="intro">Správa zdrojů a žádostí. Do databáze ukládáme konfiguraci médií, nikoliv články.</p>
+<div class="softbox"><h2>Registrace médií – iframe</h2><p>Vlož na Fresh Crackers. Formulář přijímá žádosti ke schválení.</p><textarea readonly rows="4" aria-label="Iframe kód">{{ embed }}</textarea><p><a href="/news/submit" target="_blank" rel="noopener">Otevřít formulář ↗</a></p></div>
+<details class="softbox"><summary>Přidat nový RSS feed</summary><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="save">{{ fields({},categories) }}<button class="primary" type="submit">Přidat zdroj</button></form></details>
+<h2>Zdroje a nové žádosti ({{ rows|length }})</h2>
+{% for row in rows %}<details class="softbox"><summary>{{ row.name }} · {{ row.category }} · {{ row.language|upper }} · {{ {'pending':'Ke schválení','active':'Aktivní','disabled':'Vypnuto'}.get(row.status,row.status) }}</summary><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="action" value="save">{{ fields(row,categories) }}<button class="primary" type="submit">Uložit změny</button></form><form method="post" onsubmit="return confirm('Opravdu smazat tento feed?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="action" value="delete"><button class="secondary" type="submit">Smazat feed</button></form></details>{% else %}<p>Dosud nebyl přidán žádný zdroj.</p>{% endfor %}
+{% endblock %}

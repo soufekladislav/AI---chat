@@ -1,0 +1,10 @@
+<div class="softbox" id="fresh-news"><h2>Fresh News</h2>
+<p>Nastav témata svého zpravodajství. Zahraniční média lze vypnout nezávisle na tématu Svět.</p>
+<form action="/account/news/preferences" method="post">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label><input type="checkbox" name="foreign" value="1" {% if news_preferences.foreign %}checked{% endif %}> Zobrazovat zahraniční média</label>
+<label for="news-regions">Regiony a města (oddělené čárkou)</label>
+<input id="news-regions" name="regions" maxlength="500" value="{{ news_preferences.regions }}" placeholder="Např. Teplice, Ústecký kraj">
+<fieldset style="border:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem"><legend>Sledovaná témata</legend>{% for c in news_categories %}<label><input type="checkbox" name="categories" value="{{ c }}" {% if c in news_preferences.categories %}checked{% endif %}> {{ c }}</label>{% endfor %}</fieldset>
+<button class="primary" type="submit">Uložit nastavení Fresh News</button>
+</form><p><a href="/news?view=favorites">Oblíbená média</a> · <a href="/news?view=saved">Uložené články</a> · <a href="/news">Přejít na Fresh News</a></p></div>

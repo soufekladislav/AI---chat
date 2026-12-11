@@ -457,7 +457,8 @@ def profile():
             with store.transaction() as cur:
                 cur.execute('UPDATE chat_users SET display_name=%s WHERE id=%s',(name,g.user['id']))
             return redirect(url_for('account.profile'))
-    return render_template('profile.html',error=error,credit=credit_summary(g.user))
+    from chat_news import preferences, CATEGORIES
+    return render_template('profile.html',error=error,credit=credit_summary(g.user),news_preferences=preferences(g.user['id']),news_categories=CATEGORIES)
 
 
 @bp.get('/admin')

@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {AssistantRuntimeProvider,useExternalStoreRuntime,type AppendMessage,type ThreadMessageLike} from "@assistant-ui/react";
-import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,UserRound,Wallet,LogOut,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText} from "lucide-react";
+import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,UserRound,Wallet,LogOut,Shield,Download,X,Archive,ArchiveRestore,Pencil,MoreHorizontal,Copy,Link2,FileText,Newspaper} from "lucide-react";
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment,type Credit,type WorkProposal} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
@@ -290,6 +290,7 @@ function App(){
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
       <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":embedded?config.persona.assistant_name:"Fresh Chat"}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button> </div>}
+      {!embedded&&!localPanel&&<a className="fc-nav fc-news-nav" href="/news"><Newspaper size={19}/> Fresh News</a>}
       <button className="fc-nav" disabled={busy||loading} onClick={newChat}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>

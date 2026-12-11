@@ -1,0 +1,3 @@
+{% extends 'auth_base.html' %}
+{% block title %}Zahraniční zdroj · Fresh News{% endblock %}
+{% block content %}<link rel="stylesheet" href="/static/news.css?v={{ app_version }}"><h1>Zahraniční zdroj</h1><p>Otevři původní článek přímo u vydavatele. Obsah článku Fresh News neukládá.</p><p><a href="{{ address }}" target="_blank" rel="noopener noreferrer">{{ address }}</a></p><p>Automatický překlad je v této verzi vypnutý. Bude dostupný až po ověření oprávnění vydavatele a režimu zpracování bez ukládání obsahu v AI Engine.</p><a class="button primary" href="{{ address }}" target="_blank" rel="noopener noreferrer">Číst originál ↗</a><p><a href="/news">← Fresh News</a></p>{% endblock %}
