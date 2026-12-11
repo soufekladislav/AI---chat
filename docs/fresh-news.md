@@ -17,3 +17,5 @@ Cíl: akvizice registrací přes bezplatný osobní feed; české zprávy odkazu
 - Doplnit a ověřit konkrétní RSS feedy, rozšiřit správu kategorií, statistiky souhrnných prokliků a zdrojové zdraví. Veřejný formulář má zatím per-process rate limit, doplnit globální ochranu před plošným nasazením.
 - PWA/widgety, reklamy, notifikace mimo rozsah.
 - Nasazovat až po CI, migraci, ověření mobilního UI a přijetí žádosti v reálném iframe. Nejde o hotové produkční vydání.
+
+Adresa zahraničního článku se předává v URL fragmentu, který není posílán serveru; detail před schválením překladů pouze otevře originál. Odkazy a titulky z feedu jsou zpracovány jako nedůvěryhodná data.

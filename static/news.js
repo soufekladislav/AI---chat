@@ -44,7 +44,7 @@
     article.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
     const foreign = item.language !== "cs";
     const title = el("a",item.title,"fn-title");
-    title.href=foreign?"/news/article?url="+encodeURIComponent(address):address;
+    title.href=foreign?"/news/article#"+encodeURIComponent(address):address;
     if(!foreign){title.target="_blank";title.rel="noopener noreferrer";}
     article.append(title);
     if(foreign) article.append(el("small","Originální titulek · "+item.language.toUpperCase()+" · překlad zatím nedostupný"));

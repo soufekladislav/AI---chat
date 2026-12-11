@@ -168,22 +168,28 @@ def _refresh(address):
     return result
 
 
-def feed_items(address):
+def feed_batch(addresses):
+    """Submit a bounded page in parallel, with one shared request deadline."""
+    pending = {}
+    ready = {}
     now = time.monotonic()
     with _lock:
         for key in list(_cache):
             if _cache[key][0] <= now:
                 _cache.pop(key, None)
-        if address in _cache:
-            return _cache[address][1]
-        if address in _inflight or len(_inflight) >= 12:
-            return [], None
-        _inflight.add(address)
-    future = _pool.submit(_refresh, address)
-    try:
-        return future.result(timeout=10)
-    except TimeoutError:
-        return [], None
+        for address in dict.fromkeys(addresses):
+            if address in _cache:
+                ready[address] = _cache[address][1]
+            elif address not in _inflight and len(_inflight) < 12:
+                _inflight.add(address)
+                pending[address] = _pool.submit(_refresh, address)
+    deadline = now + 10
+    for address, future in pending.items():
+        try:
+            ready[address] = future.result(timeout=max(0, deadline - time.monotonic()))
+        except TimeoutError:
+            pass
+    return ready
 
 
 def media_key(row):
@@ -196,7 +202,7 @@ def preferences(uid):
         data = json.loads(row["preferences_json"]) if row else {}
         return {"categories": [c for c in data.get("categories", DEFAULTS["categories"]) if c in CATEGORIES],
                 "foreign": data.get("foreign", True) is True, "regions": str(data.get("regions", ""))[:500]}
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, KeyError):
         return dict(DEFAULTS)
 
 
@@ -297,8 +303,9 @@ def feed():
     start = page * PAGE_SIZE
     chunk = rows[start:start+PAGE_SIZE]
     items, unavailable, seen = [], 0, set()
+    loaded = feed_batch([row["feed_url"] for row in chunk])
     for row in chunk:
-        news, ok = feed_items(row["feed_url"])
+        news, ok = loaded.get(row["feed_url"], ([], None))
         if ok is not True:
             unavailable += 1
         for item in news:
@@ -367,7 +374,7 @@ def bookmark():
 @bp.get("/api/news/bookmarks")
 @login_required
 def bookmarks():
-    return jsonify(urls=[r["url"] for r in store.fetchall("SELECT url FROM chat_news_bookmarks WHERE user_id=%s", (g.user["id"],))])
+    return jsonify(urls=[r["url"] for r in store.fetchall("SELECT url FROM chat_news_bookmarks WHERE user_id=%s", (g.user["id"],))], favorites=sorted(_favorite_keys(g.user["id"])))
 
 
 def source_form(form, public=False):
@@ -471,8 +478,4 @@ def submit():
 def article():
     # No fetching arbitrary article URLs and no AI submission until Engine's
     # zero-retention path and the publisher's translation permissions are verified.
-    try:
-        address = url(request.args.get("url"))
-    except (ValueError, UnicodeError):
-        abort(400)
-    return render_template("news_article.html", address=address)
+    return render_template("news_article.html")

@@ -17,6 +17,7 @@ class AccountDrawerTests(unittest.TestCase):
         patch("chat_store.user_by_id",return_value=USER).start()
         patch("chat_store.get_persona",return_value=PERSONA).start()
         patch("chat_store.list_explicit_notes",return_value=[]).start()
+        patch("chat_news.preferences",return_value={"categories":[],"foreign":True,"regions":""}).start()
         with self.client.session_transaction() as s:s.update(chat_user_id=1,csrf="test-csrf")
     def test_account_pages_and_no_recursive_drawer(self):
         for page,label in [("personality","personality"),("profile","profile"),("memory","memory")]:
