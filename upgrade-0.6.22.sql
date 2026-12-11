@@ -1,0 +1,10 @@
+ALTER TABLE chat_news_sources ADD COLUMN IF NOT EXISTS translate_titles TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE chat_news_sources ADD COLUMN IF NOT EXISTS article_allowed TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE chat_news_sources ADD COLUMN IF NOT EXISTS rights_note VARCHAR(1000) NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS chat_news_clicks (
+  source_id BIGINT UNSIGNED NOT NULL,
+  day DATE NOT NULL,
+  clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, day),
+  CONSTRAINT fk_news_click_source FOREIGN KEY (source_id) REFERENCES chat_news_sources(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -270,6 +270,9 @@ CREATE TABLE IF NOT EXISTS chat_news_sources (
   contact_name VARCHAR(160) NOT NULL DEFAULT '',
   contact_email VARCHAR(254) NOT NULL DEFAULT '',
   status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  translate_titles TINYINT(1) NOT NULL DEFAULT 0,
+  article_allowed TINYINT(1) NOT NULL DEFAULT 0,
+  rights_note VARCHAR(1000) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_news_feed (feed_hash),
@@ -298,4 +301,12 @@ CREATE TABLE IF NOT EXISTS chat_news_bookmarks (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, url_hash),
   CONSTRAINT fk_news_bookmarks_user FOREIGN KEY (user_id) REFERENCES chat_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_news_clicks (
+  source_id BIGINT UNSIGNED NOT NULL,
+  day DATE NOT NULL,
+  clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, day),
+  CONSTRAINT fk_news_click_source FOREIGN KEY (source_id) REFERENCES chat_news_sources(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

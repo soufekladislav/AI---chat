@@ -5,9 +5,9 @@ ROOT=Path(__file__).resolve().parents[1]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def build(out):
     version=re.search(r'^APP_VERSION = "([^"]+)"', (ROOT/"app.py").read_text(),re.M).group(1)
-    names=["app.py","chat_store.py","chat_auth.py","karel_feedback.py","chat_connector.py","chat_tools.py","chat_advisor.py","chat_dialogue.py","chat_search.py","chat_news.py","chat_diagnostics.py","chat_diagnostic_log.py","chat_attachments.py","chat_pdf_worker.py","chat_office_worker.py",
+    names=["app.py","chat_store.py","chat_auth.py","karel_feedback.py","chat_connector.py","chat_tools.py","chat_advisor.py","chat_dialogue.py","chat_search.py","chat_news.py","chat_news_ai.py","news_default_sources.py","chat_diagnostics.py","chat_diagnostic_log.py","chat_attachments.py","chat_pdf_worker.py","chat_office_worker.py",
            "personality.py","passenger_wsgi.py","chat_migrations.py","deploy_check.py","deploy.py","requirements.txt",
-           "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql","upgrade-0.5.4.sql","upgrade-0.5.5.sql","upgrade-0.6.1.sql","upgrade-0.6.7.sql","upgrade-0.6.11.sql","upgrade-0.6.12.sql","upgrade-0.6.16.sql","upgrade-0.6.17.sql","upgrade-0.6.21.sql",".env.example","README.md",
+           "schema.sql","upgrade-0.3.0.sql","upgrade-0.4.1.sql","upgrade-0.4.2.sql","upgrade-0.5.0.sql","upgrade-0.5.4.sql","upgrade-0.5.5.sql","upgrade-0.6.1.sql","upgrade-0.6.7.sql","upgrade-0.6.11.sql","upgrade-0.6.12.sql","upgrade-0.6.16.sql","upgrade-0.6.17.sql","upgrade-0.6.21.sql","upgrade-0.6.22.sql",".env.example","README.md",
            "docs/deployment.md","docs/karel-feedback-migration.md","docs/pwa.md","docs/fresh-advisor-v2.md","docs/shared-dialogue-process.md","docs/public-search.md","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json","frontend/THIRD_PARTY_NOTICES.md"]
     for folder in ("templates","static"):
         names.extend(str(p.relative_to(ROOT)) for p in (ROOT/folder).rglob("*") if p.is_file())

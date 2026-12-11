@@ -17,6 +17,8 @@ from defusedxml import ElementTree
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 import chat_store as store
+import chat_news_ai as news_ai
+from news_default_sources import DEFAULT_SOURCES
 from chat_auth import login_required, admin_required, csrf_required
 
 bp = Blueprint("fresh_news", __name__)
@@ -64,12 +66,14 @@ def public_ips(host):
     return addresses
 
 
-def fetch_public(address):
+def fetch_public(address, article_host=None):
     # Every redirect gets a new validation. Pin TCP to the validated IP;
     # TLS still validates the original hostname. No cookies, proxy or credentials.
     deadline = time.monotonic() + 8
     for _ in range(3):
         p = urlsplit(url(address))
+        if article_host and not (p.hostname == article_host or p.hostname.endswith('.'+article_host)):
+            raise ValueError('Článek odkazuje mimo schválenou doménu.')
         ips = public_ips(p.hostname)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -80,7 +84,7 @@ def fetch_public(address):
             target = p.path or "/"
             if p.query:
                 target += "?" + p.query
-            conn.request("GET", target, headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml", "Accept-Encoding": "identity", "User-Agent": "FreshNews/1.0"})
+            conn.request("GET", target, headers={"Accept": ("text/html" if article_host else "application/rss+xml, application/atom+xml, application/xml, text/xml"), "Accept-Encoding": "identity", "User-Agent": "FreshNews/1.0"})
             response = conn.getresponse()
             if response.status in (301, 302, 303, 307, 308):
                 address = urljoin(address, response.getheader("Location") or "")
@@ -207,7 +211,7 @@ def preferences(uid):
 
 
 def sources():
-    return store.fetchall("SELECT id,name,website,feed_url,language,country,region,category FROM chat_news_sources WHERE status='active' ORDER BY id")
+    return store.fetchall("SELECT id,name,website,feed_url,language,country,region,category,translate_titles,article_allowed FROM chat_news_sources WHERE status='active' ORDER BY id")
 
 
 def select_sources(rows, prefs, category, favorites, favorite_only=False):
@@ -313,8 +317,11 @@ def feed():
                 continue
             seen.add(item["url"])
             items.append(dict(item, source=row["name"], media=media_key(row), language=row["language"],
-                              country=row["country"], category=row["category"]))
+                              country=row["country"], category=row["category"], translate_titles=bool(row["translate_titles"]),
+                              article_allowed=bool(row["article_allowed"]), article_token=_article_signer().dumps([row["id"],item["url"]]),
+                              click_token=_click_signer().dumps(row["id"])))
     items.sort(key=lambda i: i["date"], reverse=True)
+    news_ai.translate_titles(items)
     return jsonify(items=items, unavailable=unavailable, more=start+PAGE_SIZE<len(rows), sources=len(chunk))
 
 
@@ -403,7 +410,7 @@ def source_form(form, public=False):
 def admin():
     if request.method == "POST":
         return _admin_write()
-    rows = store.fetchall("SELECT * FROM chat_news_sources ORDER BY status='pending' DESC, name, id")
+    rows = store.fetchall("SELECT s.*, (SELECT COALESCE(SUM(c.clicks),0) FROM chat_news_clicks c WHERE c.source_id=s.id AND c.day>=UTC_DATE()-INTERVAL 29 DAY) AS clicks_30d FROM chat_news_sources s ORDER BY status='pending' DESC, name, id")
     return render_template("admin_news.html", rows=rows, categories=CATEGORIES,
                            embed='<iframe src="https://chat.freshcrackers.cz/news/submit" title="Přidat médium do Fresh News" width="100%" height="850" loading="lazy"></iframe>')
 
@@ -414,14 +421,23 @@ def _admin_write():
         action = request.form.get("action")
         rid = int(request.form.get("id", "0"))
         with store.transaction() as cur:
-            if action == "delete" and rid:
+            if action == "seed":
+                for name,website,feed_url,language,country,region,category,note in DEFAULT_SOURCES:
+                    cur.execute("INSERT IGNORE INTO chat_news_sources(name,website,feed_url,feed_hash,language,country,region,category,rights_note,status) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending')",
+                                (name,website,feed_url,digest(feed_url),language,country,region,category,note))
+            elif action == "delete" and rid:
                 cur.execute("DELETE FROM chat_news_sources WHERE id=%s", (rid,))
             elif action == "save":
                 vals = source_form(request.form)
+                note=clean(request.form.get("rights_note"),1000)
+                title_ok=request.form.get("translate_titles")=="1"
+                article_ok=request.form.get("article_allowed")=="1"
+                if (title_ok or article_ok or vals[-1]=="active") and not note:
+                    raise ValueError("Před aktivací nebo překladem zapiš ověřené podmínky či oprávnění zdroje.")
                 if rid:
-                    cur.execute("UPDATE chat_news_sources SET name=%s,website=%s,feed_url=%s,feed_hash=%s,language=%s,country=%s,region=%s,category=%s,contact_name=%s,contact_email=%s,status=%s WHERE id=%s", (*vals,rid))
+                    cur.execute("UPDATE chat_news_sources SET name=%s,website=%s,feed_url=%s,feed_hash=%s,language=%s,country=%s,region=%s,category=%s,contact_name=%s,contact_email=%s,status=%s,translate_titles=%s,article_allowed=%s,rights_note=%s WHERE id=%s", (*vals,int(title_ok),int(article_ok),note,rid))
                 else:
-                    cur.execute("INSERT INTO chat_news_sources(name,website,feed_url,feed_hash,language,country,region,category,contact_name,contact_email,status) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", vals)
+                    cur.execute("INSERT INTO chat_news_sources(name,website,feed_url,feed_hash,language,country,region,category,contact_name,contact_email,status,translate_titles,article_allowed,rights_note) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (*vals,int(title_ok),int(article_ok),note))
             else:
                 abort(400)
         flash("Zdroj byl aktualizován.", "success")
@@ -474,8 +490,95 @@ def submit():
     return render_template("news_submit.html", error=error, categories=CATEGORIES, form_token=_signer().dumps("submit"))
 
 
+def _article_signer():
+    return URLSafeTimedSerializer(current_app.secret_key,salt="fresh-news-article-v1")
+
+def _click_signer():
+    return URLSafeTimedSerializer(current_app.secret_key,salt="fresh-news-click-v1")
+
+@bp.post("/api/news/click")
+def click():
+    # Aggregate only; never record IP, user ID, article URL or title in SQL.
+    if request.headers.get("Sec-Fetch-Site") not in (None,"same-origin"):
+        abort(403)
+    data=request.get_json(silent=True) or {}
+    if not isinstance(data,dict):abort(400)
+    try: sid=int(_click_signer().loads(data.get("token",""),max_age=1800))
+    except (BadSignature,TypeError,ValueError):abort(400)
+    with store.transaction() as cur:
+        cur.execute("INSERT INTO chat_news_clicks(source_id,day,clicks) SELECT id,UTC_DATE(),1 FROM chat_news_sources WHERE id=%s AND status='active' ON DUPLICATE KEY UPDATE clicks=clicks+1",(sid,))
+    return jsonify(ok=True)
+
+@bp.post("/api/news/preferences/propose")
+@login_required
+@csrf_required
+def propose_preferences():
+    data=request.get_json(silent=True) or {}
+    if not isinstance(data,dict):abort(400)
+    prompt=data.get("prompt")
+    if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=2000:abort(400)
+    try:
+        out=news_ai.engine("preferences",prompt.strip()).get("output")
+        if not isinstance(out,dict) or not isinstance(out.get("categories"),list) or not isinstance(out.get("regions"),str) or not isinstance(out.get("foreign"),bool):raise news_ai.NewsAIError("Neplatný návrh.")
+        proposal={"categories":[x for x in CATEGORIES if x in out["categories"]],"regions":clean(out["regions"],500),"foreign":out["foreign"]}
+        return jsonify(ok=True,proposal=proposal)
+    except news_ai.NewsAIError as exc:return jsonify(ok=False,error=str(exc)),503
+
+def _article_context(token):
+    try:
+        sid,address=_article_signer().loads(token,max_age=3600)
+        address=url(address)
+        sid=int(sid)
+    except (BadSignature,ValueError,TypeError,UnicodeError):abort(400)
+    row=store.fetchone("SELECT id,name,website,feed_url,language,article_allowed FROM chat_news_sources WHERE id=%s AND status='active'",(sid,))
+    if not row:abort(404)
+    return row,address
+
+@bp.post("/api/news/article")
+@login_required
+@csrf_required
+def article_ai():
+    data=request.get_json(silent=True) or {}
+    if not isinstance(data,dict):abort(400)
+    kind=data.get("kind")
+    if kind not in ("article","question"):abort(400)
+    row,address=_article_context(data.get("token",""))
+    if not news_ai.enabled():return jsonify(ok=False,error="Soukromé AI zpracování zatím není aktivní."),503
+    if not g.user.get("fresh_user_id"):return jsonify(ok=False,error="Propoj účet s Fresh AI Engine."),403
+    try:
+        if kind=="question":
+            question=data.get("question")
+            if not isinstance(question,str) or not 1<=len(question.strip())<=700:abort(400)
+        if row["article_allowed"]:
+            try:
+                raw,_=fetch_public(address,article_host=media_key(row))
+                body=news_ai.extract_article(raw)
+                scope="text získaný z veřejné stránky"
+            except (ValueError,OSError,TimeoutError,news_ai.NewsAIError):
+                if kind=="article":raise news_ai.NewsAIError("Článek se nepodařilo bezpečně načíst. Otevři originál.") from None
+                body=""
+        else:
+            if kind=="article":raise news_ai.NewsAIError("Pro tento zdroj nemáme potvrzené oprávnění k překladu článku.")
+            body=""
+        if kind=="article":
+            result=news_ai.engine("article",body,g.user)
+        else:
+            if not body:
+                # A source may be discussed based on its published title only;
+                # no article body retrieval when permission was not granted.
+                with _lock:
+                    cached=_cache.get(row["feed_url"])
+                    rows=cached[1][0] if cached and cached[0]>time.monotonic() else []
+                    title=next((x["title"] for x in rows if x["url"]==address),"")
+                if not title:raise news_ai.NewsAIError("Titulek už není v dočasné paměti. Vrať se do feedu a obnov jej.")
+                body="K dispozici je pouze titulek, nikoliv text článku: "+title
+                scope="pouze titulek, nikoliv obsah článku"
+            result=news_ai.engine("question",{"source":row["name"]+" ("+scope+")","article":body[:11000],"question":question.strip()},g.user)
+        output=result.get("output")
+        if not isinstance(output,str) or not output.strip():raise news_ai.NewsAIError("AI nevrátila použitelnou odpověď.")
+        return jsonify(ok=True,output=output,scope=scope,credits_charged=result.get("credits_charged",0),source=row["name"],url=address)
+    except news_ai.NewsAIError as exc:return jsonify(ok=False,error=str(exc)),503
+
 @bp.get("/news/article")
 def article():
-    # No fetching arbitrary article URLs and no AI submission until Engine's
-    # zero-retention path and the publisher's translation permissions are verified.
-    return render_template("news_article.html")
+    return render_template("news_article.html",ai_enabled=news_ai.enabled())

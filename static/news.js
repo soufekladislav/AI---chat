@@ -43,11 +43,13 @@
     const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString("cs-CZ",{dateStyle:"short",timeStyle:"short"}) : "";
     article.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
     const foreign = item.language !== "cs";
-    const title = el("a",item.title,"fn-title");
-    title.href=foreign?"/news/article#"+encodeURIComponent(address):address;
+    const articleHref="/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed}));
+    const title = el("a",item.title_cs||item.title,"fn-title");
+    title.href=foreign?articleHref:address;
+    if(!foreign)title.addEventListener("click",()=>fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:item.click_token})}).catch(()=>{}));
     if(!foreign){title.target="_blank";title.rel="noopener noreferrer";}
     article.append(title);
-    if(foreign) article.append(el("small","Originální titulek · "+item.language.toUpperCase()+" · překlad zatím nedostupný"));
+    if(foreign) article.append(el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+item.language.toUpperCase()));
     const actions=el("div",undefined,"fn-actions");
     const save=button(saved.has(address)?"Odebrat záložku":"Uložit",async b=>{
       const enabled=!saved.has(address);
@@ -67,7 +69,7 @@
       }
     });
     fav.dataset.favorite=item.media;fav.setAttribute("aria-pressed",String(!!favorites.get(item.media)));
-    actions.append(fav,save,button("Sdílet",async ()=>{
+    actions.append(fav,save,button("Zeptat se",async()=>{location.href=logged?articleHref:"/account/register";}),button("Sdílet",async ()=>{
       if(navigator.share){try{await navigator.share({title:item.title,url:address});}catch(e){if(e.name!=="AbortError")throw e;}}
       else if(navigator.clipboard){await navigator.clipboard.writeText(address);window.alert("Odkaz zkopírován.");}
       else window.prompt("Zkopíruj odkaz:",address);

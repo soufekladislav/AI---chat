@@ -1,0 +1,6 @@
+# Nasazení Fresh News 0.6.22
+Nejprve ověřit CI obou PR, neprovádět neověřené produkční sloučení.
+1. Nasadit Engine PR #39 a ověřit jeho běžný provoz. Nová funkce je vypnutá.
+2. Nasadit Chat PR #78 standardním kompletním release ZIP po zeleném CI a migraci 0.6.21/0.6.22. V superadminu vložit výchozí zdroje, ověřit podmínky, aktivovat povolené feedy. Zkontrolovat skutečný iframe a mobil.
+3. Prověřit smluvní režim poskytovatele (ZDR), konkrétní podporovaný OpenAI model, tarify, logging/reverse proxy, povolení překladu zdroje. Nastavit Engine FRESH_NEWS_ROUTE na ověřený kód existující modelové trasy, FRESH_NEWS_ZDR_CONFIRMED=true až po ověření, FRESH_NEWS_ENABLED=true; FRESH_NEWS_FREE_DAILY_REQUESTS např. 50 v pilotu, FRESH_NEWS_PARALLEL=2, FRESH_NEWS_MAX_REQUEST_USD podle tarifu a měření. Bez ověření ponechat vypnuté.
+4. Existující účtování: Engine FRESH_CHAT_CUSTOMER_BILLING=true a FRESH_CHAT_CUSTOMER_BILLING_FRESH_IDS=<ověřený Fresh ID pilotu>, Chat FRESH_CHAT_BILLING_UI=true. Ověřit central account linking, dobití, zůstatek, rezervaci, reálné vyúčtování, zamítnutí při nedostatku kreditů, idempotenci. Poté Chat FRESH_NEWS_AI_ENABLED=true. Nepřepisovat produkční .env ze vzoru. Teprve po akceptaci lze rozšířit billing na všechny účty. Widgety mimo rozsah.
