@@ -9,6 +9,8 @@ import hashlib
 import re
 import os
 import secrets
+import uuid
+from datetime import datetime, timezone
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -34,6 +36,20 @@ def unified_account_enabled():
     return os.getenv('FRESH_CHAT_UNIFIED_ACCOUNTS','false').strip().lower() in ('1','true','yes','on')
 
 
+def welcome_enabled():
+    return unified_account_enabled() and os.getenv('FRESH_CHAT_WELCOME_ENABLED','false').strip().lower() in ('1','true','yes','on')
+
+
+def welcome_payload(user):
+    # Only the existing server-side user record may assert a creation date.
+    payload={}
+    if not welcome_enabled():return payload
+    dt=user.get('created_at')
+    if not isinstance(dt,datetime):return payload
+    payload['chat_created_at']=dt.replace(tzinfo=timezone.utc).isoformat() if dt.tzinfo is None else dt.astimezone(timezone.utc).isoformat()
+    return payload
+
+
 def engine_bootstrap(user):
     """No passwords or email-based account merging. Engine verifies central ID."""
     if not user.get('fresh_user_id'):
@@ -46,7 +62,7 @@ def engine_bootstrap(user):
     try:
         with httpx.Client(timeout=12.0,follow_redirects=False) as client:
             response=client.post(root+'/v1/internal/chat/account/bootstrap',
-                json={'chat_identity':identity},headers={'Authorization':'Bearer '+key})
+                json={'chat_identity':identity,**welcome_payload(user)},headers={'Authorization':'Bearer '+key})
         if response.status_code==409:
             return 'conflict'
         if response.status_code==403:
@@ -61,7 +77,11 @@ def engine_bootstrap(user):
 def provision_after_login(uid, fresh_id):
     if not unified_account_enabled():
         return
-    state=engine_bootstrap({'id':uid,'fresh_user_id':fresh_id})
+    user={'id':uid,'fresh_user_id':fresh_id}
+    if welcome_enabled():
+        saved=store.user_by_id(uid)
+        if saved and saved.get('fresh_user_id')==fresh_id:user=saved
+    state=engine_bootstrap(user)
     if state!='linked':
         flash('Propojení s AI Engine ještě není potvrzené. Zkontroluj Můj účet a zkus propojení znovu.', 'warning')
 
@@ -134,7 +154,7 @@ def csrf_required(fn):
 
 @bp.app_context_processor
 def helpers():
-    return {'csrf_token':token,'privacy_url':PRIVACY_URL,'wp_account_url':WP_ACCOUNT_URL,'unified_accounts':unified_account_enabled()}
+    return {'csrf_token':token,'privacy_url':PRIVACY_URL,'wp_account_url':WP_ACCOUNT_URL,'unified_accounts':unified_account_enabled(),'welcome_enabled':welcome_enabled()}
 
 
 @bp.before_app_request
@@ -600,7 +620,46 @@ def admin_user(user_id):
                 return redirect(url_for('account.admin_user',user_id=user_id))
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
     usage=engine_usage()
-    return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None)
+    return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None,promo_request_id=str(uuid.uuid4()),promo_credit=credit_summary(user) if user.get('fresh_user_id') and user.get('is_active') else None)
+
+
+def grant_promo(user,actor,request_id,amount,reason):
+    if not user.get('fresh_user_id') or not user.get('is_active'):
+        raise ValueError('Promo kredit lze připsat pouze aktivnímu propojenému účtu.')
+    try:
+        rid=str(uuid.UUID(str(request_id)))
+        if not re.fullmatch(r'[0-9]{1,6}',str(amount)) or not 1<=int(amount)<=100000:raise ValueError()
+    except (ValueError,TypeError,AttributeError):
+        raise ValueError('Zadej celé kladné kredity (max. 100 000) a platný požadavek.') from None
+    if not isinstance(reason,str) or not 1<=len(reason.strip())<=120:
+        raise ValueError('Zadej důvod promo kreditu (max. 120 znaků).')
+    root=os.getenv('FRESH_ENGINE_URL','https://aiengine.freshcrackers.cz').rstrip('/')
+    key=os.getenv('FRESH_ENGINE_API_KEY','').strip()
+    if not root.startswith('https://') or not key:raise ValueError('AI Engine není nastaven.')
+    identity={'chat_user_id':int(user['id']),'fresh_user_id':int(user['fresh_user_id']),'account_kind':'central'}
+    try:
+        with httpx.Client(timeout=12.0,follow_redirects=False) as client:
+            response=client.post(root+'/v1/internal/chat/promo',json={'chat_identity':identity,'request_id':rid,'credits':int(amount),'reason':reason.strip(),'actor':'chat-admin:'+str(int(actor))},headers={'Authorization':'Bearer '+key})
+        if response.status_code!=200:raise ValueError('Připsání promo kreditu AI Engine nepotvrdil. Ověř propojení a zůstatek.')
+        data=response.json()
+        if not isinstance(data,dict) or data.get('ok') is not True:raise ValueError('Připsání nebylo potvrzeno.')
+        return data.get('granted') is True
+    except (httpx.HTTPError,TypeError,KeyError):
+        raise ValueError('Výsledek se nepodařilo potvrdit. Neopakuj připsání, nejdřív zkontroluj zůstatek.') from None
+
+
+@bp.post('/admin/users/<int:user_id>/promo')
+@admin_required
+@csrf_required
+def admin_user_promo(user_id):
+    user=store.fetchone("SELECT * FROM chat_users WHERE id=%s AND role<>'embedded'",(user_id,))
+    if not user:abort(404)
+    try:
+        granted=grant_promo(user,g.user['id'],request.form.get('request_id'),request.form.get('credits'),request.form.get('reason'))
+        flash('Promo kredit byl připsán.' if granted else 'Tento promo kredit již byl připsán.', 'success')
+    except ValueError as exc:
+        flash(str(exc),'error')
+    return redirect(url_for('account.admin_user',user_id=user_id))
 
 @bp.cli.command('migrate-karel-feedback')
 @click.option('--apply',is_flag=True,help='Import and verify feedback in Karel; never deletes source records.')

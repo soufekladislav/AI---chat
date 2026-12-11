@@ -75,8 +75,8 @@ def create_user(remote):
             if not old['is_active']:
                 raise ValueError('Tento účet Chatu je deaktivovaný. Kontaktuj podporu.')
             return old['id']
-        cur.execute('''INSERT INTO chat_users (fresh_user_id,email,display_name,role,is_active,privacy_ack_at)
-                       VALUES (%s,%s,%s,'user',1,UTC_TIMESTAMP())''',(fresh_id,email,name))
+        cur.execute('''INSERT INTO chat_users (fresh_user_id,email,display_name,role,is_active,privacy_ack_at,created_at)
+                       VALUES (%s,%s,%s,'user',1,UTC_TIMESTAMP(),UTC_TIMESTAMP())''',(fresh_id,email,name))
         return cur.lastrowid
 
 
