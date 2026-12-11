@@ -28,7 +28,7 @@ def engine(kind,content,user=None):
     if user:
         payload["identity"]={"chat_user_id":int(user["id"]),"fresh_user_id":int(user["fresh_user_id"]) if user.get("fresh_user_id") else None,"account_kind":"central" if user.get("fresh_user_id") else "local"}
     try:
-        with httpx.Client(timeout=httpx.Timeout(125,connect=5),follow_redirects=False,trust_env=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(25 if kind=="headlines" else 125,connect=5),follow_redirects=False,trust_env=False) as client:
             response=client.post(root+"/v1/internal/news/run",json=payload,headers={"Authorization":"Bearer "+key})
         if response.status_code==402:raise NewsAIError("Nedostatek kreditů. Doplň je v profilu.")
         if response.status_code==403:raise NewsAIError("Propoj účet s Fresh AI Engine.")

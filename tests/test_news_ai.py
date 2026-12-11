@@ -27,3 +27,14 @@ class NewsAITests(unittest.TestCase):
             self.assertEqual(item["title_cs"],"Test CZ")
             ai.translate_titles([dict(item)])
             self.assertEqual(call.call_count,1)
+
+
+    def test_explicit_chat_configuration_only(self):
+        import chat_news
+        self.assertTrue(chat_news.configuration_intent("Nastav mi Fresh News podle sportu"))
+        self.assertFalse(chat_news.configuration_intent("Co je Fresh News?"))
+        self.assertFalse(chat_news.configuration_intent("Nenastavuj Fresh News"))
+    def test_proposal_validation(self):
+        import chat_news
+        with patch.object(ai,"engine",return_value={"output":{"categories":["Sport","unknown"],"regions":"Praha","foreign":False}}):
+            self.assertEqual(chat_news.preference_proposal("sport"),{"categories":["Sport"],"regions":"Praha","foreign":False})

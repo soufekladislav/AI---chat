@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import urlsplit, urljoin
 from defusedxml import ElementTree
-from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request
+from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 import chat_store as store
 import chat_news_ai as news_ai
@@ -334,6 +334,7 @@ def save_preferences():
     with store.transaction() as cur:
         cur.execute("INSERT INTO chat_news_preferences(user_id,preferences_json) VALUES(%s,%s) ON DUPLICATE KEY UPDATE preferences_json=VALUES(preferences_json)",
                     (g.user["id"], json.dumps(data, ensure_ascii=False)))
+    session.pop("fresh_news_proposal",None)
     flash("Nastavení Fresh News bylo uloženo.", "success")
     return redirect("/account/profile#fresh-news")
 
@@ -509,6 +510,36 @@ def click():
         cur.execute("INSERT INTO chat_news_clicks(source_id,day,clicks) SELECT id,UTC_DATE(),1 FROM chat_news_sources WHERE id=%s AND status='active' ON DUPLICATE KEY UPDATE clicks=clicks+1",(sid,))
     return jsonify(ok=True)
 
+def configuration_intent(message):
+    return bool(re.match(r"^\s*(?:prosím\s+)?(?:nastav|sestav|uprav|vytvoř)\b.{0,80}\bfresh news\b",message,re.I|re.S))
+
+def preference_proposal(prompt):
+    if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=2000:
+        raise news_ai.NewsAIError("Zadání musí mít nejvýše 2000 znaků.")
+    out=news_ai.engine("preferences",prompt.strip()).get("output")
+    if not isinstance(out,dict) or not isinstance(out.get("categories"),list) or not isinstance(out.get("regions"),str) or not isinstance(out.get("foreign"),bool):
+        raise news_ai.NewsAIError("Neplatný návrh.")
+    return {"categories":[x for x in CATEGORIES if x in out["categories"]],"regions":clean(out["regions"],500),"foreign":out["foreign"]}
+
+def proposed_profile(uid):
+    proposal=session.get("fresh_news_proposal")
+    if isinstance(proposal,dict) and proposal.get("uid")==uid and proposal.get("until",0)>time.time():
+        return proposal.get("preferences")
+    return None
+
+def configure_from_chat(prompt,uid):
+    try:
+        proposal=preference_proposal(prompt)
+        # Only structured preferences; no prompt, article content or chat history.
+        session["fresh_news_proposal"]={"uid":uid,"until":int(time.time())+600,"preferences":proposal}
+        topics=", ".join(proposal["categories"]) or "žádná témata"
+        return ("Připravil jsem návrh tvého Fresh News. Témata: "+topics+
+            ". Zahraniční média: "+("ano" if proposal["foreign"] else "ne")+
+            ". Regiony: "+(proposal["regions"] or "bez omezení")+
+            ". [Zkontrolovat a uložit nastavení](https://chat.freshcrackers.cz/account/profile#fresh-news). Zatím jsem nic nezměnil.")
+    except news_ai.NewsAIError as exc:
+        return str(exc)+" [Nastav si Fresh News ručně](https://chat.freshcrackers.cz/account/profile#fresh-news)."
+
 @bp.post("/api/news/preferences/propose")
 @login_required
 @csrf_required
@@ -518,10 +549,7 @@ def propose_preferences():
     prompt=data.get("prompt")
     if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=2000:abort(400)
     try:
-        out=news_ai.engine("preferences",prompt.strip()).get("output")
-        if not isinstance(out,dict) or not isinstance(out.get("categories"),list) or not isinstance(out.get("regions"),str) or not isinstance(out.get("foreign"),bool):raise news_ai.NewsAIError("Neplatný návrh.")
-        proposal={"categories":[x for x in CATEGORIES if x in out["categories"]],"regions":clean(out["regions"],500),"foreign":out["foreign"]}
-        return jsonify(ok=True,proposal=proposal)
+        return jsonify(ok=True,proposal=preference_proposal(prompt))
     except news_ai.NewsAIError as exc:return jsonify(ok=False,error=str(exc)),503
 
 def _article_context(token):

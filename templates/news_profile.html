@@ -1,5 +1,5 @@
 <div class="softbox" id="fresh-news"><h2>Fresh News</h2>
-<p>Nastav témata svého zpravodajství. Zahraniční média lze vypnout nezávisle na tématu Svět.</p>
+{% if news_proposed %}<p role="status">Návrh z chatu ještě není uložený. Zkontroluj ho a potvrď níže.</p>{% endif %}<p>Nastav témata svého zpravodajství. Zahraniční média lze vypnout nezávisle na tématu Svět.</p>
 {% if news_preferences is none %}<p role="status">Nastavení Fresh News je dočasně nedostupné.</p>{% else %}<div id="fn-pref-assistant" data-csrf="{{ csrf_token() }}"><label for="fn-pref-prompt">Nastav moje zprávy pomocí asistenta</label><textarea id="fn-pref-prompt" rows="3" maxlength="2000" placeholder="Zajímají mě sport, technologie a region Teplice. Zahraniční média nechci."></textarea><button type="button" class="secondary" id="fn-pref-propose">Navrhnout nastavení zdarma</button><p id="fn-pref-status" role="status"></p></div><script src="/static/news-preferences.js?v={{ app_version }}" defer></script><form id="fn-pref-form" action="/account/news/preferences" method="post">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label><input type="checkbox" name="foreign" value="1" {% if news_preferences.foreign %}checked{% endif %}> Zobrazovat zahraniční média</label>

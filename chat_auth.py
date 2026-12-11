@@ -457,13 +457,14 @@ def profile():
             with store.transaction() as cur:
                 cur.execute('UPDATE chat_users SET display_name=%s WHERE id=%s',(name,g.user['id']))
             return redirect(url_for('account.profile'))
-    from chat_news import preferences, CATEGORIES
+    from chat_news import preferences, CATEGORIES, proposed_profile
     try:
         news_preferences=preferences(g.user['id'])
     except (RuntimeError, store.pymysql.MySQLError):
         # A failed News dependency must not disable profile or credit management.
         news_preferences=None
-    return render_template('profile.html',error=error,credit=credit_summary(g.user),news_preferences=news_preferences,news_categories=CATEGORIES)
+    proposed=proposed_profile(g.user['id'])
+    return render_template('profile.html',error=error,credit=credit_summary(g.user),news_preferences=proposed if proposed is not None else news_preferences,news_categories=CATEGORIES,news_proposed=proposed is not None)
 
 
 @bp.get('/admin')
