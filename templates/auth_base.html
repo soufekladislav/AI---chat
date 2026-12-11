@@ -29,7 +29,7 @@
 {% endmacro %}
 <div class="account-layout">
 <header class="account-header">
-  <a href="/" class="identity"><img src="/static/brand/fresh-crackers-logo.png?v={{ app_version }}" alt="Fresh Crackers"><span>Fresh Chat</span></a>
+  <a href="/" class="identity"><img src="/static/brand/fresh-crackers-logo.png?v={{ app_version }}" alt="Fresh Crackers"><span class="fresh-wordmark"><span>Fresh</span> <b>Chat</b></span></a>
   {% if g.user %}
     <div class="account-desktop-nav">{{ navigation() }}</div>
     <div class="account-mobile-nav"><a class="account-back" href="/">Chat</a><details class="account-menu"><summary aria-label="Otevřít navigaci">Menu</summary>{{ navigation() }}</details></div>

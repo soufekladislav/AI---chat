@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/static/news.css?v={{ app_version }}">
 <div class="fn" id="fresh-news" data-view="{{ view }}" data-category="{{ category }}" data-page="{{ page }}" data-media="{{ selected_media }}" data-auth="{{ '1' if g.user else '0' }}" data-csrf="{{ csrf_token() if g.user else '' }}">
   <header class="fn-header">
-    <div class="fn-top"><a class="fn-back" href="/" aria-label="Fresh Chat">←</a><h1><span>Fresh</span> News</h1>
+    <div class="fn-top"><a class="fn-back" href="/" aria-label="Fresh Chat">←</a><h1><span>Fresh</span> <b class="fn-brand-news">News</b></h1>
       <a class="fn-icon" href="/news" title="Moje zprávy" aria-label="Moje zprávy" {% if view=='feed' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4"/></svg></a>
       <a class="fn-icon" href="/news?view=favorites" title="Oblíbená média" aria-label="Oblíbená média" {% if view=='favorites' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M20.8 8.6c0 4.1-8.8 9.6-8.8 9.6S3.2 12.7 3.2 8.6a4.6 4.6 0 0 1 8.8-1.9 4.6 4.6 0 0 1 8.8 1.9Z"/></svg></a>
       <a class="fn-icon" href="/news?view=saved" title="Uložené články" aria-label="Uložené články" {% if view=='saved' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></svg></a>
