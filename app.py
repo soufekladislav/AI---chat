@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.20"
+APP_VERSION = "0.6.22"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -66,6 +66,8 @@ app.config["MAX_CONTENT_LENGTH"] = 7 * 1024 * 1024
 app.config["CHAT_VERSION"] = APP_VERSION
 connector.register_routes(app)
 chat_advisor.register_routes(app)
+import chat_news
+app.register_blueprint(chat_news.bp)
 
 
 def _clean_history(raw_history):
@@ -629,7 +631,10 @@ def api_chat():
         # Identity data is returned by our own app, not guessed by the LLM.
         model_question = re.search(r'\b(jak[yý]\s+(?:model|modelu)|kter[yý]\s+model|na\s+jak[eé]m\s+modelu|jakou\s+verzi\s+modelu)\b',message,re.I)
         app_question = re.search(r'\b(jak[eé]\s+verzi\s+(?:chatu|aplikace)|verze\s+(?:chatu|aplikace)|v\s+jak[eé]\s+verzi\s+(?:nyn[ií]\s+)?funguje[sš])\b',message,re.I)
-        if not attachments and not local_page and not g.chat_scope and not receipt and chat_search.capability_question(message):
+        if not context_attachments and not local_page and not g.chat_scope and not receipt and chat_news.configuration_intent(message):
+            info=chat_news.configure_from_chat(message,g.user["id"])
+            result={"output":info,"provider":"fresh-news","model":"preferences","latency_ms":0,"estimated_cost_usd":0.0}
+        elif not attachments and not local_page and not g.chat_scope and not receipt and chat_search.capability_question(message):
             info=('Internetové vyhledávání je v tomto chatu nakonfigurované. Při dotazu na aktuální informace nebo konkrétní nabídku se použije automaticky, pokud je potřeba. Při výpadku služby to přiznám.' if chat_search.standalone_enabled() else 'V tomto chatu zatím není aktivní internetové vyhledávání. Umím pracovat s vlastními registrovanými zdroji, ale aktuální internetové nabídky bez zapnutého konektoru neověřím.')
             result={'output':info,'provider':'local-info','model':'search-capability','latency_ms':0,'estimated_cost_usd':0.0}
         elif not attachments and (model_question or app_question) and len(message)<180 and not receipt:

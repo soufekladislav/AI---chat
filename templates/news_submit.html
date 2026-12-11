@@ -1,0 +1,10 @@
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Přidat médium do Fresh News</title><link rel="stylesheet" href="/static/news.css?v={{ app_version }}"></head><body class="fn-embed">
+{% from 'news_source_fields.html' import fields %}
+<main class="fn-submit"><h1><span>Fresh</span> News</h1><h2>Přidejte své médium</h2><p>Otevřená distribuční síť pro velká i malá média. Registrace zdroje je zdarma.</p>
+{% if success %}<p role="status">Děkujeme. Žádost byla přijata ke schválení.</p>{% else %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/news/submit"><input type="hidden" name="form_token" value="{{ form_token }}"><div hidden><label>Homepage<input name="homepage" tabindex="-1" autocomplete="off"></label></div>
+{{ fields({},categories,true) }}
+<label class="fn-consent"><input type="checkbox" name="consent" value="1" required> Jsem oprávněn zastupovat uvedené médium a žádám o zařazení jeho feedu. Kontaktní údaje budou použity pro správu zdroje a komunikaci o spolupráci.</label>
+<p><a href="https://www.freshcrackers.cz/ochrana-osobnich-udaju/" target="_blank" rel="noopener">Ochrana osobních údajů</a></p><button class="fn-submit-button" type="submit">Odeslat žádost</button></form>{% endif %}
+</main></body></html>

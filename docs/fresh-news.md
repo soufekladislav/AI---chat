@@ -1,0 +1,26 @@
+# Fresh News – první integrační větev
+
+Cíl: akvizice registrací přes bezplatný osobní feed; české zprávy odkazují na vydavatele. Bez redakčního generování článků a bez archivu. Fresh News je mezi instalací a novým chatem; nastavení v profilu; superadmin eviduje zdroje a žádosti z iframe.
+
+## Data a provoz
+- DB: pouze konfigurace zdrojů, kontaktní údaje, preference, oblíbené domény a uložené URL. Žádné titulky, články, fotky ani historie čtení v DB.
+- RSS/Atom: HTTPS, omezená velikost, defusedxml, kontrola DNS a připnutí veřejné IP, kontrola každého přesměrování. Pending zdroje se nenačítají.
+- Cache: RAM konkrétního Passenger procesu, TTL 10 minut (neúspěch 1 minuta), max. 128 feedů, max. 3 síťové workery. Nejde o sdílenou cache mezi procesy. Načítá se při požadavku, bez cron špiček. Obsah po expiraci není poskytován a při další operaci se čistí. Při větším provozu vyžaduje koordinovanou centrální volatilní cache a globální limit.
+- Zatím maximálně šest zdrojů na jednu dávku a třicet položek ze zdroje. Přehled se načítá postupně.
+- Veřejný formulář: bez účtu, podepsaný časově omezený token, omezení iframe na Fresh Crackers, pending schválení, jednoduchá ochrana před spamem. Správce ověřuje vydavatele a podmínky feedu před aktivací.
+- Uložený článek = URL a název vydavatele, žádný obsah. Oblíbené médium = doména vydavatele.
+
+## Záměrně nedokončeno / blokery veřejného spuštění
+- Překlad zahraničních titulků a úplných článků: AI Engine `app/engine.py` podle konfigurace `store_payloads` ukládá prompt, context a response; před implementací je nutné ověřit nebo doplnit režim bez ukládání payloadů, preview i logů v celé trase a podmínky poskytovatelů. Pro úplný překlad ověřit oprávnění vydavatele. Do té doby původní zahraniční titulky a odkaz na originál.
+- Nastavení feedu konverzací: napojit na existující nástrojový mechanismus s potvrzením uživatele; nepoužívat prompt s celým článkem v běžném uloženém chatu.
+- Kreditový systém: stávající Engine billing není tímto PR aktivován; ověřit účtování a náklady bezplatných titulků před spuštěním. Žádné placené AI volání z tohoto modulu.
+- Doplnit a ověřit konkrétní RSS feedy, rozšiřit správu kategorií, statistiky souhrnných prokliků a zdrojové zdraví. Veřejný formulář má zatím per-process rate limit, doplnit globální ochranu před plošným nasazením.
+- PWA/widgety, reklamy, notifikace mimo rozsah.
+- Nasazovat až po CI, migraci, ověření mobilního UI a přijetí žádosti v reálném iframe. Nejde o hotové produkční vydání.
+
+Adresa zahraničního článku se předává v URL fragmentu, který není posílán serveru; detail před schválením překladů pouze otevře originál. Odkazy a titulky z feedu jsou zpracovány jako nedůvěryhodná data.
+
+## 0.6.22 – integrační druhá etapa
+Přidaný klient odděleného Engine endpointu /v1/internal/news/run (Engine PR #39), titulky v RAM (max 10 nových na dávku, originál jako fallback), návrh preferencí v profilu s ručním potvrzením, dočasná otázka k titulku či schválenému textu a překlad veřejného článku na vyžádání. Žádné ukládání obsahu do běžné historie. Schválení práv po jednotlivých zdrojích, 18 kandidátních feedů přes tlačítko superadmina, agregované denní prokliky bez identity/URL. Statistiky nejsou unikátní návštěvy. Výchozí feedy nejsou automaticky aktivní; jejich adresy a licence ověřit na serveru. Zahraniční obsah se překládá až po aktivaci FRESH_NEWS_AI_ENABLED=true a schválení zdroje. Překlad článku je konzervativní extrakce veřejných odstavců v HTML article, nepodporuje všechny weby ani JS/paywall; neobchází omezení. Nastavení kreditů viz docs/fresh-news-rollout.md. Předchozí seznam blokérů výše je historický: implementace existuje, ale vyžaduje CI a produkční akceptaci. Asistent pro zprávy je oddělené dočasné rozhraní, nikoli ukládané hlavní vlákno. Automatické překlady titulků jsou postupné při načítání, nikoliv denní cron.
+
+Hlavní Fresh Chat navíc podporuje explicitní pokyn „Nastav mi Fresh News …“: pouze z aktuálního zadání navrhne strukturované preference, předvyplní profil na 10 minut a čeká na potvrzení. Nevytváří zpravodajské články ani automaticky nezapisuje změny. Kontext článků je záměrně v odděleném dočasném rozhraní.

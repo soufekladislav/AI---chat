@@ -1,0 +1,9 @@
+{% extends 'auth_base.html' %}
+{% block title %}Zpráva · Fresh News{% endblock %}
+{% block content %}<link rel="stylesheet" href="/static/news.css?v={{ app_version }}">
+<div id="fn-article" data-auth="{{ '1' if g.user else '0' }}" data-csrf="{{ csrf_token() if g.user else '' }}" data-ai="{{ '1' if ai_enabled else '0' }}">
+<h1>Fresh News · zpráva</h1><p id="fn-article-status" role="status"></p><a id="fn-original" class="button primary" href="/news" target="_blank" rel="noopener noreferrer" hidden>Číst originál ↗</a>
+{% if not g.user %}<p><a href="/account/register">Vytvoř si účet</a> pro AI zpracování zprávy.</p>
+{% elif ai_enabled %}<div class="softbox"><p>AI zpracování čerpá kredity podle skutečné spotřeby. Obsah ani odpovědi se neukládají do historie Fresh Chatu. Překlad je dostupný jen u schválených zdrojů.</p><button class="secondary" type="button" id="fn-translate" hidden>Přeložit veřejný text článku</button><label for="fn-question">Zeptat se osobního asistenta</label><textarea id="fn-question" rows="3" maxlength="700" placeholder="Co mě na zprávě zajímá?"></textarea><button class="primary" type="button" id="fn-ask">Zeptat se za kredity</button><p id="fn-ai-status" role="status"></p><div id="fn-ai-output" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></div>
+{% else %}<p>Soukromé AI zpracování zatím není aktivní. Čti originál.</p>{% endif %}
+<p><a href="/news">← Fresh News</a></p></div><script src="/static/news-article.js?v={{ app_version }}" defer></script>{% endblock %}
