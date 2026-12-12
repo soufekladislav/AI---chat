@@ -40,7 +40,11 @@ class SuperadminTests(unittest.TestCase):
             self.assertEqual(page.status_code,200)
             self.assertIn(b'account-user-row',page.data)
             self.assertIn(b'href="/admin/users/1"',page.data)
-            self.assertIn(b'account-mobile-nav',page.data)
+            self.assertEqual(page.data.count(b'id="account-sidebar"'),1)
+            self.assertIn(b'data-account-menu-open',page.data)
+            self.assertIn(b'data-account-menu-close',page.data)
+            self.assertIn(b'account-navigation.js',page.data)
+            self.assertNotIn(b'<details class="account-menu">',page.data)
         with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",side_effect=lambda sql,*args: [] if "chat_tool_settings" in sql else [site]):
             page=self.client.get("/admin/advisors")
             self.assertEqual(page.status_code,200)

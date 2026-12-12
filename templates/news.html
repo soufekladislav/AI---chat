@@ -2,7 +2,7 @@
 {% block title %}Fresh News · Fresh Chat{% endblock %}
 {% block app_topbar %}{% from 'navigation_icons.html' import icon %}
 <header class="fc-app-topbar news-app-topbar">
-  <span class="fc-app-heading">Fresh News</span>
+  <div class="fc-app-heading-group">{{ mobile_menu_button() }}<span class="fc-app-heading">Fresh News</span></div>
   <span class="fc-app-version" aria-label="Verze Fresh Chatu {{ app_version }}">v{{ app_version }}</span>
   <div class="fc-app-toolbar">
     <a class="fc-app-tool" href="/news?view=favorites" title="Oblíbená média" aria-label="Oblíbená média"{% if view=='favorites' %} aria-current="page"{% endif %}>{{ icon('heart') }}</a>

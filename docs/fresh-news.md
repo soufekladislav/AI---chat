@@ -35,3 +35,6 @@ Titulek i obrázek českého i zahraničního článku vedou přímo na originá
 
 ## 0.6.26 – sjednocení navigace
 Sdílený CSS standard app-navigation.css pro samostatný React Chat a HTML stránky News/profil. Společný wordmark, tlačítka a spodní účet, verze ze serverového APP_VERSION uprostřed horní lišty. News rubriky v levém menu (mobil v menu), podle uživatelských preferencí; horní lišta jen název, verze, oblíbené, uložené, nastavení. Veřejný feed má také navigaci. Profil bez technického tlačítka Engine retry; endpoint i bootstrap po přihlášení zachovány pro pozdější řešení účtů. Překlady, účty, databáze, paměť a navigace na originály se nemění. Advisor a drawer mimo sjednocení.
+
+## 0.6.26.1 – mobilní hotfix (nezávislý na překladech)
+Jedno skutečné levé menu pro desktop i mobil/PWA, bez duplicitního popup menu. Na mobilu se otevře hamburgerem v horní liště a zavře křížkem, mimo menu nebo Escape. Kategorie mají vlastní scroll a účet zůstává dole. News má jedinou kompaktní horní lištu, verze v samostatném sloupci; nastavení pouze nutnou mobilní navigaci, desktop bez další lišty. Překlady a Engine beze změny. Verze hotfixu 0.6.26.1 před samostatným PR 0.6.27; bez nové migrace. Ověřit 320/390/767/1024 px a skutečnou PWA.
