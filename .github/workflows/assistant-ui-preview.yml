@@ -8,6 +8,7 @@ on:
       - 'static/pwa.js'
       - 'static/account.css'
       - 'static/app-navigation.css'
+      - 'static/account-navigation.js'
       - 'static/news*.js'
       - 'static/news.css'
       - 'static/account-credit-nav.js'
@@ -57,6 +58,7 @@ on:
       - 'static/pwa.js'
       - 'static/account.css'
       - 'static/app-navigation.css'
+      - 'static/account-navigation.js'
       - 'static/news*.js'
       - 'static/news.css'
       - 'static/account-credit-nav.js'
@@ -147,6 +149,7 @@ jobs:
           node --check static/news.js
           node --check static/news-article.js
           node --check static/account-credit-nav.js
+          node --check static/account-navigation.js
           node --check static/account-feedback-v11.js
           node --check static/pwa.js
           node --check static/service-worker.js

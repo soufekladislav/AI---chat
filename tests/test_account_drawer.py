@@ -114,3 +114,14 @@ class AccountDrawerTests(unittest.TestCase):
             self.assertEqual(response.status_code,200)
             self.assertNotIn(b"/account/engine/retry",response.data)
             self.assertNotIn(b"news-app-topbar",response.data)
+
+    def test_mobile_navigation_uses_single_sidebar(self):
+        with patch("chat_news.sources",return_value=[]),patch("chat_news._favorite_keys",return_value=set()),patch("chat_news.preferences",return_value={"categories":["Sport","Technologie"],"foreign":True,"regions":""}):
+            for path in ("/news","/account/profile","/account/personality","/account/memory"):
+                response=self.client.get(path)
+                self.assertEqual(response.status_code,200,path)
+                self.assertEqual(response.data.count(b'id="account-sidebar"'),1,path)
+                self.assertEqual(response.data.count(b'data-account-menu-open'),1,path)
+                self.assertEqual(response.data.count(b'data-account-credit'),1,path)
+                self.assertIn(b"account-navigation.js",response.data,path)
+                self.assertNotIn(b'<details class="account-menu">',response.data,path)
