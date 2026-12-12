@@ -59,3 +59,8 @@
  .account-menu .account-nav-scroll{max-height:40dvh}
 }
 @media(max-width:420px){.fc-app-topbar .fc-status{display:none}.fc-app-topbar .fc-icon,.fc-app-tool{width:29px;height:30px}.fc-app-topbar .fc-heading{font-size:12px;max-width:34%}.fc-app-version{left:45%}.news-app-topbar .fc-app-version{left:50%}}
+
+/* Match the chat heading and the spacing of the shared sidebar controls. */
+.fc-app-topbar .fc-heading{font-size:16px}.fc-app-brand.fc-brand{margin-bottom:8px}.fc-app-nav .fc-app-install{margin-bottom:4px}.fc-app-topbar .fc-heading{max-width:42%}.fc-app-topbar .fc-status{flex:none}.fc-app-topbar .fc-app-version{font-variant-numeric:tabular-nums}.fc-app-news .fc-nav-symbol{stroke-width:2}.account-nav .fc-app-primary:hover{background:#b4d83f}
+@media(max-width:767px){.fc-app-topbar .fc-heading{font-size:14px}.account-header .fc-app-brand .fc-app-wordmark{font-size:14px}}
+@media(max-width:420px){.fc-app-topbar .fc-heading{font-size:12px;max-width:34%}}
