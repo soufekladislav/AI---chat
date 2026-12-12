@@ -9,7 +9,38 @@
   const status = document.getElementById("fn-status");
   const more = document.getElementById("fn-more");
   let page = Number(root.dataset.page || 0), busy = false;
-  const seen = new Set(), saved = new Set(), favorites = new Map();
+  const seen = new Set(), saved = new Set(), favorites = new Map(), headlines = new Map();
+  let translationGeneration=0, translationChain=Promise.resolve();
+  function queueTranslations(batches,generation){
+    if(!Array.isArray(batches)||!batches.length)return;
+    translationChain=translationChain.then(async()=>{
+      for(const batch of batches){
+        if(generation!==translationGeneration)return;
+        try{
+          const r=await fetch("/api/news/headlines",{method:"POST",credentials:"same-origin",cache:"no-store",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({batch})});
+          if(!r.ok)return;
+          const d=await r.json();
+          if(generation!==translationGeneration)return;
+          for(const result of d.items||[]){
+            const h=headlines.get(result.url);
+            if(!h||h.item.title!==result.title||typeof result.title_cs!=="string"||!result.title_cs.trim())continue;
+            h.item.title_cs=result.title_cs;
+            h.title.textContent=result.title_cs;
+            h.note.textContent="Překlad titulku · "+h.item.title;
+            h.thumb.setAttribute("aria-label",result.title_cs);
+          }
+          if(d.state==="unavailable"||d.state==="disabled"||d.state==="busy"){
+            if(status&&!status.textContent)status.textContent="Některé překlady jsou dočasně nedostupné. Zobrazeny jsou originální titulky.";
+            return;
+          }
+        }catch{
+          if(status&&!status.textContent)status.textContent="Překlady se nepodařilo načíst. Zobrazeny jsou originální titulky.";
+          return;
+        }
+      }
+    });
+  }
   async function write(path, data) {
     if (!logged) { location.href = "/account/register"; return false; }
     const response = await fetch(path, {method:"POST", credentials:"same-origin", cache:"no-store",
@@ -55,13 +86,15 @@
     const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString("cs-CZ",{dateStyle:"short",timeStyle:"short"}) : "";
     const body=el("div",undefined,"fn-card-body");
     body.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
-    const foreign = item.language !== "cs";
+    const foreign = String(item.language||"").toLowerCase().split("-")[0] !== "cs";
     const title = el("a",item.title_cs||item.title,"fn-title");
     publisherLink(title,address,item.click_token);
     body.append(title);
-    if(foreign) body.append(el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+item.language.toUpperCase()));
+    const note=foreign?el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+String(item.language||"").toUpperCase()):null;
+    if(note)body.append(note);
     const thumb=el("a",undefined,"fn-thumb");
     publisherLink(thumb,address,item.click_token);thumb.setAttribute("aria-label",item.title_cs||item.title);
+    if(note)headlines.set(item.url,{item,title,note,thumb});
     const placeholder=el("span","Bez obrázku","fn-thumb-placeholder");
     thumb.append(placeholder);
     const image=safeLink(item.image);
@@ -101,7 +134,7 @@
   async function load(reset=false) {
     if(!list||busy)return;
     busy=true;more.disabled=true;
-    if(reset){page=0;list.replaceChildren();seen.clear();}
+    if(reset){translationGeneration++;page=0;list.replaceChildren();seen.clear();headlines.clear();}
     status.textContent="Načítám aktuální zdroje…";
     try{
       const q=new URLSearchParams({category:root.dataset.category,view,page:String(page),media:root.dataset.media||""});
@@ -110,6 +143,7 @@
       const d=await r.json();d.items.forEach(card);
       status.textContent=d.unavailable?"Některé zdroje se nepodařilo načíst.":(!list.childElementCount?"Pro tento výběr nejsou dostupné zprávy.":"");
       more.hidden=!d.more;page++;
+      queueTranslations(d.translation_batches,translationGeneration);
     }catch(e){status.textContent=e.message||"Načítání selhalo.";}finally{busy=false;more.disabled=false;}
   }
   root.querySelectorAll("button[data-favorite]").forEach(b=>{
