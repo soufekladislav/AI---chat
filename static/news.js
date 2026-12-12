@@ -26,6 +26,18 @@
   function safeLink(value) {
     try {const u = new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;} catch {return null;}
   }
+  function publisherLink(anchor,address,clickToken) {
+    // Ordinary publisher navigation, independent of AI or frame permissions.
+    // Keep the feed open; installed PWAs delegate external navigation to the OS.
+    anchor.href=address;
+    anchor.target="_blank";
+    anchor.rel="noopener noreferrer";
+    if(clickToken){
+      const record=()=>{void fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:clickToken})}).catch(()=>{});};
+      anchor.addEventListener("click",record);
+      anchor.addEventListener("auxclick",e=>{if(e.button===1)record();});
+    }
+  }
   function button(label, fn) {
     const b = el("button",label,"fn-action"); b.type="button";
     b.addEventListener("click", async () => {
@@ -44,13 +56,12 @@
     const body=el("div",undefined,"fn-card-body");
     body.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
     const foreign = item.language !== "cs";
-    const articleHref="/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed,foreign,title:item.title_cs||item.title,source:item.source,back:location.pathname+location.search}));
     const title = el("a",item.title_cs||item.title,"fn-title");
-    title.href=articleHref;
+    publisherLink(title,address,item.click_token);
     body.append(title);
     if(foreign) body.append(el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+item.language.toUpperCase()));
     const thumb=el("a",undefined,"fn-thumb");
-    thumb.href=articleHref;thumb.setAttribute("aria-label",item.title_cs||item.title);
+    publisherLink(thumb,address,item.click_token);thumb.setAttribute("aria-label",item.title_cs||item.title);
     const placeholder=el("span","Bez obrázku","fn-thumb-placeholder");
     thumb.append(placeholder);
     const image=safeLink(item.image);
@@ -109,7 +120,6 @@
       catch(e){window.alert(e.message);}finally{b.disabled=false;}
     });
   });
-  root.querySelectorAll("[data-saved-url]").forEach(a=>{const address=safeLink(a.dataset.savedUrl);if(address)a.href="/news/article#"+encodeURIComponent(JSON.stringify({url:address,source:a.dataset.source||"",back:"/news?view=saved"}));});
   root.querySelectorAll("[data-remove]").forEach(b=>b.addEventListener("click",async()=>{
     b.disabled=true;try{if(await write("/api/news/bookmark",{url:b.dataset.remove,enabled:false}))b.closest("article").remove();}
     catch(e){window.alert(e.message);}finally{b.disabled=false;}

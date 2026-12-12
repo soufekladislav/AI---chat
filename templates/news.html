@@ -16,12 +16,12 @@
   {% if view=='favorites' %}<h2>Oblíbená média</h2><nav class="fn-cats" aria-label="Oblíbené zdroje"><a href="/news?view=favorites">Všechna oblíbená</a>{% for key,m in media.items() if key in favorites %}<a href="{{ url_for('fresh_news.index',view='favorites',media=key) }}" {% if selected_media==key %}aria-current="page"{% endif %}>{{ m.name }}</a>{% endfor %}</nav><details class="fn-note"><summary>Vybrat média</summary>{% for key,m in media.items() %}<div class="fn-media"><span>{{ m.name }} · {{ m.country }}</span><button type="button" class="fn-action" data-favorite="{{ key }}" aria-pressed="{{ 'true' if key in favorites else 'false' }}">{{ '♥' if key in favorites else '♡' }}</button></div>{% else %}<p>Nejsou aktivní žádná média.</p>{% endfor %}</details>{% endif %}
   {% if view=='saved' %}
     <h2>Uložené články</h2>
-    {% for item in saved %}<article class="fn-item"><small>{{ item.source_name }}</small><a class="fn-title" href="{{ item.url }}" data-saved-url="{{ item.url }}" data-source="{{ item.source_name }}">{{ item.url }}</a><button type="button" class="fn-action" data-remove="{{ item.url }}">Odebrat</button></article>{% else %}<p>Zatím nemáš žádné uložené články.</p>{% endfor %}
+    {% for item in saved %}<article class="fn-item"><small>{{ item.source_name }}</small><a class="fn-title" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url }}</a><button type="button" class="fn-action" data-remove="{{ item.url }}">Odebrat</button></article>{% else %}<p>Zatím nemáš žádné uložené články.</p>{% endfor %}
   {% else %}
     <div id="fn-list" aria-live="polite"></div><p id="fn-status" role="status">Načítám aktuální zdroje…</p>
     <div class="fn-pagination"><button id="fn-reload" type="button" class="fn-action">Obnovit</button><button id="fn-more" type="button" class="fn-action" hidden>Další média</button></div>
   {% endif %}
-  <p class="fn-caption">Fresh News zobrazuje titulky a odkazy vydavatelů, nikoli vlastní články. Obsah feedů se nearchivuje.</p>
+  <p class="fn-caption">Články se otevírají přímo na webu vydavatele. Fresh News zůstává otevřené. Obsah feedů se nearchivuje.</p>
 </div>
 <script src="/static/news.js?v={{ app_version }}" defer></script>
 {% endblock %}
