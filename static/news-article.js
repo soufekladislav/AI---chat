@@ -7,15 +7,17 @@
     if(u.protocol!=="https:"||u.username||u.password||u.port||u.origin===location.origin||!/^([a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||/\.(local|internal|localhost|lan|home|test|invalid|onion)$/i.test(u.hostname))throw Error();
     link.href=u.href;link.hidden=false;status.textContent=info.source||u.hostname;
     document.getElementById("fn-article-title").textContent=typeof info.title==="string"?info.title.slice(0,500):"";
-    const reader=document.getElementById("fn-reader"),frame=document.getElementById("fn-publisher-frame");
-    frame.src=u.href;reader.hidden=false;
     const back=document.getElementById("fn-back");
     if(typeof info.back==="string"&&/^\/news(?:\?|$)/.test(info.back))back.href=info.back;
-    // Use the explicit feed URL: embedded navigation can add browser history entries.
+    // Return to the original category without depending on external navigation.
     history.replaceState(null,"",location.pathname);
   }catch{status.textContent="Odkaz na původní článek není dostupný. Vrať se do feedu.";return;}
-  // One publisher opening attempt per reader entry (not a verified external page view).
-  if(info.click)fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:info.click})}).catch(()=>{});
+  // Record only the explicit publisher link, never opening the AI panel itself.
+  if(info.click){
+    const record=()=>{void fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:info.click})}).catch(()=>{});};
+    link.addEventListener("click",record);
+    link.addEventListener("auxclick",e=>{if(e.button===1)record();});
+  }
   if(root.dataset.ai!=="1"||root.dataset.auth!=="1"||typeof info.token!=="string"||!info.token)return;
   const aiPanel=document.getElementById("fn-article-ai");aiPanel.hidden=false;if(info.ask)aiPanel.open=true;
   const translate=document.getElementById("fn-translate"),ask=document.getElementById("fn-ask"),output=document.getElementById("fn-ai-output"),state=document.getElementById("fn-ai-status"),q=document.getElementById("fn-question");
