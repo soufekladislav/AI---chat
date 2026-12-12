@@ -4,6 +4,7 @@ import uuid
 import threading
 import time
 import re
+import logging
 from html.parser import HTMLParser
 import httpx
 
@@ -19,8 +20,12 @@ class NewsAIError(Exception):
 def enabled():
     return os.getenv("FRESH_NEWS_AI_ENABLED","false").strip().lower() in ("true","1","yes","on")
 
+def headlines_enabled():
+    return enabled() or os.getenv("FRESH_NEWS_HEADLINES_ENABLED","false").strip().lower() in ("true","1","yes","on")
+
 def engine(kind,content,user=None):
-    if not enabled():raise NewsAIError("Soukromé AI zpracování zatím není aktivní.")
+    if not (headlines_enabled() if kind=="headlines" else enabled()):
+        raise NewsAIError("Soukromé AI zpracování zatím není aktivní.")
     root=os.getenv("FRESH_ENGINE_URL","https://aiengine.freshcrackers.cz").rstrip("/")
     key=os.getenv("FRESH_ENGINE_API_KEY","").strip()
     if not key or not root.startswith("https://"):raise NewsAIError("AI Engine není nastaven.")
@@ -33,41 +38,52 @@ def engine(kind,content,user=None):
         if response.status_code==402:raise NewsAIError("Nedostatek kreditů. Doplň je v profilu.")
         if response.status_code==403:raise NewsAIError("Propoj účet s Fresh AI Engine.")
         if response.status_code==429:raise NewsAIError("Dočasný limit Fresh News. Zkus to později.")
-        if response.status_code!=200:raise NewsAIError("AI zpracování není dostupné nebo nebylo potvrzeno. Požadavek automaticky neopakuji.")
+        if response.status_code!=200:
+            if kind=="headlines":
+                logging.getLogger(__name__).warning("Fresh News headlines Engine HTTP %d",response.status_code)
+            raise NewsAIError("AI zpracování není dostupné nebo nebylo potvrzeno. Požadavek automaticky neopakuji.")
         data=response.json()
         if not isinstance(data,dict) or data.get("ok") is not True:raise NewsAIError("AI zpracování nebylo potvrzeno.")
         return data
     except NewsAIError:raise
     except Exception:raise NewsAIError("Spojení s AI Engine se nepodařilo potvrdit. Požadavek automaticky neopakuji.") from None
 
-def translate_titles(items):
-    # One bounded batch per page request. Shared per-process volatile cache.
-    # No concurrent AI request fan-out. Original title remains a fallback.
+def translate_titles(items, cache_only=False):
+    # One bounded AI batch per request, with no concurrent fan-out per process.
+    # Initial feed only reads RAM; a separate signed-batch request does the work.
     global _busy
-    if not enabled():return
+    if not headlines_enabled():return "disabled"
     now=time.monotonic()
     wanted={}
     with _lock:
         for k in list(_cache):
             if _cache[k][0]<=now:_cache.pop(k,None)
         for item in items:
-            if not item.get("translate_titles") or item.get("language")=="cs":continue
+            if not item.get("translate_titles") or str(item.get("language","")).lower().split("-")[0]=="cs":continue
             k=(item["language"],item["title"])
             if k in _cache:
                 item["title_cs"]=_cache[k][1]
             elif len(wanted)<10 or k in wanted:wanted.setdefault(k,[]).append(item)
-        if not wanted or _busy:return
+        if not wanted:return "cached"
+        if cache_only:return "pending"
+        if _busy:return "busy"
         _busy=True
     try:
         keys=list(wanted)
         result=engine("headlines",[k[1] for k in keys]).get("output")
-        if not isinstance(result,list) or len(result)!=len(keys) or any(not isinstance(x,str) or not x.strip() or len(x)>500 for x in result):return
+        if not isinstance(result,list) or len(result)!=len(keys) or any(not isinstance(x,str) or not x.strip() or len(x)>500 for x in result):
+            logging.getLogger(__name__).warning("Fresh News headlines invalid output")
+            return "unavailable"
         with _lock:
             for k,value in zip(keys,result):
                 while len(_cache)>=MAX_CACHE:_cache.pop(next(iter(_cache)))
                 _cache[k]=(time.monotonic()+TTL,value)
                 for item in wanted[k]:item["title_cs"]=value
-    except NewsAIError:pass
+        return "translated"
+    except NewsAIError:
+        # Fixed diagnostic text only, never provider response or headline content.
+        logging.getLogger(__name__).warning("Fresh News headlines request not completed")
+        return "unavailable"
     finally:
         with _lock:_busy=False
 

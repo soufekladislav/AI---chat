@@ -38,3 +38,28 @@ class NewsAITests(unittest.TestCase):
         import chat_news
         with patch.object(ai,"engine",return_value={"output":{"categories":["Sport","unknown"],"regions":"Praha","foreign":False}}):
             self.assertEqual(chat_news.preference_proposal("sport"),{"categories":["Sport"],"regions":"Praha","foreign":False})
+
+    def test_headlines_only_switch(self):
+        with patch.dict(os.environ,{"FRESH_NEWS_AI_ENABLED":"false","FRESH_NEWS_HEADLINES_ENABLED":"true"}):
+            self.assertTrue(ai.headlines_enabled())
+            self.assertFalse(ai.enabled())
+            with self.assertRaises(ai.NewsAIError):ai.engine("article","test")
+
+    def test_initial_feed_cache_only_and_subsequent_batches(self):
+        import chat_news
+        from flask import Flask
+        app=Flask(__name__);app.secret_key="test-key"
+        items=[{"source_id":1,"title":f"new title {i}","url":f"https://example.com/{i}","language":"en","translate_titles":True} for i in range(23)]
+        items.append({"source_id":2,"title":"česky","url":"https://example.com/cs","language":"cs","translate_titles":True})
+        items.append({"source_id":3,"title":"unapproved","url":"https://example.com/blocked","language":"en","translate_titles":False})
+        with app.app_context(),patch.object(ai,"enabled",return_value=True),patch.object(ai,"_cache",{}),patch.object(ai,"engine",side_effect=lambda kind,titles:{"output":["CZ "+t for t in titles]}) as engine:
+            self.assertEqual(ai.translate_titles(items,cache_only=True),"pending")
+            engine.assert_not_called()
+            batches=chat_news.headline_batches(items)
+            decoded=[chat_news._headline_signer().loads(x,max_age=600) for x in batches]
+            self.assertEqual([len(x) for x in decoded],[10,10,3])
+            for i in range(0,23,10):ai.translate_titles(items[i:min(i+10,23)])
+            self.assertEqual(engine.call_count,3)
+            self.assertTrue(all(x.get("title_cs") for x in items[:23]))
+            self.assertEqual(chat_news.headline_batches(items),[])
+            self.assertNotIn("title_cs",items[-1])

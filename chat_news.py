@@ -342,12 +342,66 @@ def feed():
                 continue
             seen.add(item["url"])
             items.append(dict(item, source=row["name"], media=media_key(row), language=row["language"],
-                              country=row["country"], category=row["category"], translate_titles=bool(row["translate_titles"]),
+                              country=row["country"], category=row["category"], source_id=row["id"], translate_titles=bool(row["translate_titles"]),
                               article_allowed=bool(row["article_allowed"]), article_token=_article_signer().dumps([row["id"],item["url"]]),
                               click_token=_click_signer().dumps(row["id"])))
     items.sort(key=lambda i: i["date"], reverse=True)
-    news_ai.translate_titles(items)
-    return jsonify(items=items, unavailable=unavailable, more=start+PAGE_SIZE<len(rows), sources=len(chunk))
+    news_ai.translate_titles(items, cache_only=True)
+    batches = headline_batches(items)
+    return jsonify(items=items, unavailable=unavailable, more=start+PAGE_SIZE<len(rows), sources=len(chunk), translation_batches=batches)
+
+
+def _headline_signer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="fresh-news-headline-batch-v1")
+
+
+def headline_batches(items):
+    if not news_ai.headlines_enabled():
+        return []
+    # Tokens authenticate the exact approved feed snapshot, rather than allowing
+    # a public visitor to submit arbitrary free translation prompts.
+    pending = [[i["source_id"], i["language"], i["title"], i["url"]]
+               for i in items if i.get("translate_titles") and not i.get("title_cs")
+               and i["language"].lower().split("-")[0] != "cs"]
+    return [_headline_signer().dumps(pending[n:n+10]) for n in range(0,len(pending),10)]
+
+
+@bp.post("/api/news/headlines")
+def translate_headline_batch():
+    if not news_ai.headlines_enabled():
+        return jsonify(state="disabled",items=[]),503
+    if request.headers.get("Sec-Fetch-Site") not in (None,"same-origin"):
+        abort(403)
+    if request.content_length is None or request.content_length > 65536:
+        abort(413)
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict) or not isinstance(data.get("batch"),str):
+        abort(400)
+    try:
+        batch=_headline_signer().loads(data["batch"],max_age=600)
+        if not isinstance(batch,list) or not 1<=len(batch)<=10:
+            abort(400)
+    except BadSignature:
+        abort(400)
+    # Recheck source approval in case it changed after displaying the feed.
+    approved={r["id"]:r["language"] for r in sources() if r["translate_titles"]}
+    items=[]
+    for row in batch:
+        if not isinstance(row,list) or len(row)!=4:
+            abort(400)
+        sid,language,title,address=row
+        if not isinstance(sid,int) or not all(isinstance(x,str) for x in (language,title,address)):
+            abort(400)
+        if approved.get(sid)!=language or language.lower().split("-")[0]=="cs":
+            continue
+        if not 1<=len(title)<=350:
+            abort(400)
+        items.append({"title":title,"language":language,"url":address,"translate_titles":True})
+    state=news_ai.translate_titles(items)
+    result=[{"url":i["url"],"title":i["title"],"title_cs":i["title_cs"]} for i in items if i.get("title_cs")]
+    response=jsonify(state=state,items=result)
+    response.headers["Cache-Control"]="no-store"
+    return response
 
 
 @bp.post("/account/news/preferences")

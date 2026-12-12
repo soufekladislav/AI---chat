@@ -74,3 +74,32 @@ test("AI detail does not embed or contact publisher and counts explicit original
   assert.doesNotMatch(read("templates/news_article.html"),/<iframe\b/i);
   assert.match(read("templates/news.html"),/href="\{\{ item.url \}\}" target="_blank" rel="noopener noreferrer"/);
 });
+
+
+test("feed renders original immediately and sequential signed batches replace titles",async()=>{
+  const root=element();root.dataset={view:"feed",auth:"0",category:"Sport",page:"0"};
+  const list=element(),status=element(),more=element(),reload=element();
+  const ids={"fn-list":list,"fn-status":status,"fn-more":more,"fn-reload":reload};
+  const items=[{title:"Original",url:"https://example.com/a",language:"en",source:"EN",media:"example.com"}];
+  let release,requests=[];
+  const gate=new Promise(resolve=>{release=resolve;});
+  const context={document:{querySelector:()=>root,getElementById:id=>ids[id],createElement:tag=>element(tag)},URL,URLSearchParams,location:{pathname:"/news",search:""},
+    fetch:async(path,options)=>{
+      if(path==="/api/news/headlines"){
+        requests.push(JSON.parse(options.body).batch);
+        await gate;
+        return {ok:true,json:async()=>({state:"translated",items:[{url:items[0].url,title:"Original",title_cs:"Český překlad"}]})};
+      }
+      return {ok:true,json:async()=>({items,translation_batches:["signed-one","signed-two"],unavailable:0,more:false})};
+    }};
+  vm.runInNewContext(feedScript,context);
+  await flush();
+  const [thumb,body]=list.children[0].children;
+  const title=body.children.find(n=>n.className==="fn-title");
+  assert.equal(title.textContent,"Original");
+  assert.deepEqual(requests,["signed-one"]);
+  release();await flush();
+  assert.equal(title.textContent,"Český překlad");
+  assert.equal(title.href,items[0].url);
+  assert.deepEqual(requests,["signed-one","signed-two"]);
+});
