@@ -86,3 +86,13 @@ class AccountDrawerTests(unittest.TestCase):
             self.assertEqual(result.status_code,200)
             self.assertEqual(begin.call_args.kwargs["attachments"],[])
             self.assertEqual(engine.call_args.kwargs["attachments"],[previous])
+
+    def test_news_and_install_have_shared_drawer(self):
+        with patch("chat_news.sources",return_value=[]),patch("chat_news._favorite_keys",return_value=set()):
+            for path,page in (("/news","news"),("/news/article","news"),("/install","general")):
+                response=self.client.get(path)
+                self.assertEqual(response.status_code,200)
+                self.assertIn(b"fresh-account-drawer-config",response.data)
+                self.assertIn(('"page": "'+page+'"').encode(),response.data)
+                self.assertIn(b"data-account-credit",response.data)
+                self.assertIn(b"data-fresh-feedback",response.data)

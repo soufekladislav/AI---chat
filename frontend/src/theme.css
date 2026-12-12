@@ -161,3 +161,5 @@ html[data-advisor-frame],html[data-advisor-frame] body,html[data-advisor-frame] 
 .fc-sidebar .fc-news-nav{background:transparent;color:inherit;box-shadow:none;font-weight:500}.fc-sidebar .fc-news-nav:hover{background:#35462e}
 
 .fc-wordmark-fresh{color:var(--fc-brand)}
+
+.fc-brand-logo-link{display:flex;flex:none;align-items:center}.fc-wordmark-link{color:#f4f7ed;text-decoration:none}.fc-sidebar .fc-news-nav{border:1px solid #52683b;background:#2d4026;color:#f4f7ed;padding:10px;font-weight:700}.fc-sidebar .fc-news-nav strong{font-size:15px}.fc-sidebar .fc-news-nav:hover{background:#405830}

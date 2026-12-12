@@ -36,9 +36,25 @@ class CentralFeedbackTests(unittest.TestCase):
 
     def test_customer_feedback_on_account_host_not_local_panel(self):
         from pathlib import Path
-        root=Path(__file__).resolve().parents[1]
-        host=(root/'templates/auth_base.html').read_text()
-        frontend=(root/'frontend/src/main.tsx').read_text()
-        self.assertIn('account-feedback-dialog',host)
-        self.assertNotIn('href="/account/feedback"',host)
-        self.assertIn('{!embedded&&!localPanel&&<Feedback/>}',frontend)
+        import tempfile
+        import personality
+        persona=personality.validate({"assistant_name":"Test Fresh","preset":"strateg"})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(chat,"BASE_DIR",Path(tmp)), patch("chat_store.user_by_id",return_value=self.user), patch("chat_store.get_persona",return_value=persona), patch("chat_search.standalone_enabled",return_value=False):
+            assets=Path(tmp)/"static"/"fresh-chat-ui"
+            assets.mkdir(parents=True)
+            for name in ("entry.js","style.css"):
+                (assets/name).write_text("test")
+            for path in ("/install","/"):
+                response=self.client.get(path)
+                self.assertEqual(response.status_code,200,path)
+                self.assertEqual(response.data.count(b'id="account-feedback-dialog"'),1,path)
+                self.assertIn(b"account-feedback-v11.js",response.data,path)
+                self.assertIn(b'data-csrf="test-csrf"',response.data,path)
+                self.assertNotIn(b'href="/account/feedback"',response.data,path)
+            panel=self.client.get("/account/chat-panel?page=profile")
+            self.assertEqual(panel.status_code,200)
+            self.assertNotIn(b'id="account-feedback-dialog"',panel.data)
+            self.assertNotIn(b"account-feedback-v11.js",panel.data)
+            guest=chat.app.test_client().get("/install")
+            self.assertEqual(guest.status_code,200)
+            self.assertNotIn(b'id="account-feedback-dialog"',guest.data)

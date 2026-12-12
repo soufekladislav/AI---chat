@@ -41,15 +41,26 @@
     const article = el("article",undefined,"fn-item");
     const date = item.date && new Date(item.date);
     const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString("cs-CZ",{dateStyle:"short",timeStyle:"short"}) : "";
-    article.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
+    const body=el("div",undefined,"fn-card-body");
+    body.append(el("small",[item.source,item.country,when].filter(Boolean).join(" · ")));
     const foreign = item.language !== "cs";
-    const articleHref="/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed}));
+    const articleHref="/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed,foreign,title:item.title_cs||item.title,source:item.source,back:location.pathname+location.search}));
     const title = el("a",item.title_cs||item.title,"fn-title");
-    title.href=foreign?articleHref:address;
-    if(!foreign)title.addEventListener("click",()=>fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:item.click_token})}).catch(()=>{}));
-    if(!foreign){title.target="_blank";title.rel="noopener noreferrer";}
-    article.append(title);
-    if(foreign) article.append(el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+item.language.toUpperCase()));
+    title.href=articleHref;
+    body.append(title);
+    if(foreign) body.append(el("small",item.title_cs?"Překlad titulku · "+item.title:"Originální titulek · "+item.language.toUpperCase()));
+    const thumb=el("a",undefined,"fn-thumb");
+    thumb.href=articleHref;thumb.setAttribute("aria-label",item.title_cs||item.title);
+    const placeholder=el("span","Bez obrázku","fn-thumb-placeholder");
+    thumb.append(placeholder);
+    const image=safeLink(item.image);
+    if(image){
+      const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
+      img.addEventListener("load",()=>{placeholder.hidden=true;},{once:true});
+      img.addEventListener("error",()=>{img.remove();placeholder.hidden=false;},{once:true});
+      img.src=image;thumb.append(img);
+    }
+    article.classList.add("fn-with-thumb");article.append(thumb,body);
     const actions=el("div",undefined,"fn-actions");
     const save=button(saved.has(address)?"Odebrat záložku":"Uložit",async b=>{
       const enabled=!saved.has(address);
@@ -69,12 +80,12 @@
       }
     });
     fav.dataset.favorite=item.media;fav.setAttribute("aria-pressed",String(!!favorites.get(item.media)));
-    actions.append(fav,save,button("Zeptat se",async()=>{location.href=logged?articleHref:"/account/register";}),button("Sdílet",async ()=>{
+    actions.append(fav,save,button("Zeptat se",async()=>{location.href=logged?"/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed,title:item.title_cs||item.title,source:item.source,back:location.pathname+location.search,ask:true})):"/account/register";}),button("Sdílet",async ()=>{
       if(navigator.share){try{await navigator.share({title:item.title,url:address});}catch(e){if(e.name!=="AbortError")throw e;}}
       else if(navigator.clipboard){await navigator.clipboard.writeText(address);window.alert("Odkaz zkopírován.");}
       else window.prompt("Zkopíruj odkaz:",address);
     }));
-    article.append(actions);list.append(article);
+    body.append(actions);list.append(article);
   }
   async function load(reset=false) {
     if(!list||busy)return;
@@ -98,6 +109,7 @@
       catch(e){window.alert(e.message);}finally{b.disabled=false;}
     });
   });
+  root.querySelectorAll("[data-saved-url]").forEach(a=>{const address=safeLink(a.dataset.savedUrl);if(address)a.href="/news/article#"+encodeURIComponent(JSON.stringify({url:address,source:a.dataset.source||"",back:"/news?view=saved"}));});
   root.querySelectorAll("[data-remove]").forEach(b=>b.addEventListener("click",async()=>{
     b.disabled=true;try{if(await write("/api/news/bookmark",{url:b.dataset.remove,enabled:false}))b.closest("article").remove();}
     catch(e){window.alert(e.message);}finally{b.disabled=false;}

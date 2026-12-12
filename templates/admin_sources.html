@@ -12,7 +12,7 @@
 <h2>Vlastní weby a aplikace</h2>
 <p>Popisy jsou veřejná znalost, nikoli privátní data aplikací. Fresh Core vyžaduje 0.7.11, povolení veřejného zdroje na webu a odpovídající READ klíč. Vyprázdněním názvu odstraníš záznam. Tři prázdné řádky slouží k přidání zdrojů.</p>
 {% set blank={'name':'','origin':'','description':'','keywords':'','enabled':true,'core':false} %}
-{% for site in config.sites + [blank,blank,blank] %}
+<div class="source-card-grid">{% for site in config.sites + [blank,blank,blank] %}
 <fieldset style="border:1px solid #dfe6d7;border-radius:12px;padding:12px;margin:12px 0">
 <legend>{{ site.name or 'Nový zdroj' }}</legend>
 <label>Název<input name="name" maxlength="100" value="{{ site.name }}"></label>
@@ -22,7 +22,7 @@
 <label><input type="checkbox" name="enabled_{{ loop.index0 }}" value="1" {% if site.enabled %}checked{% endif %}> Aktivní</label>
 <label><input type="checkbox" name="core_{{ loop.index0 }}" value="1" {% if site.core %}checked{% endif %}> Prohledávat veřejný katalog Fresh Core ({{ 'klíč nastaven' if core_ready.get(site.origin) else 'klíč chybí' }})</label>
 </fieldset>
-{% endfor %}
+{% endfor %}</div>
 <button class="button" type="submit">Uložit zdroje</button>
 </form>
 {% endblock %}

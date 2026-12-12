@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.23"
+APP_VERSION = "0.6.24"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -262,6 +262,9 @@ ACCOUNT_CHAT_PAGES = {
     "account.admin_users": ("admin", "Administrace"),
     "account.admin_user": ("admin", "Administrace"),
     "advisors": ("admin", "Administrace"),
+    "fresh_news.index": ("news", "Fresh News"),
+    "fresh_news.article": ("news", "Fresh News"),
+    "install_pwa": ("general", "Fresh Chat"),
 }
 PAGE_LABELS = dict(ACCOUNT_CHAT_PAGES.values())
 
@@ -271,6 +274,10 @@ def page_allowed(page):
 @app.context_processor
 def account_drawer_config():
     entry=ACCOUNT_CHAT_PAGES.get(request.endpoint)
+    if request.path.startswith("/admin") and not entry:
+        entry=("admin","Administrace")
+    if not entry and g.user and request.path.startswith(("/account/","/news","/share/")):
+        entry=("general","Fresh Chat")
     if not entry or not page_allowed(entry[0]):
         return {"account_drawer":None,"app_version":APP_VERSION}
     return {"account_drawer":{"page":entry[0],"label":entry[1],"version":APP_VERSION},"app_version":APP_VERSION}
@@ -289,6 +296,10 @@ def local_page_context(page, persona):
     elif page=="memory":
         row=store.fetchone("SELECT COUNT(*) AS n FROM chat_memory WHERE user_id=%s",(g.user["id"],))
         snapshot={"saved_note_count":int(row["n"]),"memory_policy":"explicit_user_notes","note_contents":"Only relevant notes are passed separately under the existing memory policy."}
+    elif page=="news":
+        snapshot={"module":"Fresh News","scope":"general guidance only; article content is not passed into stored chat history","article_questions":"Use the temporary assistant on the article page."}
+    elif page=="general":
+        snapshot={"scope":"general guidance only"}
     elif page=="admin":
         snapshot={"access":"administrator","scope":"general guidance only; no other users' data or selected records","sections":[{"label":"Superadmin","path":"/admin"},{"label":"Správa účtů","path":"/admin/users"},{"label":"Připojené weby – Fresh Advisor","path":"/admin/advisors"}]}
     return {"app_code":"fresh-chat","module":page,"module_label":PAGE_LABELS[page],

@@ -53,7 +53,7 @@ window.FreshChatConnector={mount({container,appCode,grantUrl,context={},mode="em
 },
 // Optional shared drawer shell. Host may instead use its own container with mount().
 mountDrawer({appCode,grantUrl,context={},csrfHeaders={},label="Fresh Chat",parent=document.body,localPage=null}){
-  if(localPage!==null&&(origin!==location.origin||!['personality','profile','memory','admin'].includes(localPage)))throw Error('Invalid local page');
+  if(localPage!==null&&(origin!==location.origin||!['personality','profile','memory','admin','news','general'].includes(localPage)))throw Error('Invalid local page');
   let active=null,open=false,currentContext=context;
   const launcher=document.createElement("button"),panel=document.createElement("section"),bar=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
   launcher.type="button";launcher.textContent="";const avatar=document.createElement("img");avatar.src=origin+"/static/brand/icon-192.png";avatar.alt="";avatar.width=30;avatar.height=30;avatar.style.cssText="background:#fff;border-radius:50%;padding:4px";launcher.append(avatar,document.createTextNode(label));launcher.setAttribute("aria-expanded","false");launcher.setAttribute("aria-controls","fresh-chat-drawer");

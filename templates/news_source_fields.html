@@ -1,12 +1,14 @@
 {% macro fields(row, categories, public=false) %}
+<div class="{{ 'news-admin-fields' if not public else 'news-public-fields' }}">
 <label>Název média<input name="name" maxlength="160" required value="{{ row.name|default('') }}"></label>
 <label>Web vydavatele<input name="website" type="url" maxlength="1800" required placeholder="https://" value="{{ row.website|default('') }}"></label>
-<label>RSS / Atom feed<input name="feed_url" type="url" maxlength="1800" required placeholder="https://" value="{{ row.feed_url|default('') }}"></label>
+<label class="full">RSS / Atom feed<input name="feed_url" type="url" maxlength="1800" required placeholder="https://" value="{{ row.feed_url|default('') }}"></label>
 <label>Jazyk (ISO kód)<input name="language" maxlength="8" required value="{{ row.language|default('cs') }}" placeholder="cs"></label>
 <label>Země (ISO kód)<input name="country" maxlength="2" required value="{{ row.country|default('CZ') }}" placeholder="CZ"></label>
 <label>Region / město<input name="region" maxlength="160" value="{{ row.region|default('') }}"></label>
 <label>Kategorie<select name="category">{% for c in categories %}<option {% if c==row.category|default('Zpravodajství') %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
 <label>Kontaktní osoba<input name="contact_name" maxlength="160" {% if public %}required{% endif %} value="{{ row.contact_name|default('') }}"></label>
 <label>Kontaktní e-mail<input name="contact_email" type="email" maxlength="254" {% if public %}required{% endif %} value="{{ row.contact_email|default('') }}"></label>
-{% if not public %}<label>Ověřené podmínky / oprávnění (poznámka či odkaz)<input name="rights_note" maxlength="1000" value="{{ row.rights_note|default('') }}"></label><label><input type="checkbox" name="translate_titles" value="1" {% if row.translate_titles %}checked{% endif %}> Povolený překlad titulků</label><label><input type="checkbox" name="article_allowed" value="1" {% if row.article_allowed %}checked{% endif %}> Povolené dočasné AI zpracování celých článků</label><label>Stav<select name="status">{% for value,label in [('pending','Ke schválení'),('active','Aktivní'),('disabled','Vypnuto')] %}<option value="{{ value }}" {% if value==row.status|default('pending') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
+{% if not public %}<label class="full">Ověřené podmínky / oprávnění (poznámka či odkaz)<input name="rights_note" maxlength="1000" value="{{ row.rights_note|default('') }}"></label><label class="check"><input type="checkbox" name="translate_titles" value="1" {% if row.translate_titles %}checked{% endif %}> Povolený překlad titulků</label><label class="check"><input type="checkbox" name="article_allowed" value="1" {% if row.article_allowed %}checked{% endif %}> Povolené dočasné AI zpracování celých článků</label><label>Stav<select name="status">{% for value,label in [('pending','Ke schválení'),('active','Aktivní'),('disabled','Vypnuto')] %}<option value="{{ value }}" {% if value==row.status|default('pending') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
+</div>
 {% endmacro %}
