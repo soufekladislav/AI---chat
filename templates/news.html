@@ -1,17 +1,19 @@
 {% extends 'auth_base.html' %}
 {% block title %}Fresh News · Fresh Chat{% endblock %}
+{% block app_topbar %}{% from 'navigation_icons.html' import icon %}
+<header class="fc-app-topbar news-app-topbar">
+  <span class="fc-app-heading">Fresh News</span>
+  <span class="fc-app-version" aria-label="Verze Fresh Chatu {{ app_version }}">v{{ app_version }}</span>
+  <div class="fc-app-toolbar">
+    <a class="fc-app-tool" href="/news?view=favorites" title="Oblíbená média" aria-label="Oblíbená média"{% if view=='favorites' %} aria-current="page"{% endif %}>{{ icon('heart') }}</a>
+    <a class="fc-app-tool" href="/news?view=saved" title="Uložené články" aria-label="Uložené články"{% if view=='saved' %} aria-current="page"{% endif %}>{{ icon('bookmark') }}</a>
+    <a class="fc-app-tool" href="{{ '/account/profile#fresh-news' if g.user else '/account/register' }}" title="Nastavení" aria-label="Nastavení">{% include "settings_icon.html" %}</a>
+  </div>
+</header>{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/static/news.css?v={{ app_version }}">
 <div class="fn" id="fresh-news" data-view="{{ view }}" data-category="{{ category }}" data-page="{{ page }}" data-media="{{ selected_media }}" data-auth="{{ '1' if g.user else '0' }}" data-csrf="{{ csrf_token() if g.user else '' }}">
-  <header class="fn-header">
-    <div class="fn-top"><a class="fn-back" href="/" aria-label="Fresh Chat">←</a><h1><span>Fresh</span> <b class="fn-brand-news">News</b></h1>
-      <a class="fn-icon" href="/news" title="Moje zprávy" aria-label="Moje zprávy" {% if view=='feed' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4"/></svg></a>
-      <a class="fn-icon" href="/news?view=favorites" title="Oblíbená média" aria-label="Oblíbená média" {% if view=='favorites' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M20.8 8.6c0 4.1-8.8 9.6-8.8 9.6S3.2 12.7 3.2 8.6a4.6 4.6 0 0 1 8.8-1.9 4.6 4.6 0 0 1 8.8 1.9Z"/></svg></a>
-      <a class="fn-icon" href="/news?view=saved" title="Uložené články" aria-label="Uložené články" {% if view=='saved' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></svg></a>
-      <a class="fn-icon" href="{{ '/account/profile#fresh-news' if g.user else '/account/register' }}" title="Nastavení" aria-label="Nastavení">{% include "settings_icon.html" %}</a>
-    </div>
-    {% if view=='feed' %}<nav class="fn-cats" aria-label="Témata"><a href="/news" {% if category=='Pro mě' %}aria-current="page"{% endif %}>Pro mě</a>{% for c in categories %}<a href="{{ url_for('fresh_news.index',category=c) }}" {% if category==c %}aria-current="page"{% endif %}>{{ c }}</a>{% endfor %}</nav>{% endif %}
-  </header>
+
   {% if not g.user %}<div class="fn-note"><a href="/account/register">Vytvoř si bezplatný účet</a> a nastav vlastní zprávy, oblíbená média a uložené odkazy. <a href="/account/login">Přihlásit se</a></div>{% endif %}
   {% if view=='favorites' %}<h2>Oblíbená média</h2><nav class="fn-cats" aria-label="Oblíbené zdroje"><a href="/news?view=favorites">Všechna oblíbená</a>{% for key,m in media.items() if key in favorites %}<a href="{{ url_for('fresh_news.index',view='favorites',media=key) }}" {% if selected_media==key %}aria-current="page"{% endif %}>{{ m.name }}</a>{% endfor %}</nav><details class="fn-note"><summary>Vybrat média</summary>{% for key,m in media.items() %}<div class="fn-media"><span>{{ m.name }} · {{ m.country }}</span><button type="button" class="fn-action" data-favorite="{{ key }}" aria-pressed="{{ 'true' if key in favorites else 'false' }}">{{ '♥' if key in favorites else '♡' }}</button></div>{% else %}<p>Nejsou aktivní žádná média.</p>{% endfor %}</details>{% endif %}
   {% if view=='saved' %}

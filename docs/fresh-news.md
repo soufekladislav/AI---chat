@@ -32,3 +32,6 @@ Proklik je pokus o otevření stránky vydavatele v detailu, nikoli ověřená n
 
 ## 0.6.25 – oprava otevírání článků
 Titulek i obrázek českého i zahraničního článku vedou přímo na originální web vydavatele v novém kontextu prohlížeče (`target=_blank`, `noopener noreferrer`), stejně jako uložené odkazy. Feed zůstává otevřený. PWA může předat odkaz externímu prohlížeči podle platformy. Nepoužíváme iframe ani proxy: omezení vydavatele nelze spolehlivě obejít. Interní detail slouží pouze explicitní akci Zeptat se a zachovává odkaz Originál i návrat do původní rubriky. Prokliky počítáme při skutečné akci na odkaz, ne při otevření AI detailu; nejde o potvrzené návštěvy. Překlady, AI Engine, účty a účtování beze změny. Regresní test navigace je součástí CI.
+
+## 0.6.26 – sjednocení navigace
+Sdílený CSS standard app-navigation.css pro samostatný React Chat a HTML stránky News/profil. Společný wordmark, tlačítka a spodní účet, verze ze serverového APP_VERSION uprostřed horní lišty. News rubriky v levém menu (mobil v menu), podle uživatelských preferencí; horní lišta jen název, verze, oblíbené, uložené, nastavení. Veřejný feed má také navigaci. Profil bez technického tlačítka Engine retry; endpoint i bootstrap po přihlášení zachovány pro pozdější řešení účtů. Překlady, účty, databáze, paměť a navigace na originály se nemění. Advisor a drawer mimo sjednocení.
