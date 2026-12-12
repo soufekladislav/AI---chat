@@ -10,32 +10,52 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/account.css?v={{ app_version }}">
+<link rel="stylesheet" href="/static/app-navigation.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/account-feedback-v11.css?v={{ app_version }}">
 <script defer src="/static/account-feedback-v11.js?v={{ app_version }}"></script>
 </head>
-<body class="{{ 'account-authenticated' if g.user else 'account-public' }}">
+{% from 'navigation_icons.html' import icon %}
+{% set is_news=request.path.startswith('/news') %}
+<body class="{{ 'account-authenticated' if g.user or is_news else 'account-public' }}{% if is_news %} account-news-page{% endif %}">
 {% macro navigation() %}
-<nav class="account-nav" aria-label="Hlavní navigace">
-  <button type="button" class="account-install" data-fc-install hidden>Nainstalovat Fresh Chat</button>
-  <a class="account-news-link fresh-wordmark" href="/news"{% if request.path.startswith("/news") %} aria-current="page"{% endif %}><span>Fresh</span> <b>News</b></a>
-  <a class="account-chat-link" href="/">Zpět do chatu</a>
+<nav class="account-nav fc-app-nav" aria-label="Hlavní navigace">
+  <button type="button" class="account-install fc-app-install" data-fc-install hidden>{{ icon('download') }} Nainstalovat aplikaci</button>
+  <a class="account-news-link fc-app-news" href="/news"{% if is_news %} aria-current="page"{% endif %}>{{ icon('news') }}<strong><span>Fresh</span> <b>News</b></strong></a>
+  <a class="account-chat-link fc-app-primary" href="/">{{ icon('chat') }} Zpět do chatu</a>
   <div class="account-nav-scroll">
-  <span class="nav-caption">Můj účet</span>
-  <a href="/account/profile"{% if request.path=='/account/profile' %} aria-current="page"{% endif %}>{% include "settings_icon.html" %} Můj profil</a>
-  <a href="/account/personality"{% if request.path=='/account/personality' %} aria-current="page"{% endif %}>Osobnost</a>
-  <a href="/account/memory"{% if request.path=='/account/memory' %} aria-current="page"{% endif %}>Paměť</a>
-  </div><div class="account-signout"><a href="/account/profile" class="account-name">{{ g.user.display_name or g.user.email }}</a><a href="/account/profile" data-account-credit class="account-credit">Kredity</a>{% if g.user.role=="admin" %}<a href="/admin"{% if request.path.startswith("/admin") %} aria-current="page"{% endif %}>Superadmin</a>{% endif %}<form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">Odhlásit se</button></form></div>
+  {% if is_news %}
+    <span class="nav-caption">Témata</span>
+    <a class="fc-app-category" href="/news"{% if view=='feed' and category=='Pro mě' %} aria-current="page"{% endif %}>Pro mě</a>
+    {% for c in categories|default([]) %}<a class="fc-app-category" href="{{ url_for('fresh_news.index',category=c) }}"{% if view=='feed' and category==c %} aria-current="page"{% endif %}>{{ c }}</a>{% endfor %}
+  {% elif g.user %}
+    <span class="nav-caption">Nastavení</span>
+    <a href="/account/profile"{% if request.path=='/account/profile' %} aria-current="page"{% endif %}>{% include "settings_icon.html" %} Můj profil</a>
+    <a href="/account/personality"{% if request.path=='/account/personality' %} aria-current="page"{% endif %}>Osobnost</a>
+    <a href="/account/memory"{% if request.path=='/account/memory' %} aria-current="page"{% endif %}>Paměť</a>
+  {% endif %}
+  </div>
+  <div class="account-signout fc-app-account">
+    {% if g.user %}
+      <a href="/account/profile" class="account-name">{{ icon('user') }}<span>{{ g.user.display_name or g.user.email }}</span></a>
+      <a href="/account/profile" data-account-credit class="account-credit">{{ icon('wallet') }}<span data-credit-label>Kredity</span></a>
+      {% if g.user.role=="admin" %}<a href="/admin"{% if request.path.startswith("/admin") %} aria-current="page"{% endif %}>{{ icon('shield') }} Superadmin</a>{% endif %}
+      <form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">{{ icon('logout') }} Odhlásit se</button></form>
+    {% else %}
+      <a href="/account/login">{{ icon('user') }} Přihlásit se</a><a href="/account/register">Vytvořit účet</a>
+    {% endif %}
+  </div>
 </nav>
 {% endmacro %}
 <div class="account-layout">
 <header class="account-header">
-  <div class="identity"><a class="identity-logo" href="https://freshcrackers.cz/" target="_blank" rel="noopener noreferrer"><img src="/static/brand/fresh-crackers-logo.png?v={{ app_version }}" alt="Fresh Crackers"></a><a class="fresh-wordmark" href="{{ '/news' if request.path.startswith('/news') else '/' }}"><span>Fresh</span> <b>{{ 'News' if request.path.startswith('/news') else 'Chat' }}</b></a></div>
-  {% if g.user %}
+  <div class="identity fc-app-brand"><a class="identity-logo" href="https://freshcrackers.cz/" target="_blank" rel="noopener noreferrer"><img src="/static/brand/fresh-crackers-logo.png?v={{ app_version }}" alt="Fresh Crackers"></a><a class="fresh-wordmark fc-app-wordmark" href="{{ '/news' if request.path.startswith('/news') else '/' }}"><span>Fresh</span> <b>{{ 'News' if request.path.startswith('/news') else 'Chat' }}</b></a></div>
+  {% if g.user or is_news %}
     <div class="account-desktop-nav">{{ navigation() }}</div>
     <div class="account-mobile-nav"><a class="account-back" href="/">Chat</a><details class="account-menu"><summary aria-label="Otevřít navigaci">Menu</summary>{{ navigation() }}</details></div>
   {% endif %}
 </header>
 <main class="account-shell">
+  {% block app_topbar %}{% endblock %}
   <section class="account-card{% if request.path.startswith('/admin') %} account-admin{% endif %}">
   {% if g.user and g.user.role=='admin' and request.path.startswith('/admin') %}<nav class="admin-nav" aria-label="Superadmin"><a href="/admin"{% if request.path=='/admin' %} aria-current="page"{% endif %}>Nástěnka</a><a href="/admin/users"{% if request.path.startswith('/admin/users') %} aria-current="page"{% endif %}>Účty</a><a href="/admin/advisors"{% if request.path.startswith('/admin/advisors') %} aria-current="page"{% endif %}>Připojené weby</a><a href="/admin/apps"{% if request.path.startswith('/admin/apps') %} aria-current="page"{% endif %}>Aplikace</a><a href="/admin/sources"{% if request.path.startswith('/admin/sources') %} aria-current="page"{% endif %}>Vlastní zdroje</a><a href="/admin/news"{% if request.path.startswith("/admin/news") %} aria-current="page"{% endif %}>Fresh News</a><a href="/admin/feedback"{% if request.path.startswith('/admin/feedback') %} aria-current="page"{% endif %}>Zpětná vazba</a></nav>{% endif %}
   {% with notifications=get_flashed_messages(with_categories=true) %}{% for category,message in notifications %}<div class="notice {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}

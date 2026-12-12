@@ -83,7 +83,7 @@ def provision_after_login(uid, fresh_id):
         if saved and saved.get('fresh_user_id')==fresh_id:user=saved
     state=engine_bootstrap(user)
     if state!='linked':
-        flash('Propojení s AI Engine ještě není potvrzené. Zkontroluj Můj účet a zkus propojení znovu.', 'warning')
+        flash('Kreditový účet zatím není dostupný. Stav můžeš zkontrolovat v profilu.', 'warning')
 
 
 @bp.cli.command('migrate-engine-accounts')

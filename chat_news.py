@@ -634,4 +634,4 @@ def article_ai():
 
 @bp.get("/news/article")
 def article():
-    return render_template("news_article.html",ai_enabled=news_ai.enabled())
+    return render_template("news_article.html",ai_enabled=news_ai.enabled(), categories=(preferences(g.user["id"]) if g.user else DEFAULTS)["categories"],view="article",category="")

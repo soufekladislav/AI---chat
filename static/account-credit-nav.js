@@ -10,13 +10,14 @@
       if(!r.ok)throw Error();
       const {credit}=await r.json();
       for(const a of links){
+        const label=a.querySelector("[data-credit-label]")||a;
         a.removeAttribute("target");a.removeAttribute("rel");a.href="/account/profile";
         if(credit?.state==="ready"&&typeof credit.credits==="number"){
-          a.textContent=credit.credits.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" kr. · Dobít";
+          label.textContent=credit.credits.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" kr.  Dobít";
           a.href="https://aiengine.freshcrackers.cz/account/login?next=%2Faccount%23buy-credits";a.target="_blank";a.rel="noopener noreferrer";
-        }else a.textContent=credit?.state==="unlinked"?"Propojit účet":credit?.state==="unavailable"?"Kredit nedostupný":"Kredity";
+        }else label.textContent=credit?.state==="unlinked"?"Propojit účet":credit?.state==="unavailable"?"Kredit nedostupný":"Kredity";
       }
-    }catch{for(const a of links)a.textContent="Kredit nedostupný";}finally{busy=false;}
+    }catch{for(const a of links)(a.querySelector("[data-credit-label]")||a).textContent="Kredit nedostupný";}finally{busy=false;}
   }
   refresh();window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
 })();

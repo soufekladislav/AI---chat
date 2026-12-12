@@ -96,3 +96,21 @@ class AccountDrawerTests(unittest.TestCase):
                 self.assertIn(('"page": "'+page+'"').encode(),response.data)
                 self.assertIn(b"data-account-credit",response.data)
                 self.assertIn(b"data-fresh-feedback",response.data)
+
+    def test_news_categories_in_sidebar_and_shared_toolbar(self):
+        with patch("chat_news.sources",return_value=[]),patch("chat_news._favorite_keys",return_value=set()),patch("chat_news.preferences",return_value={"categories":["Sport","Technologie"],"foreign":True,"regions":""}):
+            response=self.client.get("/news?category=Sport")
+            self.assertEqual(response.status_code,200)
+            self.assertIn(b"app-navigation.css",response.data)
+            self.assertIn(b"news-app-topbar",response.data)
+            self.assertIn(b"fc-app-version",response.data)
+            self.assertIn(b'class="fc-app-category" href="/news?category=Sport" aria-current="page"',response.data)
+            self.assertNotIn(b'aria-label="T\xc3\xa9mata"',response.data)
+            self.assertNotIn(b'fc-app-category" href="/news?category=Kultura"',response.data)
+
+    def test_profile_hides_technical_retry(self):
+        with patch.dict(os.environ,{"FRESH_CHAT_UNIFIED_ACCOUNTS":"true"}),patch("chat_news.preferences",return_value={"categories":[],"foreign":True,"regions":""}),patch("chat_auth.credit_summary",return_value=None):
+            response=self.client.get("/account/profile")
+            self.assertEqual(response.status_code,200)
+            self.assertNotIn(b"/account/engine/retry",response.data)
+            self.assertNotIn(b"news-app-topbar",response.data)

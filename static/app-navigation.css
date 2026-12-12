@@ -1,0 +1,66 @@
+/* Shared first-party navigation. Loaded by React Chat and HTML account/News hosts.
+   Advisor/embedded/local drawer UI intentionally excluded. */
+:root{--app-menu-width:265px;--app-menu-text:#f4f7ed;--app-menu-green:#9ec415;--app-menu-gap:8px;--app-menu-font:Poppins,system-ui,sans-serif;--app-bar-bg:#fafcf7;--app-bar-height:58px}
+.fc-app-brand,.fc-app-nav,.fc-app-account,.fc-app-topbar{font-family:var(--app-menu-font);font-size:13px;line-height:1.5;font-synthesis:none}
+.fc-app-brand{display:flex;align-items:center;gap:10px;min-height:44px;padding:0;margin:0 0 8px;letter-spacing:0}
+.fc-app-brand .fc-app-wordmark,.fc-app-brand strong .fc-app-wordmark{font-size:16px;line-height:1.3;font-weight:700;letter-spacing:0;white-space:nowrap;color:var(--app-menu-text);text-decoration:none}
+.fc-app-brand .fc-app-wordmark span:first-child,.fc-app-news strong span:first-child{color:var(--app-menu-green)}
+.fc-app-brand .fc-app-wordmark b,.fc-app-news strong b{color:var(--app-menu-text);font-weight:inherit}
+.fc-app-brand img{width:42px;height:42px;max-width:42px;flex:0 0 42px;border-radius:50%;padding:6px;border:1px solid #d5e6ae;background:white;object-fit:contain}
+.fc-app-nav{gap:var(--app-menu-gap)}
+.fc-app-install,.account-nav .fc-app-install{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px 8px;border:0;border-radius:9px;background:#e40058;color:white;font:700 13px/1.5 var(--app-menu-font);box-shadow:0 3px 8px #0002}
+.fc-app-install:hover{background:#bd0049}
+.fc-sidebar .fc-app-news,.account-nav .fc-app-news{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #52683b;background:#2d4026;color:var(--app-menu-text);border-radius:8px;font:700 13px/1.5 var(--app-menu-font);text-decoration:none;box-shadow:none}
+.fc-sidebar .fc-app-news strong,.account-nav .fc-app-news strong{font:700 15px/1.5 var(--app-menu-font)}
+.fc-sidebar .fc-app-news:hover,.account-nav .fc-app-news:hover{background:#405830}
+.account-nav .fc-app-news[aria-current=page]{border:1px solid #52683b}
+.fc-app-primary,.account-nav .fc-app-primary{display:flex;align-items:center;gap:10px;padding:10px;border:0;border-radius:8px;background:var(--app-menu-green);color:#182400;font:600 13px/1.5 var(--app-menu-font);text-align:left;text-decoration:none;box-shadow:0 2px 6px #0002;margin:0}
+.fc-nav-symbol{width:19px;height:19px;flex:none;vertical-align:middle}
+.account-nav-scroll{flex:1;min-height:0;overflow:auto}
+.account-nav-scroll .nav-caption{font:400 12px/1.5 var(--app-menu-font);padding:12px 10px 6px}
+.account-nav .account-nav-scroll a{display:flex;align-items:center;gap:8px;font:400 13px/1.5 var(--app-menu-font);padding:9px 10px;margin:0;border-radius:8px;color:var(--app-menu-text)}
+.account-nav .account-nav-scroll a[aria-current=page]{background:#374c26;border-left:3px solid var(--app-menu-green);color:#e2f5b5;font-weight:600}
+.fc-app-account,.account-signout.fc-app-account{border-top:1px solid #46563b;padding:6px 0 max(4px,env(safe-area-inset-bottom));margin-top:auto;flex:none}
+.fc-app-account a,.fc-app-account button,.account-nav .fc-app-account a,.account-nav .fc-app-account button{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:10px;border:0;border-radius:8px;background:transparent;color:var(--app-menu-text);font:400 13px/1.5 var(--app-menu-font);text-align:left;text-decoration:none;margin:0}
+.fc-app-account .fc-credit-link,.account-nav .fc-app-account .account-credit{color:#c6e679}
+.fc-app-account .account-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc-app-account .fc-nav-symbol{width:17px;height:17px}
+.fc-app-account a:hover,.fc-app-account button:hover,.account-nav .fc-app-account a:hover,.account-nav .fc-app-account button:hover{background:#35462e}
+.fc-app-account form{margin:0}
+.account-layout{grid-template-columns:var(--app-menu-width) minmax(0,1fr)}
+.account-header{gap:8px;border-right:1px solid #35442d;padding:16px 12px}
+.account-desktop-nav .fc-app-nav{width:100%}
+.account-header .identity{padding:0}
+.fc-app-topbar{position:relative;display:flex;align-items:center;gap:12px;min-height:var(--app-bar-height);padding:10px 16px;background:var(--app-bar-bg);border-top:4px solid var(--app-menu-green);border-bottom:1px solid #e6ecdf;color:#181818}
+.fc-app-version{position:absolute;left:50%;transform:translateX(-50%);color:#647062;font:400 11px/1.5 var(--app-menu-font);white-space:nowrap;pointer-events:none}
+.fc-app-heading{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600;color:#31460f;min-width:0;white-space:nowrap}
+.fc-app-heading::before{content:"";width:8px;height:8px;border-radius:50%;background:#e40058;flex:none}
+.fc-app-toolbar{margin-left:auto;display:flex;align-items:center;gap:12px}
+.fc-app-tool{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;color:#181818;text-decoration:none}
+.fc-app-tool:hover{background:#e8e8e8;text-decoration:none}
+.fc-app-tool[aria-current=page]{color:#789900}
+.fc-app-tool svg{width:21px;height:21px}
+.account-news-page .account-shell:has(.news-app-topbar){padding-top:0;border-top:0}
+.account-news-page .news-app-topbar{margin-inline:calc(-1 * clamp(18px,4vw,48px));margin-bottom:20px;position:sticky;top:0;z-index:10}
+.account-news-page .account-card{max-width:840px}
+.account-news-page .account-card:has(.fn-article){max-width:1280px}
+@media(max-width:767px){
+ .account-layout{display:block}
+ .account-header{gap:7px;padding:10px 12px}
+ .account-header .fc-app-brand{margin:0;min-height:36px}
+ .account-header .fc-app-brand img{width:36px;height:36px;flex-basis:36px}
+ .account-header .fc-app-wordmark{font-size:14px}
+ .fc-app-topbar{padding:8px 12px;gap:4px;min-height:54px}
+ .fc-app-heading{font-size:14px}
+ .fc-app-toolbar{gap:4px}
+ .fc-app-version{font-size:10px}
+ .account-news-page .news-app-topbar{margin-inline:-15px;margin-bottom:12px}
+ .account-menu .fc-app-nav{max-height:80dvh}
+ .account-menu .account-nav-scroll{max-height:40dvh}
+}
+@media(max-width:420px){.fc-app-topbar .fc-status{display:none}.fc-app-topbar .fc-icon,.fc-app-tool{width:29px;height:30px}.fc-app-topbar .fc-heading{font-size:12px;max-width:34%}.fc-app-version{left:45%}.news-app-topbar .fc-app-version{left:50%}}
+
+/* Match the chat heading and the spacing of the shared sidebar controls. */
+.fc-app-topbar .fc-heading{font-size:16px}.fc-app-brand.fc-brand{margin-bottom:8px}.fc-app-nav .fc-app-install{margin-bottom:4px}.fc-app-topbar .fc-heading{max-width:42%}.fc-app-topbar .fc-status{flex:none}.fc-app-topbar .fc-app-version{font-variant-numeric:tabular-nums}.fc-app-news .fc-nav-symbol{stroke-width:2}.account-nav .fc-app-primary:hover{background:#b4d83f}
+@media(max-width:767px){.fc-app-topbar .fc-heading{font-size:14px}.account-header .fc-app-brand .fc-app-wordmark{font-size:14px}}
+@media(max-width:420px){.fc-app-topbar .fc-heading{font-size:12px;max-width:34%}}
