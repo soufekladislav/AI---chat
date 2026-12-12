@@ -111,3 +111,6 @@
  .account-sidebar .account-desktop-nav{flex:none}
  .account-sidebar .account-nav-scroll{min-height:120px;max-height:40dvh}
 }
+
+@media(min-width:768px){.fc-app-tool.account-menu-toggle,.fc-app-tool.account-menu-close,.account-mobile-topbar{display:none}}
+@media(max-width:767px){.account-sidebar .fc-app-brand .fc-app-wordmark{flex:1}.account-sidebar .account-desktop-nav{width:100%}.news-app-topbar .fc-app-heading-group .account-menu-toggle{width:30px}}

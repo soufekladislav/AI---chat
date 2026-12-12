@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Responsive navigation regression</title>
+<p id="result">running</p><div id="frames"></div>
+<script>
+const result=document.getElementById("result");
+const assert=(condition,message)=>{if(!condition)throw Error(message);};
+const visible=el=>!!el&&el.getClientRects().length>0&&el.ownerDocument.defaultView.getComputedStyle(el).visibility!=="hidden";
+async function check(path,width,height){
+  const f=document.createElement("iframe");f.style.cssText="display:block;border:0;width:"+width+"px;height:"+height+"px";
+  const loaded=new Promise(resolve=>f.onload=resolve);f.src=path;document.getElementById("frames").append(f);await loaded;
+  const d=f.contentDocument,w=f.contentWindow;
+  const sidebar=d.getElementById("account-sidebar"),open=d.querySelector("[data-account-menu-open]"),close=d.querySelector("[data-account-menu-close]"),overlay=d.querySelector("[data-account-menu-overlay]"),main=d.getElementById("account-main");
+  assert(sidebar&&open&&close&&overlay&&main,path+" missing controls");
+  const isMobile=width<=767;
+  assert(visible(sidebar)!==isMobile,path+" initial sidebar "+width);
+  assert(visible(open)===isMobile,path+" opener "+width);
+  assert(!visible(close),path+" close hidden when closed "+width);
+  assert(d.querySelectorAll("#account-sidebar").length===1,"duplicate sidebar");
+  if(path.includes("news")){
+    const top=d.querySelector(".news-app-topbar"),version=top.querySelector(".fc-app-version"),toolbar=top.querySelector(".fc-app-toolbar");
+    assert(visible(top)&&visible(version)&&visible(toolbar),"missing news controls");
+    assert(version.getBoundingClientRect().right<=toolbar.getBoundingClientRect().left+1,"version overlap "+width);
+    if(isMobile)assert(top.querySelector(".fc-app-heading-group").getBoundingClientRect().right<=version.getBoundingClientRect().left+1,"heading overlap "+width);
+    assert(d.querySelector('.fc-app-category[aria-current="page"]').textContent.trim()==="Sport","active category");
+  }else assert(visible(d.querySelector(".account-mobile-topbar"))===isMobile,"profile mobile header "+width);
+  assert(d.documentElement.scrollWidth<=width+1,path+" page overflow "+width);
+  if(isMobile){
+    open.click();assert(visible(sidebar)&&visible(close)&&visible(overlay),"open "+width);
+    assert(main.inert&&open.getAttribute("aria-expanded")==="true","modal state");
+    const box=sidebar.getBoundingClientRect();
+    assert(Math.abs(box.left)<1&&box.right<=width,"left drawer "+width);
+    assert(sidebar.querySelector(".account-signout").getBoundingClientRect().bottom<=height+1,"account footer not reachable "+width);
+    const scroll=sidebar.querySelector(".account-nav-scroll");
+    assert(w.getComputedStyle(scroll).overflowY==="auto","category scroll");
+    close.click();assert(!visible(sidebar)&&!visible(overlay)&&!main.inert,"close "+width);
+    open.click();d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));assert(!visible(sidebar),"Escape close");
+    open.click();overlay.click();assert(!visible(sidebar),"overlay close");
+  }
+  f.remove();
+}
+(async()=>{try{for(const width of [320,390,767,1024]){await check("/news.html",width,640);await check("/profile.html",width,640);}result.textContent="pass";result.dataset.result="pass";}catch(e){result.textContent=e.message;result.dataset.result="fail";}})();
+</script>

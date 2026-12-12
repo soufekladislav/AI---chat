@@ -187,6 +187,8 @@ jobs:
             "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size="$SIZE" --virtual-time-budget=12000 --dump-dom "http://127.0.0.1:18768/tests/history-menu.html$QUERY" >/tmp/history-menu-$mode.html
             grep -q '<p id="result" data-result="pass">' /tmp/history-menu-$mode.html || { grep -o '<p id="result"[^>]*>[^<]*' /tmp/history-menu-$mode.html; exit 1; }
           done
+      - name: Real rendered mobile navigation browser regression
+        run: python tests/mobile-navigation-browser.py
       - name: Real WordPress pilot smoke (mock Engine only)
         run: bash tests/wp-advisor-smoke.sh
       - name: Exercise actual release installer on disposable target
