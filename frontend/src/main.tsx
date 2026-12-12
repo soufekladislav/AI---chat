@@ -16,32 +16,6 @@ const localPanel=Boolean(config.localPage);
 function toMessage(m:StoredMessage):ThreadMessageLike{
   return {id:m.id,role:m.role,content:normalizeChatLinks(m.content,config.advisor?config.brand?.origin:location.origin),createdAt:new Date(m.created_at),metadata:{custom:{requestState:m.request_state||null,attachments:m.meta?.attachments||[],cards:m.meta?.cards||[]}}};
 }
-function Feedback(){
-  const dialog=useRef<HTMLDialogElement>(null);
-  const [category,setCategory]=useState("bug");
-  const [message,setMessage]=useState("");
-  const [result,setResult]=useState("");
-  const [sending,setSending]=useState(false);
-  const feedbackRequest=useRef<{value:string;id:string}|null>(null);
-  async function submit(){
-    if(sending||message.trim().length<5)return;
-    setSending(true);setResult("");
-    try{
-      const value=JSON.stringify({category,message:message.trim()});
-      if(!feedbackRequest.current||feedbackRequest.current.value!==value)feedbackRequest.current={value,id:crypto.randomUUID()};
-      const response=await fetch("/api/feedback",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":config.csrf},body:JSON.stringify({category,message,source_id:feedbackRequest.current.id})});
-      const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Odeslání selhalo.");
-      feedbackRequest.current=null;setMessage("");setResult("Děkujeme. Zpětná vazba byla uložena.");
-    }catch(e){setResult(e instanceof Error?e.message:"Odeslání selhalo.");}finally{setSending(false);}
-  }
-  return <><button type="button" className="fc-feedback-tab" onClick={()=>dialog.current?.showModal()}>Zpětná vazba</button>
-    <dialog ref={dialog} className="fc-feedback-dialog"><form onSubmit={e=>{e.preventDefault();void submit();}}>
-    <div className="fc-feedback-title"><strong>Zpětná vazba</strong><button type="button" className="fc-icon" aria-label="Zavřít" onClick={()=>dialog.current?.close()}><X size={20}/></button></div>
-    <p>Co nefunguje nebo co můžeme zlepšit? Zpráva jde do administrace, nikoli do AI. Historie chatu se neposílá.</p>
-    <label>Typ<select value={category} onChange={e=>setCategory(e.target.value)}><option value="bug">Chyba</option><option value="idea">Nápad / zlepšení</option><option value="other">Ostatní</option></select></label>
-    <label>Zpráva<textarea required minLength={5} maxLength={3000} rows={5} value={message} onChange={e=>setMessage(e.target.value)}/></label>
-    <button className="fc-feedback-submit" type="submit" disabled={sending||message.trim().length<5}>{sending?"Odesílám…":"Odeslat"}</button><p role="status">{result}</p></form></dialog></>;
-}
 type HistoryMenu={thread:Thread;x:number;y:number;trigger:HTMLElement};
 function HistoryRow({thread,selected,disabled,onSelect,onMenu}:{thread:Thread;selected:boolean;disabled:boolean;onSelect:()=>void;onMenu:(menu:HistoryMenu)=>void}){
   const timer=useRef<number|null>(null),start=useRef<{x:number;y:number}|null>(null),held=useRef(false);
@@ -288,9 +262,9 @@ function App(){
   return <><div className={"fc-shell"+(collapsed?" fc-collapsed":"")+(embedded?" fc-embedded":"")+(drawer?" fc-drawer":"")+(config.advisor?" fc-advisor fc-advisor-"+(document.documentElement.dataset.advisorTheme==="dark"?"dark":"light"):"")+(config.guest?" fc-guest":"")}>
     {mobileOpen&&<button type="button" className="fc-overlay" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}/>}
     <aside className={"fc-sidebar"+(mobileOpen?" fc-mobile-open":"")} aria-label="Historie konverzací">
-      <div className="fc-brand"><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":embedded?config.persona.assistant_name:<><span className="fc-wordmark-fresh">Fresh</span> <span>Chat</span></>}</strong><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
+      <div className="fc-brand"><>{!embedded&&!localPanel?<><a className="fc-brand-logo-link" href="https://freshcrackers.cz/" target="_blank" rel="noopener noreferrer"><img className="fc-brand-logo" src="/static/brand/fresh-crackers-logo.png" alt="Fresh Crackers"/></a><strong><a className="fc-wordmark-link" href="/"><span className="fc-wordmark-fresh">Fresh</span> <span>Chat</span></a></strong></>:<><img className="fc-brand-logo" src={config.advisor&&config.brand?.avatar?config.brand.avatar:"/static/brand/fresh-crackers-logo.png"} alt={config.advisor?config.persona.assistant_name:"Fresh Crackers"}/><strong>{config.advisor?"Historie":config.persona.assistant_name}</strong></>}</><button className="fc-icon fc-desktop" aria-label="Sbalit historii" onClick={()=>setCollapsed(true)}><PanelLeftClose size={20}/></button><button className="fc-icon fc-mobile" aria-label="Zavřít historii" onClick={()=>setMobileOpen(false)}><X size={20}/></button></div>
       {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button> </div>}
-      {!embedded&&!localPanel&&<a className="fc-nav fc-news-nav" href="/news"><Newspaper size={19}/> Fresh News</a>}
+      {!embedded&&!localPanel&&<a className="fc-nav fc-news-nav" href="/news"><Newspaper size={19}/><strong><span className="fc-wordmark-fresh">Fresh</span> <span>News</span></strong></a>}
       <button className="fc-nav" disabled={busy||loading} onClick={newChat}><SquarePen size={19}/> Nový chat</button>
       <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
       <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
@@ -303,7 +277,7 @@ function App(){
         <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
         <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
         <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>
-        {!embedded&&!localPanel&&<div className="fc-settings-wrap"><button type="button" className="fc-icon" aria-label="Nastavení" title="Nastavení" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(v=>!v)}><Settings size={21}/></button>{settingsOpen&&<div className="fc-settings-menu" onKeyDown={e=>{if(e.key==="Escape")setSettingsOpen(false);}}><a href="/account/personality">Osobnost</a><a href="/account/memory">Paměť</a></div>}</div>}
+        {!embedded&&!localPanel&&<div className="fc-settings-wrap"><button type="button" className="fc-icon" aria-label="Nastavení" title="Nastavení" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(v=>!v)}><Settings size={21}/></button>{settingsOpen&&<div className="fc-settings-menu" onKeyDown={e=>{if(e.key==="Escape")setSettingsOpen(false);}}><a href="/account/profile">Můj profil</a><a href="/account/personality">Osobnost</a><a href="/account/memory">Paměť</a></div>}</div>}
         <button type="button" className="fc-icon fc-new-chat" aria-label="Nový chat" title="Nový chat" disabled={busy||loading} onClick={newChat}><SquarePen size={21}/></button>
         <ExportMenu id={id} messages={messages} disabled={busy||loading} onError={setError}/>
       </header>
@@ -314,7 +288,7 @@ function App(){
       {loading?<div className="fc-loading" role="status">Načítám konverzaci…</div>:null}
       {config.accessToken&&pendingWork&&<section className="fc-work-proposal" role="status"><strong>{pendingWork.label} – potvrzení</strong><dl>{Object.entries(pendingWork.arguments).map(([k,v])=><div key={k}><dt>{({organization_id:"Firma ID",project_id:"Projekt ID",title:"Název",description:"Popis",due_date:"Termín",task_id:"Úkol ID"} as Record<string,string>)[k]||k}</dt><dd>{v===null?"—":String(v)}</dd></div>)}</dl><button type="button" disabled={workBusy||busy||loading} onClick={()=>void approveWork()}>{workBusy?"Provádím…":"Potvrdit provedení"}</button><button type="button" disabled={workBusy} onClick={()=>setPendingWork(null)}>Teď ne</button></section>}
       <RuntimeThread key={epoch} messages={messages} busy={busy} loading={loading||currentArchived} send={send} error={error} files={files} setFiles={setFiles} download={download} draftKey={config.draftNamespace+":"+(id||"new")}/>
-      {!embedded&&!localPanel&&<Feedback/>}
+
       {unsent&&<section className="fc-recovery" role="status"><strong>Text posledního požadavku</strong><textarea readOnly value={unsent} aria-label="Text posledního požadavku"/><button type="button" onClick={()=>setUnsent("")}>Skrýt</button></section>}
     </main>
     {historyMenu&&<div ref={menuRef} role="menu" aria-label="Možnosti konverzace" className="fc-history-menu" style={{left:Math.max(8,Math.min(historyMenu.x,window.innerWidth-196)),top:Math.max(8,Math.min(historyMenu.y,window.innerHeight-(historyMenu.thread.archived?96:136)))}} onKeyDown={e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const buttons=Array.from(e.currentTarget.querySelectorAll("button"));const i=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[(i+(e.key==="ArrowDown"?1:buttons.length-1))%buttons.length]?.focus();}}}>

@@ -1,0 +1,10 @@
+<div class="account-feedback" data-fresh-feedback data-csrf="{{ feedback_csrf }}">
+  <button type="button" class="account-feedback-tab" data-feedback-open aria-haspopup="dialog" aria-controls="account-feedback-dialog">Zpětná vazba</button>
+  <dialog id="account-feedback-dialog" aria-labelledby="account-feedback-title"><form action="/api/feedback" method="post">
+    <div class="account-feedback-title"><strong id="account-feedback-title">Zpětná vazba</strong><button type="button" data-feedback-close aria-label="Zavřít">×</button></div>
+    <p>Co nefunguje nebo co můžeme zlepšit? Zpráva jde do administrace, nikoli do AI. Historie chatu se neposílá.</p>
+    <label>Typ<select name="category"><option value="bug">Chyba</option><option value="idea">Nápad / zlepšení</option><option value="other">Ostatní</option></select></label>
+    <label>Zpráva<textarea name="message" minlength="5" maxlength="3000" rows="5" required></textarea></label>
+    <button type="submit" class="account-feedback-submit">Odeslat</button><p role="status" aria-live="polite"></p>
+  </form></dialog>
+</div>

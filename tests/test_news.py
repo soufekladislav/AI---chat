@@ -38,3 +38,13 @@ class NewsTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+class NewsImagesTests(unittest.TestCase):
+    def test_media_thumbnail_and_enclosure(self):
+        raw=b'<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title>A</title><link>https://example.com/a</link><media:thumbnail url="https://images.example.com/a.jpg"/></item><item><title>B</title><link>https://example.com/b</link><enclosure type="image/jpeg" url="/b.jpg"/></item></channel></rss>'
+        rows=news.parse_feed(raw,"https://example.com/rss")
+        self.assertEqual(rows[0]["image"],"https://images.example.com/a.jpg")
+        self.assertEqual(rows[1]["image"],"https://example.com/b.jpg")
+    def test_invalid_image_ignored(self):
+        raw=b'<rss><channel><item><title>A</title><link>https://example.com/a</link><enclosure type="image/jpeg" url="http://127.0.0.1/a.jpg"/></item></channel></rss>'
+        self.assertNotIn("image",news.parse_feed(raw,"https://example.com/rss")[0])

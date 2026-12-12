@@ -148,7 +148,32 @@ def parse_feed(raw, base):
         except (ValueError, UnicodeError):
             continue
         if title and link:
-            items.append({"title": title, "url": link, "date": date})
+            item = {"title": title, "url": link, "date": date}
+            # Only URLs provided by the approved feed; no page scraping,
+            # downloading, proxying or persistent image storage.
+            for child in node.iter():
+                tag = local_tag(child)
+                namespace = child.tag.rsplit("}", 1)[0].lstrip("{") if "}" in child.tag else ""
+                mime = (child.get("type") or "").lower()
+                candidate = ""
+                if namespace.rstrip("/") == "http://search.yahoo.com/mrss" and (
+                        tag == "thumbnail" or tag == "content" and (mime.startswith("image/") or child.get("medium") == "image")):
+                    candidate = child.get("url") or ""
+                elif tag == "enclosure" and mime.startswith("image/"):
+                    candidate = child.get("url") or ""
+                elif tag == "link" and child.get("rel") == "enclosure" and mime.startswith("image/"):
+                    candidate = child.get("href") or ""
+                elif tag == "image":
+                    candidate = child.get("url") or child.get("href") or (child.text or "").strip()
+                    if not candidate:
+                        candidate = next(((x.text or "").strip() for x in child if local_tag(x) == "url"), "")
+                if candidate:
+                    try:
+                        item["image"] = url(urljoin(base, candidate))
+                        break
+                    except (ValueError, UnicodeError):
+                        pass
+            items.append(item)
     return items
 
 

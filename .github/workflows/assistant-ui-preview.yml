@@ -7,6 +7,11 @@ on:
       - 'static/account-drawer.js'
       - 'static/pwa.js'
       - 'static/account.css'
+      - 'static/news*.js'
+      - 'static/news.css'
+      - 'static/account-credit-nav.js'
+      - 'static/account-feedback-v11.*'
+      - 'chat_news.py'
       - 'static/service-worker.js'
       - 'static/manifest.webmanifest'
       - 'static/brand/**'
@@ -50,6 +55,11 @@ on:
       - 'static/account-drawer.js'
       - 'static/pwa.js'
       - 'static/account.css'
+      - 'static/news*.js'
+      - 'static/news.css'
+      - 'static/account-credit-nav.js'
+      - 'static/account-feedback-v11.*'
+      - 'chat_news.py'
       - 'static/service-worker.js'
       - 'static/manifest.webmanifest'
       - 'static/brand/**'
@@ -132,6 +142,10 @@ jobs:
           python -m pip install -r requirements.txt
           python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_advisor.py chat_dialogue.py chat_search.py chat_attachments.py chat_pdf_worker.py chat_office_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
           python scripts/build-brand.py
+          node --check static/news.js
+          node --check static/news-article.js
+          node --check static/account-credit-nav.js
+          node --check static/account-feedback-v11.js
           node --check static/pwa.js
           node --check static/service-worker.js
           node --experimental-strip-types --test tests/pwa-browser.test.mjs tests/chat-links.test.mjs tests/advisor-navigation.test.mjs tests/embed-session.test.mjs
