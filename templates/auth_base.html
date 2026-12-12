@@ -24,8 +24,7 @@
   <a href="/account/profile"{% if request.path=='/account/profile' %} aria-current="page"{% endif %}>{% include "settings_icon.html" %} Můj profil</a>
   <a href="/account/personality"{% if request.path=='/account/personality' %} aria-current="page"{% endif %}>Osobnost</a>
   <a href="/account/memory"{% if request.path=='/account/memory' %} aria-current="page"{% endif %}>Paměť</a>
-  {% if g.user.role=='admin' %}<span class="nav-caption">Správa aplikace</span><a href="/admin"{% if request.path.startswith('/admin') %} aria-current="page"{% endif %}>Superadmin</a>{% endif %}
-  </div><div class="account-signout"><a href="/account/profile" class="account-name">{{ g.user.display_name or g.user.email }}</a><a href="/account/profile" data-account-credit class="account-credit">Kredity</a>{% if g.user.role=="admin" %}<a href="/admin">Superadmin</a>{% endif %}<form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">Odhlásit se</button></form></div>
+  </div><div class="account-signout"><a href="/account/profile" class="account-name">{{ g.user.display_name or g.user.email }}</a><a href="/account/profile" data-account-credit class="account-credit">Kredity</a>{% if g.user.role=="admin" %}<a href="/admin"{% if request.path.startswith("/admin") %} aria-current="page"{% endif %}>Superadmin</a>{% endif %}<form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">Odhlásit se</button></form></div>
 </nav>
 {% endmacro %}
 <div class="account-layout">
@@ -48,6 +47,6 @@
 {% if g.user %}
 {% set feedback_csrf=csrf_token() %}{% include 'shared_feedback.html' %}
 {% endif %}
-{% if g.user %}<script defer src="/static/account-credit-nav.js?v={{ app_version }}"></script>{% else %}<a class="guest-chat-launcher" href="/account/login">Fresh Chat</a>{% endif %}
+{% if g.user %}<script defer src="/static/account-credit-nav.js?v={{ app_version }}"></script>{% else %}<a class="guest-chat-launcher" href="{{ '/account/register' if request.path=='/account/login' else '/account/login' }}"><img src="/static/brand/icon-192.png" alt="">Fresh Chat</a>{% endif %}
 {% if account_drawer %}<script id="fresh-account-drawer-config" type="application/json">{{ account_drawer|tojson }}</script><script src="/static/fresh-chat-connector.js?v={{ account_drawer.version }}"></script><script src="/static/account-drawer.js?v={{ account_drawer.version }}"></script>{% endif %}
 </body></html>

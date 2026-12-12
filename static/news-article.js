@@ -11,12 +11,13 @@
     frame.src=u.href;reader.hidden=false;
     const back=document.getElementById("fn-back");
     if(typeof info.back==="string"&&/^\/news(?:\?|$)/.test(info.back))back.href=info.back;
-    try{const previous=new URL(document.referrer);if(previous.origin===location.origin&&previous.pathname==="/news")back.addEventListener("click",e=>{e.preventDefault();history.back();});}catch{}
+    // Use the explicit feed URL: embedded navigation can add browser history entries.
     history.replaceState(null,"",location.pathname);
   }catch{status.textContent="Odkaz na původní článek není dostupný. Vrať se do feedu.";return;}
-  if(info.click)link.addEventListener("click",()=>fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:info.click})}).catch(()=>{}));
+  // One publisher opening attempt per reader entry (not a verified external page view).
+  if(info.click)fetch("/api/news/click",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({token:info.click})}).catch(()=>{});
   if(root.dataset.ai!=="1"||root.dataset.auth!=="1"||typeof info.token!=="string"||!info.token)return;
-  document.getElementById("fn-article-ai").hidden=false;
+  const aiPanel=document.getElementById("fn-article-ai");aiPanel.hidden=false;if(info.ask)aiPanel.open=true;
   const translate=document.getElementById("fn-translate"),ask=document.getElementById("fn-ask"),output=document.getElementById("fn-ai-output"),state=document.getElementById("fn-ai-status"),q=document.getElementById("fn-question");
   translate.hidden=!info.article;
   async function run(kind){

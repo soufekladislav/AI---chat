@@ -80,7 +80,7 @@
       }
     });
     fav.dataset.favorite=item.media;fav.setAttribute("aria-pressed",String(!!favorites.get(item.media)));
-    actions.append(fav,save,button("Zeptat se",async()=>{location.href=logged?articleHref:"/account/register";}),button("Sdílet",async ()=>{
+    actions.append(fav,save,button("Zeptat se",async()=>{location.href=logged?"/news/article#"+encodeURIComponent(JSON.stringify({url:address,token:item.article_token,click:item.click_token,article:item.article_allowed,title:item.title_cs||item.title,source:item.source,back:location.pathname+location.search,ask:true})):"/account/register";}),button("Sdílet",async ()=>{
       if(navigator.share){try{await navigator.share({title:item.title,url:address});}catch(e){if(e.name!=="AbortError")throw e;}}
       else if(navigator.clipboard){await navigator.clipboard.writeText(address);window.alert("Odkaz zkopírován.");}
       else window.prompt("Zkopíruj odkaz:",address);
