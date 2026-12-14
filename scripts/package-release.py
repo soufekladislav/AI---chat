@@ -13,6 +13,11 @@ def build(out):
         names.extend(str(p.relative_to(ROOT)) for p in (ROOT/folder).rglob("*") if p.is_file())
     for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest"):
         if name not in names or not (ROOT/name).stat().st_size:raise RuntimeError("Frontend not built")
+    for stem,ext in (("entry","js"),("style","css")):
+        stable=ROOT/f"static/fresh-chat-ui/{stem}.{ext}"
+        versioned=ROOT/f"static/fresh-chat-ui/{stem}-{version}.{ext}"
+        if not versioned.is_file() or sha(stable)!=sha(versioned):raise RuntimeError("Standalone frontend version mismatch")
+    if "fc-notice-bell" not in (ROOT/f"static/fresh-chat-ui/entry-{version}.js").read_text() or "fc-notice-nav" in (ROOT/f"static/fresh-chat-ui/entry-{version}.js").read_text():raise RuntimeError("Standalone notification navigation is outdated")
     manifest={"version":version,"files":{name:sha(ROOT/name) for name in sorted(set(names))}}
     out.mkdir(parents=True,exist_ok=True)
     path=out/"fresh-chat.zip"

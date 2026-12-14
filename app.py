@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.3"
+APP_VERSION = "0.6.26.4"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -241,7 +241,7 @@ def index():
     if persona is None:
         return redirect(url_for("personality_settings"))
     assets = BASE_DIR / "static" / "fresh-chat-ui"
-    if not all((assets / name).is_file() for name in ("entry.js", "style.css")):
+    if not all((assets / name).is_file() for name in (f"entry-{APP_VERSION}.js", f"style-{APP_VERSION}.css")):
         return "Frontend Fresh Chat není sestaven. Nasaď kompletní ověřené main.",503
     return render_template(
         "assistant.html",
@@ -455,7 +455,7 @@ def readiness():
     try:
         import chat_migrations
         chat_migrations.check()
-        for name in ("entry.js","style.css"):
+        for name in ("entry.js","style.css",f"entry-{APP_VERSION}.js",f"style-{APP_VERSION}.css"):
             path=BASE_DIR/"static"/"fresh-chat-ui"/name
             if not path.is_file() or not path.stat().st_size:raise RuntimeError("Frontend missing")
         return jsonify(ok=True,service="fresh-ai-chat",version=APP_VERSION)

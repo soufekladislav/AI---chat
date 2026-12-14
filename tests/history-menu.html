@@ -4,9 +4,11 @@
 const advisor=new URLSearchParams(location.search).has("advisor"), archived=[{id:"c",title:"Archiv C",archived:true}],active=[{id:"a",title:"Aktivní A",archived:false},{id:"b",title:"Aktivní B",archived:false}],opened=[],changed=[],removed=[];
 const persona={assistant_name:"Fresh",avatar_key:"partak",greeting:"Ahoj"};
 const config={persona,advisor,brand:advisor?{name:"Pája",claim:"Test",color:"#9ec415",theme:"dark",origin:location.origin}:undefined,mode:advisor?"drawer":undefined,csrf:"test",draftNamespace:"history-fixture",displayName:"Test",version:"0.6.0",showModelMeta:false};
+if(!advisor){const css=document.createElement("link");css.rel="stylesheet";css.href="../static/app-navigation.css";document.head.append(css);}
 const node=document.createElement("script");node.id="fresh-chat-config";node.type="application/json";node.textContent=JSON.stringify(config);document.body.append(node);
 const reply=(path,method="GET",body=null)=>{
  const url=new URL(path,location.origin);
+ if(url.pathname==="/api/notices/count")return {unread:3};
  if(url.pathname==="/api/status")return {ok:true,engine_ok:true,authorization_verified:true};
  if(url.pathname==="/api/context")return {ok:true};
  if(url.pathname==="/api/conversations")return {ok:true,conversations:[...(url.searchParams.get("archived")==="1"?archived:active)]};
@@ -20,7 +22,7 @@ window.fetch=async(path,init={})=>new Response(JSON.stringify(reply(typeof path=
 window.FreshAdvisorRpc=async(_op,data)=>reply(data.path,data.method,data.body);
 window.prompt=()=>"Nový název B";window.confirm=()=>true;
 window.addEventListener("error",event=>{document.querySelector("#result").textContent=event.message;document.querySelector("#result").dataset.result="fail";});
-</script><script type="module" src="../static/fresh-chat-ui/entry.js"></script>
+</script><script defer src="../static/notifications.js"></script><script type="module" src="../static/fresh-chat-ui/entry.js"></script>
 <script>
 const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms)),assert=(ok,message)=>{if(!ok)throw Error(message);};
 async function wait(fn,message){for(let i=0;i<100;i++){const value=fn();if(value)return value;await sleep(25);}throw Error(message);}
@@ -29,6 +31,17 @@ const action=name=>[...document.querySelectorAll(".fc-history-menu button")].fin
 function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:100}));}
 async function run(){
  await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
+ if(!advisor){
+   const bell=$(".fc-header .fc-notice-bell");
+   assert(bell&&bell.getAttribute("href")==="/account/notifications","standalone bell missing");
+   assert(bell.getClientRects().length&&bell.querySelector("svg"),"bell not visible");
+   assert(!$(".fc-sidebar .fc-nav[href='/account/notifications']"),"old primary notice button");
+   assert($(".fc-account-controls .fc-account-notifications"),"profile notice link missing");
+   await wait(()=>bell.querySelector("[data-notice-count]").textContent==="3"&&!bell.querySelector("[data-notice-count]").hidden,"unread count not on bell");
+   const r=bell.getBoundingClientRect();assert(r.left>=0&&r.right<=innerWidth+1&&r.width>=28,"bell outside viewport");
+ }else{
+   assert(!$(".fc-notice-bell"),"private notice bell leaked into Advisor");
+ }
  if(advisor){
    assert($(".fc-advisor-composer-footer")&&!$(".fc-viewport .fc-footer"),"Advisor composer must be outside scroll viewport");
    const main=$(".fc-main"),viewport=$(".fc-viewport"),footer=$(".fc-advisor-composer-footer");
