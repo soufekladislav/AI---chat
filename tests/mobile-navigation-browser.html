@@ -18,6 +18,10 @@ async function check(path,width,height){
   if(path.includes("news")){
     const top=d.querySelector(".news-app-topbar"),version=top.querySelector(".fc-app-version"),toolbar=top.querySelector(".fc-app-toolbar");
     assert(visible(top)&&visible(version)&&visible(toolbar),"missing news controls");
+    const bell=toolbar.querySelector(".fc-notice-bell");
+    assert(visible(bell)&&bell.getAttribute("href")==="/account/notifications","missing notification bell "+width);
+    assert(!sidebar.querySelector(".fc-notice-nav"),"primary sidebar notice button "+width);
+    assert(sidebar.querySelector(".account-signout a[href='/account/notifications']"),"missing profile notice link "+width);
     assert(version.getBoundingClientRect().right<=toolbar.getBoundingClientRect().left+1,"version overlap "+width);
     if(isMobile)assert(top.querySelector(".fc-app-heading-group").getBoundingClientRect().right<=version.getBoundingClientRect().left+1,"heading overlap "+width);
     assert(d.querySelector('.fc-app-category[aria-current="page"]').textContent.trim()==="Sport","active category");

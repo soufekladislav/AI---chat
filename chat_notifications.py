@@ -86,7 +86,13 @@ def listing():
     unread=store.fetchone("SELECT COUNT(*) AS n FROM chat_notices WHERE user_id=%s AND read_at IS NULL",(uid,))["n"]
     pref=store.fetchone("SELECT news_enabled FROM chat_notice_preferences WHERE user_id=%s",(uid,))
     cfg=push_config()
-    return jsonify(items=rows,unread=unread,news_enabled=bool(pref and pref["news_enabled"]),push_key=cfg[2] if cfg else None)
+    sh=token_hash(session["browser_session"]) if session.get("browser_session") else ""
+    subs=store.fetchone("""SELECT COUNT(*) AS n,COALESCE(SUM(s.session_hash=%s),0) AS current_count
+                           FROM chat_push_subscriptions s JOIN chat_browser_sessions b ON b.token_hash=s.session_hash
+                           WHERE s.user_id=%s AND b.expires_at>UTC_TIMESTAMP()""",(sh,uid))
+    news_enabled=bool(pref and pref["news_enabled"])
+    return jsonify(items=rows,unread=unread,news_enabled=news_enabled,enabled=news_enabled or bool(subs["n"]),
+                   browser_registered=bool(subs["current_count"]),push_key=cfg[2] if cfg else None)
 
 @bp.get("/api/notices/count")
 @login_required
@@ -115,10 +121,18 @@ def mark_read():
 def preferences():
     data=request.get_json(silent=True)
     if not isinstance(data,dict):abort(400)
-    if not isinstance(data.get("news_enabled"),bool):abort(400)
+    enabled=data.get("enabled",data.get("news_enabled"))
+    if not isinstance(enabled,bool):abort(400)
+    uid=g.user["id"]
     with store.transaction() as cur:
+        # Serialize with subscribe; opt-out removes all existing device queues
+        # through foreign keys, not the user's saved inbox.
+        cur.execute("SELECT id FROM chat_users WHERE id=%s AND is_active=1 FOR UPDATE",(uid,))
+        if not cur.fetchone():abort(403)
         cur.execute("""INSERT INTO chat_notice_preferences(user_id,news_enabled) VALUES(%s,%s)
-                       ON DUPLICATE KEY UPDATE news_enabled=VALUES(news_enabled)""",(g.user["id"],int(data["news_enabled"])))
+                       ON DUPLICATE KEY UPDATE news_enabled=VALUES(news_enabled)""",(uid,int(enabled)))
+        if "enabled" in data and not enabled:
+            cur.execute("DELETE FROM chat_push_subscriptions WHERE user_id=%s",(uid,))
     return jsonify(ok=True)
 
 @bp.post("/api/notices/subscribe")

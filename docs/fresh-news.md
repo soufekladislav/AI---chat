@@ -41,3 +41,6 @@ Jedno skutečné levé menu pro desktop i mobil/PWA, bez duplicitního popup men
 
 ## 0.6.26.2 – vyvážený feed a WP obrázky
 Pro mě: deterministické střídání skupin vydavatelů podle domény a témat, nejvýše 6 načtených feedů na požadavek; jedno místo na vydavatele v kole. Další kolo až po průchodu všemi vydavateli. Více RSS stejné domény rotuje. Oblíbený zdroj se upřednostní v rámci tématu. Přeskočení známých vyčerpaných stránek využívá stávající dočasnou RAM cache; příchozí novinky mohou změnit průběh stránkování, klient odstraňuje duplicitní URL. Nejde o ideologické hodnocení ani seskupení podle skutečného vlastníka médií. Ostatní pohledy zůstávají chronologické. RSS obrázky: přednost má explicitní media/enclosure, fallback HTML img v content:encoded, content, description nebo summary. Bez scraping, proxy či uložení obrázku; chybí-li v RSS, zůstane placeholder. Překlady nezměněny.
+
+## 0.6.26.3
+Zvonek v horní liště Chat a News s nepřečteným počtem; běžný odkaz pod profilem a v nastavení. Jeden přepínač pro oznámení a denní News. Vypnutí ruší push odběry celého účtu a denní souhrn, schránka zůstává dostupná. Prohlížeč musí povolit systémový push; pokud chybí souhlas, zobrazí se pouze potřebná akce. Stávající odběry a nastavení zachovány při aktualizaci. Bez změny DB schématu, RSS, AI nebo překladů. Doručení již odeslaného push nelze vzít zpět.
