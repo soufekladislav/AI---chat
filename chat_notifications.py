@@ -50,8 +50,10 @@ def push_config():
     subject=os.getenv("CHAT_PUSH_VAPID_SUBJECT","").strip()
     if not path or not re.fullmatch(r"mailto:[^@\s]+@[^@\s]+",subject):return None
     try:
-        p=Path(path).resolve()
-        if not p.is_absolute() or p.stat().st_mode & 0o077:return None
+        p=Path(path)
+        if not p.is_absolute():return None
+        p=p.resolve()
+        if p.is_relative_to(Path(__file__).resolve().parent) or p.stat().st_mode & 0o077:return None
         key=serialization.load_pem_private_key(p.read_bytes(),password=None)
         if not isinstance(key,ec.EllipticCurvePrivateKey) or not isinstance(key.curve,ec.SECP256R1):return None
         raw=key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
@@ -96,7 +98,8 @@ def count():
 @login_required
 @csrf_required
 def mark_read():
-    data=request.get_json(silent=True) or {}
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):abort(400)
     nid=data.get("id")
     with store.transaction() as cur:
         if data.get("all") is True:
@@ -110,7 +113,8 @@ def mark_read():
 @login_required
 @csrf_required
 def preferences():
-    data=request.get_json(silent=True) or {}
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):abort(400)
     if not isinstance(data.get("news_enabled"),bool):abort(400)
     with store.transaction() as cur:
         cur.execute("""INSERT INTO chat_notice_preferences(user_id,news_enabled) VALUES(%s,%s)
@@ -132,17 +136,22 @@ def subscribe():
         if not cur.fetchone():abort(403)
         cur.execute("SELECT COUNT(*) AS n FROM chat_push_subscriptions WHERE user_id=%s AND endpoint_hash<>%s",(uid,eh))
         if cur.fetchone()["n"]>=10:abort(429)
-        # Explicit registration of a device after logging in; never expose tokens.
-        # Remove previous queue for the endpoint before switching identities.
-        cur.execute("DELETE FROM chat_push_subscriptions WHERE endpoint_hash=%s",(eh,))
-        cur.execute("INSERT INTO chat_push_subscriptions(user_id,session_hash,endpoint_hash,subscription_json) VALUES(%s,%s,%s,%s)",(uid,sh,eh,json.dumps(sub)))
+        # Idempotent registration on the same session preserves pending notices.
+        cur.execute("SELECT id,user_id,session_hash FROM chat_push_subscriptions WHERE endpoint_hash=%s FOR UPDATE",(eh,))
+        old=cur.fetchone()
+        if old and int(old["user_id"])==int(uid) and old["session_hash"]==sh:
+            cur.execute("UPDATE chat_push_subscriptions SET subscription_json=%s WHERE id=%s",(json.dumps(sub),old["id"]))
+        else:
+            if old:cur.execute("DELETE FROM chat_push_subscriptions WHERE id=%s",(old["id"],))
+            cur.execute("INSERT INTO chat_push_subscriptions(user_id,session_hash,endpoint_hash,subscription_json) VALUES(%s,%s,%s,%s)",(uid,sh,eh,json.dumps(sub)))
     return jsonify(ok=True)
 
 @bp.post("/api/notices/unsubscribe")
 @login_required
 @csrf_required
 def unsubscribe():
-    data=request.get_json(silent=True) or {}
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):abort(400)
     endpoint=data.get("endpoint")
     if not isinstance(endpoint,str) or len(endpoint)>2500:abort(400)
     with store.transaction() as cur:
@@ -249,20 +258,28 @@ def news_digest(limit):
                             AND (p.last_news_date IS NULL OR p.last_news_date<%s) ORDER BY p.user_id LIMIT %s""",(today,limit))
     all_sources=news.sources()
     n=0
+    checked={}
     for r in rows:
         uid=r["user_id"]
         chosen=news.select_sources(all_sources,news.preferences(uid),"Pro mě",set())
-        # Bounded by six sources for this first digest check. Reuse RAM cache across recipients.
-        addresses=[x["feed_url"] for x in chosen[:6]]
-        loaded=news.feed_batch(addresses)
-        fresh=False
-        for items,ok in loaded.values():
-            if not ok:continue
-            for item in items:
-                try:
-                    if datetime.fromisoformat(item["date"]).astimezone(ZoneInfo("Europe/Prague")).date()==today:fresh=True;break
-                except (ValueError,TypeError):pass
-            if fresh:break
+        addresses=list(dict.fromkeys(x["feed_url"] for x in chosen))
+        fresh=any(checked.get(a) is True for a in addresses)
+        pending=[a for a in addresses if a not in checked]
+        while pending and not fresh and len(checked)<60:
+            chunk=pending[:min(6,60-len(checked))]
+            pending=pending[len(chunk):]
+            loaded=news.feed_batch(chunk)
+            for address in chunk:
+                items,ok=loaded.get(address,([],False))
+                checked[address]=None if not ok else False
+                if ok:
+                    for item in items:
+                        try:
+                            if datetime.fromisoformat(item["date"]).astimezone(ZoneInfo("Europe/Prague")).date()==today:
+                                checked[address]=True;fresh=True;break
+                        except (ValueError,TypeError):pass
+        # A partial network failure or the run's source cap is not a negative result.
+        if not fresh and any(checked.get(a) is None for a in addresses):continue
         with store.transaction() as cur:
             cur.execute("UPDATE chat_notice_preferences SET last_news_date=%s WHERE user_id=%s AND news_enabled=1 AND (last_news_date IS NULL OR last_news_date<%s)",(today,uid,today))
             if cur.rowcount and fresh:

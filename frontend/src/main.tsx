@@ -275,7 +275,7 @@ function App(){
     </aside>
     <main className="fc-main">
       <header className={"fc-header"+(!embedded&&!localPanel?" fc-app-topbar":"")}>
-        <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/></button>
+        <button type="button" className="fc-icon fc-menu" aria-label="Otevřít historii" onClick={()=>{setCollapsed(false);setMobileOpen(true);}}><Menu size={23}/>{!embedded&&!localPanel&&<span data-notice-count className="fc-menu-notice" hidden/>}</button>
         <span className="fc-heading">{config.persona.assistant_name}{config.advisor&&config.brand?.claim&&<small className="fc-advisor-claim">{config.brand.claim}</small>}</span>
         {!embedded&&!localPanel&&<span className="fc-app-version" aria-label={"Verze Fresh Chatu "+config.version}>v{config.version}</span>}
         <span className="fc-status"><i data-status={status}/>{config.advisor?(status==="offline"?"Nedostupný":"AI poradce"):status==="online"?"Engine připojen":status==="unverified"?"Klíč neověřen":status==="offline"?"Engine nedostupný":"Kontrola Engine"}</span>

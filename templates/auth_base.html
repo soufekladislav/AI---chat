@@ -17,7 +17,7 @@
 {% from 'navigation_icons.html' import icon %}
 {% set is_news=request.path.startswith('/news') %}
 {% set has_navigation=g.user or is_news %}
-{% macro mobile_menu_button() %}<button type="button" class="fc-app-tool account-menu-toggle" data-account-menu-open aria-label="Otevřít menu" aria-controls="account-sidebar" aria-expanded="false">{{ icon('menu') }}</button>{% endmacro %}
+{% macro mobile_menu_button() %}<button type="button" class="fc-app-tool account-menu-toggle" data-account-menu-open aria-label="Otevřít menu" aria-controls="account-sidebar" aria-expanded="false">{{ icon('menu') }}{% if g.user %}<span data-notice-count class="fc-menu-notice" hidden></span>{% endif %}</button>{% endmacro %}
 <body class="{{ 'account-authenticated' if g.user or is_news else 'account-public' }}{% if is_news %} account-news-page{% endif %}">
 {% macro navigation() %}
 <nav class="account-nav fc-app-nav" aria-label="Hlavní navigace">

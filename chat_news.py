@@ -339,7 +339,30 @@ def balanced_page(rows,page,favorites):
         if round_no>=len(feeds)*30:continue
         row=feeds[round_no%len(feeds)]
         chunk.append((row,round_no//len(feeds)))
-    return chunk,round_no,True
+    has_more=page+1<pages*max(len(feeds)*30 for _,feeds in groups)
+    return chunk,round_no,has_more
+
+
+def next_balanced_page(rows,page,favorites,loaded):
+    groups=balanced_publishers(rows,favorites)
+    if not groups:return None
+    pages=(len(groups)+PAGE_SIZE-1)//PAGE_SIZE
+    bound=pages*max(len(feeds)*30 for _,feeds in groups)
+    now=time.monotonic()
+    with _lock:
+        known={k:v[1] for k,v in _cache.items() if v[0]>now}
+    known.update(loaded)
+    for candidate in range(page+1,bound):
+        round_no,slot=divmod(candidate,pages)
+        for _,feeds in groups[slot*PAGE_SIZE:(slot+1)*PAGE_SIZE]:
+            if round_no>=len(feeds)*30:continue
+            row=feeds[round_no%len(feeds)]
+            offset=round_no//len(feeds)
+            if row["feed_url"] not in known:return candidate
+            items,ok=known[row["feed_url"]]
+            if ok and offset<len(items):return candidate
+            # Failed feeds may recover on a later refresh; don't loop over 30 empty pages.
+    return None
 
 
 def _favorite_keys(uid):
@@ -431,8 +454,9 @@ def feed():
                               article_allowed=bool(row["article_allowed"]), article_token=_article_signer().dumps([row["id"],item["url"]]),
                               click_token=_click_signer().dumps(row["id"])))
     if not balanced:items.sort(key=lambda i: i["date"], reverse=True)
+    next_page=next_balanced_page(rows,page,favorites,loaded) if balanced else (page+1 if has_more else None)
     news_ai.translate_titles(items)
-    return jsonify(items=items, unavailable=unavailable, more=has_more, sources=len(chunk))
+    return jsonify(items=items, unavailable=unavailable, more=next_page is not None, next_page=next_page, sources=len(chunk))
 
 
 @bp.post("/account/news/preferences")

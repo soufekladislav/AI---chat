@@ -67,3 +67,13 @@ Nasadit nejprve Engine 0.8.17 (vynucuje seznam povolených nástrojů současné
 
 ## 0.6.18
 Superadmin má dvě oddělené stránky: Připojené weby = konektory a funkce Fresh Advisoru; Aplikace = konektory a funkce pracovních aplikací. Staré odkazy ?tab=tools/advisor jsou přesměrovány. Beze změn databáze nebo párování.
+
+## 0.6.26.2 – relace a oznámení
+Standardní plný deploy s DB zálohou, pip install a aditivní migrací upgrade-0.6.26.2.sql. Python 3.11. Relace 30 dní s prodloužením nejvýše denně v DB; odhlášení zneplatní serverový token a navázané push odběry. Existující permanentní cookie v původní platnosti 12 h se převede při použití. Zachovat CHAT_SESSION_SECRET a HTTPS. Interní oznámení fungují bez další konfigurace. Pro push vytvořit jednou stálý privátní klíč mimo aplikační složku, např.:
+
+```bash
+cd /home2/lauhannq/chat.freshcrackers.cz
+PY=/home2/lauhannq/virtualenv/chat.freshcrackers.cz/3.11/bin/python
+"$PY" -m flask --app app notices generate-key /home2/lauhannq/fresh-chat-vapid.pem
+```
+V existující .env doplnit CHAT_PUSH_VAPID_KEY_FILE=/home2/lauhannq/fresh-chat-vapid.pem a CHAT_PUSH_VAPID_SUBJECT=mailto:skutecny-kontakt@vase-domena.cz (použij reálnou provozní adresu). Klíč nepřepisovat, nezveřejňovat; 0600. Restart Passenger. Cron (stávající mechanismus EXON, bez trvalého procesu): každých 5 min `cd /home2/lauhannq/chat.freshcrackers.cz && /home2/lauhannq/virtualenv/chat.freshcrackers.cz/3.11/bin/python -m flask --app app notices deliver --limit 20`, denní upozornění např. 07:17 a 11:17 `... -m flask --app app notices news-digest --limit 50` (čas v zóně cronu ověřit). News jen opt-in, aktuální český kalendářní den, max 60 různých feedů za běh, max jedno oznámení na uživatele/den. V aplikaci povolit odběr na každém zařízení. Push payload je obecný bez soukromého textu; klik otevře centrum oznámení. Doručení závisí na prohlížeči/OS, iOS vyžaduje instalaci na plochu. Selhání push se neztrácí z interní schránky; nejasný pokus se automaticky neopakuje. Kontrola: 30denní cookie, zneplatnění po logout, admin broadcast, dvě zařízení, povolení/zakázání, skutečný push při zavřené PWA, denní News, mobilní menu. CI používá testovací databázi, reálné doručení nutno ověřit produkčně.

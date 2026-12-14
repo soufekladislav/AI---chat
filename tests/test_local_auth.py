@@ -12,6 +12,7 @@ PASSWORD="strong-test-password"
 class LocalAuthTests(unittest.TestCase):
     def setUp(self):
         self.client=chat.app.test_client()
+        p=patch('chat_store.create_browser_session',return_value='test-session-token');p.start();self.addCleanup(p.stop)
         with self.client.session_transaction() as s:s["csrf"]="test-csrf"
         self.form={"csrf":"test-csrf","email":EMAIL,"password":PASSWORD,"password_confirm":PASSWORD,"privacy":"1"}
 
