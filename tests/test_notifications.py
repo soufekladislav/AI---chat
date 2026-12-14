@@ -62,6 +62,30 @@ class NoticeTests(unittest.TestCase):
                 self.assertEqual(args["headers"]["content-encoding"],"aes128gcm")
                 self.assertNotIn(b"Fresh Chat",args["data"])
                 self.assertTrue(args["headers"].get("authorization"))
+    def test_account_opt_out_removes_all_subscriptions_and_keeps_inbox(self):
+        with patch("chat_store.user_by_id",return_value=USER),patch("chat_store.transaction") as txn:
+            cur=txn.return_value.__enter__.return_value
+            cur.fetchone.return_value={"id":1}
+            r=self.client.post("/api/notices/preferences",json={"enabled":False},headers={"X-CSRF-Token":"test"})
+            self.assertEqual(r.status_code,200)
+            self.assertIn("INSERT INTO chat_notice_preferences",cur.execute.call_args_list[1].args[0])
+            self.assertEqual(cur.execute.call_args_list[1].args[1],(1,0))
+            self.assertEqual(cur.execute.call_args.args,("DELETE FROM chat_push_subscriptions WHERE user_id=%s",(1,)))
+            self.assertFalse(any("DELETE FROM chat_notices " in call.args[0] for call in cur.execute.call_args_list))
+    def test_old_subscriptions_still_count_as_enabled(self):
+        with patch("chat_store.user_by_id",return_value=USER),patch("chat_store.fetchall",return_value=[]),patch("chat_store.fetchone",side_effect=[{"n":0},{"news_enabled":0},{"n":1,"current_count":0}]),patch("chat_notifications.push_config",return_value=None):
+            data=self.client.get("/api/notices").json
+            self.assertTrue(data["enabled"])
+            self.assertFalse(data["news_enabled"])
+            self.assertFalse(data["browser_registered"])
+    def test_single_checkbox_and_read_all(self):
+        with patch("chat_store.user_by_id",return_value=USER):
+            page=self.client.get("/account/notifications")
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'type="checkbox" id="fc-push-toggle"',page.data)
+            self.assertIn(b'id="fc-notices-read"',page.data)
+            self.assertNotIn(b'id="fc-news-notice"',page.data)
+            self.assertNotIn(b'class="fc-notice-nav"',page.data)
     def test_notice_dedupe(self):
         cur=MagicMock()
         cur.rowcount=0

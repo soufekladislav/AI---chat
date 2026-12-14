@@ -51,15 +51,16 @@ async function enroll(){
 async function refresh(force=false){
   if(refreshing||(!force&&(document.hidden||changing)))return;
   refreshing=true;
+  if(root){toggle.disabled=true;read.disabled=true;permission.disabled=true;}
   try{
     if(root){
       const d=await api("");state=d;updateCount(d.unread);render(d.items||[]);renderSettings();status.textContent="";
     }else{const d=await api("/count");updateCount(d.unread);}
   }catch(e){if(status)status.textContent=e.message;}
-  finally{refreshing=false;}
+  finally{refreshing=false;if(root&&state){renderSettings();permission.disabled=false;}}
 }
 async function change(enable,onlyPermission=false){
-  if(changing||!state)return;
+  if(changing||refreshing||!state)return;
   changing=true;toggle.disabled=true;read.disabled=true;permission.disabled=true;
   let error="";
   try{
@@ -77,7 +78,7 @@ async function change(enable,onlyPermission=false){
   finally{changing=false;permission.disabled=false;await refresh(true);if(error)status.textContent=error;}
 }
 if(root){
-  read.addEventListener("click",async()=>{if(changing)return;changing=true;read.disabled=true;toggle.disabled=true;try{await api("/read",{all:true});}catch(e){status.textContent=e.message;}finally{changing=false;await refresh(true);}});
+  read.addEventListener("click",async()=>{if(changing||refreshing)return;changing=true;read.disabled=true;toggle.disabled=true;let error="";try{await api("/read",{all:true});}catch(e){error=e.message;}finally{changing=false;await refresh(true);if(error)status.textContent=error;}});
   toggle.addEventListener("change",()=>void change(toggle.checked));
   permission.addEventListener("click",()=>void change(true,true));
 }
