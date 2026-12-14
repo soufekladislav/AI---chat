@@ -115,6 +115,19 @@
 @media(min-width:768px){.fc-app-tool.account-menu-toggle,.fc-app-tool.account-menu-close,.account-mobile-topbar{display:none}}
 @media(max-width:767px){.account-sidebar .fc-app-brand .fc-app-wordmark{flex:1}.account-sidebar .account-desktop-nav{width:100%}.news-app-topbar .fc-app-heading-group .account-menu-toggle{width:30px}}
 
-.fc-notice-nav{display:flex;align-items:center;gap:8px}.fc-notice-nav [data-notice-count]{background:#e40058;color:white;border-radius:20px;padding:1px 6px;font-size:11px;margin-left:auto}.fc-notice-nav [data-notice-count][hidden]{display:none}.fc-notice-item{margin:12px 0}.fc-notice-unread{border-left:3px solid #9ec415}.fc-notice-item p{white-space:pre-wrap;overflow-wrap:anywhere}.fc-notice-item button{margin-left:12px}
+.fc-notice-item{margin:12px 0}.fc-notice-unread{border-left:3px solid #9ec415}.fc-notice-item p{white-space:pre-wrap;overflow-wrap:anywhere}
 
-.fc-menu,.account-menu-toggle{position:relative}.fc-menu-notice{position:absolute;top:-2px;right:-2px;background:#e40058;color:#fff;font-size:9px;min-width:14px;min-height:14px;line-height:14px;border-radius:20px;text-align:center;padding:0 2px}.fc-menu-notice[hidden]{display:none}
+
+
+/* Shared bell: no primary sidebar button; unread counter stays on the icon. */
+.fc-notice-bell{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;color:inherit;text-decoration:none}
+.fc-notice-bell [data-notice-count]{position:absolute;top:-2px;right:-2px;background:#e40058;color:white;border-radius:20px;min-width:15px;height:15px;line-height:15px;text-align:center;padding:0 3px;font-size:9px}
+.fc-notice-bell [data-notice-count][hidden],#fc-push-permission[hidden],#fc-push-status[hidden]{display:none}
+.fc-notice-permission{background:none;border:0;color:#31460f;text-decoration:underline;padding:0;cursor:pointer;font:inherit}
+@media(max-width:767px){
+ .account-news-page .news-app-topbar{grid-template-columns:minmax(0,1fr) auto auto}
+ .news-app-topbar .fc-app-version{justify-self:end}
+ .news-app-topbar .fc-app-toolbar{gap:1px}
+ .fn-article-header .fc-notice-bell{display:none}
+}
+@media(max-width:360px){.news-app-topbar .fc-app-tool:not(.account-menu-toggle){width:27px}.fc-header.fc-app-topbar .fc-notice-bell{width:29px}}

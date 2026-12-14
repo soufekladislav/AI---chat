@@ -17,14 +17,14 @@
 {% from 'navigation_icons.html' import icon %}
 {% set is_news=request.path.startswith('/news') %}
 {% set has_navigation=g.user or is_news %}
-{% macro mobile_menu_button() %}<button type="button" class="fc-app-tool account-menu-toggle" data-account-menu-open aria-label="Otevřít menu" aria-controls="account-sidebar" aria-expanded="false">{{ icon('menu') }}{% if g.user %}<span data-notice-count class="fc-menu-notice" hidden></span>{% endif %}</button>{% endmacro %}
+{% macro mobile_menu_button() %}<button type="button" class="fc-app-tool account-menu-toggle" data-account-menu-open aria-label="Otevřít menu" aria-controls="account-sidebar" aria-expanded="false">{{ icon('menu') }}</button>{% endmacro %}
 <body class="{{ 'account-authenticated' if g.user or is_news else 'account-public' }}{% if is_news %} account-news-page{% endif %}">
+{% macro notice_bell() %}{% if g.user %}<a class="fc-app-tool fc-notice-bell" href="/account/notifications" title="Oznámení" aria-label="Oznámení">{{ icon('bell') }}<span data-notice-count hidden></span></a>{% endif %}{% endmacro %}
 {% macro navigation() %}
 <nav class="account-nav fc-app-nav" aria-label="Hlavní navigace">
   <button type="button" class="account-install fc-app-install" data-fc-install hidden>{{ icon('download') }} Nainstalovat aplikaci</button>
   <a class="account-news-link fc-app-news" href="/news"{% if is_news %} aria-current="page"{% endif %}>{{ icon('news') }}<strong><span>Fresh</span> <b>News</b></strong></a>
   <a class="account-chat-link fc-app-primary" href="/">{{ icon('chat') }} Zpět do chatu</a>
-  {% if g.user %}<a class="fc-notice-nav" href="/account/notifications">{{ icon('bell') }} Oznámení <span data-notice-count hidden></span></a>{% endif %}
   <div class="account-nav-scroll">
   {% if is_news %}
     <span class="nav-caption">Témata</span>
@@ -40,6 +40,7 @@
   <div class="account-signout fc-app-account">
     {% if g.user %}
       <a href="/account/profile" class="account-name">{{ icon('user') }}<span>{{ g.user.display_name or g.user.email }}</span></a>
+      <a href="/account/notifications"{% if request.path=='/account/notifications' %} aria-current="page"{% endif %}>{{ icon('bell') }} Oznámení</a>
       <a href="/account/profile" data-account-credit class="account-credit">{{ icon('wallet') }}<span data-credit-label>Kredity</span></a>
       {% if g.user.role=="admin" %}<a href="/admin"{% if request.path.startswith("/admin") %} aria-current="page"{% endif %}>{{ icon('shield') }} Superadmin</a>{% endif %}
       <form action="/account/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link-button" type="submit">{{ icon('logout') }} Odhlásit se</button></form>
@@ -58,7 +59,7 @@
 </header>
 {% if has_navigation %}<button type="button" class="account-menu-overlay" data-account-menu-overlay aria-label="Zavřít menu" tabindex="-1" hidden></button>{% endif %}
 <main class="account-shell" id="account-main">
-  {% block app_topbar %}{% if has_navigation %}<header class="fc-app-topbar account-mobile-topbar">{{ mobile_menu_button() }}<a class="account-mobile-heading" href="{{ '/news' if is_news else '/' }}">{{ 'Fresh News' if is_news else 'Fresh Chat' }}</a></header>{% endif %}{% endblock %}
+  {% block app_topbar %}{% if has_navigation %}<header class="fc-app-topbar account-mobile-topbar">{{ mobile_menu_button() }}<a class="account-mobile-heading" href="{{ '/news' if is_news else '/' }}">{{ 'Fresh News' if is_news else 'Fresh Chat' }}</a><div class="fc-app-toolbar">{{ notice_bell() }}</div></header>{% endif %}{% endblock %}
   <section class="account-card{% if request.path.startswith('/admin') %} account-admin{% endif %}">
   {% if g.user and g.user.role=='admin' and request.path.startswith('/admin') %}<nav class="admin-nav" aria-label="Superadmin"><a href="/admin"{% if request.path=='/admin' %} aria-current="page"{% endif %}>Nástěnka</a><a href="/admin/users"{% if request.path.startswith('/admin/users') %} aria-current="page"{% endif %}>Účty</a><a href="/admin/advisors"{% if request.path.startswith('/admin/advisors') %} aria-current="page"{% endif %}>Připojené weby</a><a href="/admin/apps"{% if request.path.startswith('/admin/apps') %} aria-current="page"{% endif %}>Aplikace</a><a href="/admin/sources"{% if request.path.startswith('/admin/sources') %} aria-current="page"{% endif %}>Vlastní zdroje</a><a href="/admin/news"{% if request.path.startswith("/admin/news") %} aria-current="page"{% endif %}>Fresh News</a><a href="/admin/notifications"{% if request.path.startswith('/admin/notifications') %} aria-current="page"{% endif %}>Oznámení</a><a href="/admin/feedback"{% if request.path.startswith('/admin/feedback') %} aria-current="page"{% endif %}>Zpětná vazba</a></nav>{% endif %}
   {% with notifications=get_flashed_messages(with_categories=true) %}{% for category,message in notifications %}<div class="notice {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}

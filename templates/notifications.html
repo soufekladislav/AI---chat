@@ -2,12 +2,11 @@
 <h1>Oznámení</h1>
 <div id="fc-notices" data-csrf="{{ csrf_token() }}">
 <div class="softbox">
-<h2>Nastavení oznámení</h2>
-<p>Oznámení aplikace najdeš vždy zde. Na tomto zařízení můžeš povolit systémová oznámení i při zavřené aplikaci.</p>
-<button type="button" class="secondary" id="fc-push-toggle" disabled>Povolit oznámení na zařízení</button>
-<p id="fc-push-status" role="status" class="hint">Kontroluji dostupnost…</p>
-<label class="check"><input type="checkbox" id="fc-news-notice" disabled> Denní upozornění na nové zprávy podle mých preferencí</label>
+<label class="check"><input type="checkbox" id="fc-push-toggle" disabled> Zapnout oznámení</label>
+<p class="hint">Upozornění na novinky Fresh Chatu a denní přehled Fresh News.</p>
+<p id="fc-push-status" role="status" class="hint" hidden></p>
+<button type="button" class="fc-notice-permission" id="fc-push-permission" hidden>Povolit v prohlížeči</button>
 </div>
-<button type="button" class="secondary" id="fc-notices-read">Označit všechna jako přečtená</button>
+<button type="button" class="secondary" id="fc-notices-read" disabled>Označit vše jako přečtené</button>
 <p id="fc-notices-status" role="status"></p><div id="fc-notices-list"></div>
 </div>{% endblock %}
