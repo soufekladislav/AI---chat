@@ -21,7 +21,7 @@
     {% for item in saved %}<article class="fn-item"><small>{{ item.source_name }}</small><a class="fn-title" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url }}</a><button type="button" class="fn-action" data-remove="{{ item.url }}">Odebrat</button></article>{% else %}<p>Zatím nemáš žádné uložené články.</p>{% endfor %}
   {% else %}
     <div id="fn-list" aria-live="polite"></div><p id="fn-status" role="status">Načítám aktuální zdroje…</p>
-    <div class="fn-pagination"><button id="fn-reload" type="button" class="fn-action">Obnovit</button><button id="fn-more" type="button" class="fn-action" hidden>Další média</button></div>
+    <div class="fn-pagination"><button id="fn-reload" type="button" class="fn-action">Obnovit</button><button id="fn-more" type="button" class="fn-action" hidden>Další zprávy</button></div>
   {% endif %}
   <p class="fn-caption">Články se otevírají přímo na webu vydavatele. Fresh News zůstává otevřené. Obsah feedů se nearchivuje.</p>
 </div>

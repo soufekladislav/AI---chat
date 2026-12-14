@@ -48,3 +48,21 @@ class NewsImagesTests(unittest.TestCase):
     def test_invalid_image_ignored(self):
         raw=b'<rss><channel><item><title>A</title><link>https://example.com/a</link><enclosure type="image/jpeg" url="http://127.0.0.1/a.jpg"/></item></channel></rss>'
         self.assertNotIn("image",news.parse_feed(raw,"https://example.com/rss")[0])
+
+class NewsBalancedTests(unittest.TestCase):
+    def test_publisher_rounds_and_category_diversity(self):
+        rows=[{"id":i,"website":f"https://media{i}.cz","category":"Sport" if i<7 else "Věda"} for i in range(10)]
+        rows.append(dict(rows[0],id=99,category="Věda"))
+        first,_,_=news.balanced_page(rows,0,set())
+        second,_,_=news.balanced_page(rows,1,set())
+        self.assertEqual(len(first),6)
+        self.assertEqual(len(second),4)
+        self.assertEqual(len({news.media_key(r) for r,_ in first+second}),10)
+        self.assertEqual(len({r["category"] for r,_ in first}),2)
+        third,_,_=news.balanced_page(rows,2,set())
+        self.assertTrue(any(offset==1 for _,offset in third))
+    def test_wordpress_html_images(self):
+        raw=b'<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item><title>A</title><link>https://example.com/story/</link><content:encoded><![CDATA[<img width="1" height="1" src="https://example.com/pixel.png"><img src="data:image/gif;base64,abc" data-src="/wp-content/photo.jpg">]]></content:encoded></item><item><title>B</title><link>https://example.com/b</link><description><![CDATA[<img src="https://example.com/b.jpg">]]></description></item></channel></rss>'
+        rows=news.parse_feed(raw,"https://example.com/feed")
+        self.assertEqual(rows[0]["image"],"https://example.com/wp-content/photo.jpg")
+        self.assertEqual(rows[1]["image"],"https://example.com/b.jpg")
