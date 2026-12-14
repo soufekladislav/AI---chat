@@ -24,6 +24,7 @@
   <button type="button" class="account-install fc-app-install" data-fc-install hidden>{{ icon('download') }} Nainstalovat aplikaci</button>
   <a class="account-news-link fc-app-news" href="/news"{% if is_news %} aria-current="page"{% endif %}>{{ icon('news') }}<strong><span>Fresh</span> <b>News</b></strong></a>
   <a class="account-chat-link fc-app-primary" href="/">{{ icon('chat') }} Zpět do chatu</a>
+  {% if g.user %}<a class="fc-notice-nav" href="/account/notifications">{{ icon('bell') }} Oznámení <span data-notice-count hidden></span></a>{% endif %}
   <div class="account-nav-scroll">
   {% if is_news %}
     <span class="nav-caption">Témata</span>
@@ -59,7 +60,7 @@
 <main class="account-shell" id="account-main">
   {% block app_topbar %}{% if has_navigation %}<header class="fc-app-topbar account-mobile-topbar">{{ mobile_menu_button() }}<a class="account-mobile-heading" href="{{ '/news' if is_news else '/' }}">{{ 'Fresh News' if is_news else 'Fresh Chat' }}</a></header>{% endif %}{% endblock %}
   <section class="account-card{% if request.path.startswith('/admin') %} account-admin{% endif %}">
-  {% if g.user and g.user.role=='admin' and request.path.startswith('/admin') %}<nav class="admin-nav" aria-label="Superadmin"><a href="/admin"{% if request.path=='/admin' %} aria-current="page"{% endif %}>Nástěnka</a><a href="/admin/users"{% if request.path.startswith('/admin/users') %} aria-current="page"{% endif %}>Účty</a><a href="/admin/advisors"{% if request.path.startswith('/admin/advisors') %} aria-current="page"{% endif %}>Připojené weby</a><a href="/admin/apps"{% if request.path.startswith('/admin/apps') %} aria-current="page"{% endif %}>Aplikace</a><a href="/admin/sources"{% if request.path.startswith('/admin/sources') %} aria-current="page"{% endif %}>Vlastní zdroje</a><a href="/admin/news"{% if request.path.startswith("/admin/news") %} aria-current="page"{% endif %}>Fresh News</a><a href="/admin/feedback"{% if request.path.startswith('/admin/feedback') %} aria-current="page"{% endif %}>Zpětná vazba</a></nav>{% endif %}
+  {% if g.user and g.user.role=='admin' and request.path.startswith('/admin') %}<nav class="admin-nav" aria-label="Superadmin"><a href="/admin"{% if request.path=='/admin' %} aria-current="page"{% endif %}>Nástěnka</a><a href="/admin/users"{% if request.path.startswith('/admin/users') %} aria-current="page"{% endif %}>Účty</a><a href="/admin/advisors"{% if request.path.startswith('/admin/advisors') %} aria-current="page"{% endif %}>Připojené weby</a><a href="/admin/apps"{% if request.path.startswith('/admin/apps') %} aria-current="page"{% endif %}>Aplikace</a><a href="/admin/sources"{% if request.path.startswith('/admin/sources') %} aria-current="page"{% endif %}>Vlastní zdroje</a><a href="/admin/news"{% if request.path.startswith("/admin/news") %} aria-current="page"{% endif %}>Fresh News</a><a href="/admin/notifications"{% if request.path.startswith('/admin/notifications') %} aria-current="page"{% endif %}>Oznámení</a><a href="/admin/feedback"{% if request.path.startswith('/admin/feedback') %} aria-current="page"{% endif %}>Zpětná vazba</a></nav>{% endif %}
   {% with notifications=get_flashed_messages(with_categories=true) %}{% for category,message in notifications %}<div class="notice {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
   {% block content %}{% endblock %}
   </section>
@@ -70,6 +71,6 @@
 {% set feedback_csrf=csrf_token() %}{% include 'shared_feedback.html' %}
 {% endif %}
 {% if has_navigation %}<script defer src="/static/account-navigation.js?v={{ app_version }}"></script>{% endif %}
-{% if g.user %}<script defer src="/static/account-credit-nav.js?v={{ app_version }}"></script>{% else %}<a class="guest-chat-launcher" href="{{ '/account/register' if request.path=='/account/login' else '/account/login' }}"><img src="/static/brand/icon-192.png" alt="">Fresh Chat</a>{% endif %}
+{% if g.user %}<script defer src="/static/notifications.js?v={{ app_version }}"></script><script defer src="/static/account-credit-nav.js?v={{ app_version }}"></script>{% else %}<a class="guest-chat-launcher" href="{{ '/account/register' if request.path=='/account/login' else '/account/login' }}"><img src="/static/brand/icon-192.png" alt="">Fresh Chat</a>{% endif %}
 {% if account_drawer %}<script id="fresh-account-drawer-config" type="application/json">{{ account_drawer|tojson }}</script><script src="/static/fresh-chat-connector.js?v={{ account_drawer.version }}"></script><script src="/static/account-drawer.js?v={{ account_drawer.version }}"></script>{% endif %}
 </body></html>

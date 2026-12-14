@@ -160,6 +160,8 @@ def helpers():
 @bp.before_app_request
 def load_user():
     g.user=None
+    if request.path.startswith('/static/') or request.path in ('/health','/ready','/service-worker.js','/manifest.webmanifest','/app.webmanifest'):
+        return
     uid=session.get('chat_user_id')
     if uid:
         try: g.user=store.user_by_id(int(uid))
@@ -652,6 +654,7 @@ def admin_user(user_id):
                 with store.transaction() as cur:
                     cur.execute('''UPDATE chat_users SET display_name=%s,role=%s,is_active=%s WHERE id=%s''',
                                 (name,role,active,user_id))
+                    if not active:cur.execute("DELETE FROM chat_browser_sessions WHERE user_id=%s",(user_id,))
                 return redirect(url_for('account.admin_user',user_id=user_id))
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
     usage=engine_usage()

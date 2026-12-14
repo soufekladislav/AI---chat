@@ -114,3 +114,5 @@
 
 @media(min-width:768px){.fc-app-tool.account-menu-toggle,.fc-app-tool.account-menu-close,.account-mobile-topbar{display:none}}
 @media(max-width:767px){.account-sidebar .fc-app-brand .fc-app-wordmark{flex:1}.account-sidebar .account-desktop-nav{width:100%}.news-app-topbar .fc-app-heading-group .account-menu-toggle{width:30px}}
+
+.fc-notice-nav{display:flex;align-items:center;gap:8px}.fc-notice-nav [data-notice-count]{background:#e40058;color:white;border-radius:20px;padding:1px 6px;font-size:11px;margin-left:auto}.fc-notice-nav [data-notice-count][hidden]{display:none}.fc-notice-item{margin:12px 0}.fc-notice-unread{border-left:3px solid #9ec415}.fc-notice-item p{white-space:pre-wrap;overflow-wrap:anywhere}.fc-notice-item button{margin-left:12px}
