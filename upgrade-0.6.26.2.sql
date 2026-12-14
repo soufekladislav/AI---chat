@@ -26,13 +26,15 @@ CREATE TABLE IF NOT EXISTS chat_notices (
 CREATE TABLE IF NOT EXISTS chat_push_subscriptions (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
  user_id BIGINT UNSIGNED NOT NULL,
+ session_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  endpoint_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  subscription_json TEXT NOT NULL,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(id),
  UNIQUE KEY uq_push_endpoint(endpoint_hash),
  KEY ix_push_user(user_id),
- CONSTRAINT fk_push_user FOREIGN KEY(user_id) REFERENCES chat_users(id) ON DELETE CASCADE
+ CONSTRAINT fk_push_user FOREIGN KEY(user_id) REFERENCES chat_users(id) ON DELETE CASCADE,
+ CONSTRAINT fk_push_session FOREIGN KEY(session_hash) REFERENCES chat_browser_sessions(token_hash) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS chat_notice_preferences (
