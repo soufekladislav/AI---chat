@@ -160,11 +160,42 @@ def helpers():
 @bp.before_app_request
 def load_user():
     g.user=None
+    if request.path.startswith('/static/') or request.path in ('/health','/ready','/service-worker.js','/manifest.webmanifest','/app.webmanifest'):
+        return
     uid=session.get('chat_user_id')
     if uid:
         try: g.user=store.user_by_id(int(uid))
-        except Exception: current_app.logger.exception('Could not load Chat account')
-        if not g.user: session.pop('chat_user_id',None)
+        except Exception:
+            # Temporary DB failures must not destroy a valid login.
+            current_app.logger.warning('Could not load Chat account')
+            abort(503)
+        if not g.user: session.clear()
+        elif g.user.get('role')=='embedded':
+            g.user=None
+            session.clear()
+        elif session.get('browser_session'):
+            try:
+                valid=store.browser_session_valid(int(uid),session['browser_session'])
+            except Exception:
+                current_app.logger.warning('Could not verify Chat browser session')
+                abort(503)
+            if not valid:
+                g.user=None
+                session.clear()
+        elif session.permanent:
+            # Existing authenticated cookies transition once into revocable sessions.
+            # Do not silently extend an old cookie beyond its original 12-hour age.
+            serializer=current_app.session_interface.get_signing_serializer(current_app)
+            try:
+                old=serializer.loads(request.cookies.get(current_app.config['SESSION_COOKIE_NAME'],'') or '',max_age=43200)
+            except Exception:
+                old={}
+            if old.get('chat_user_id')!=uid:
+                g.user=None
+                session.clear()
+            else:
+                try:session['browser_session']=store.create_browser_session(int(uid))
+                except Exception:abort(503)
 
 
 def login_required(fn):
@@ -207,17 +238,22 @@ def _accept_remote(remote):
         _pending_remote(remote)
         return redirect(url_for('account.confirm'))
     store.update_identity(old['id'],remote)
-    session.clear(); session['chat_user_id']=int(old['id']); session.permanent=True
-    token()
+    _start_browser_session(old['id'])
     provision_after_login(old['id'],int(remote['user_id']))
     return redirect('/')
 
 
-def _local_session(uid):
+def _start_browser_session(uid):
+    session_id=store.create_browser_session(int(uid))
     session.clear()
     session['chat_user_id']=int(uid)
+    session['browser_session']=session_id
     session.permanent=True
     token()
+
+
+def _local_session(uid):
+    _start_browser_session(uid)
     return redirect('/')
 
 
@@ -392,8 +428,7 @@ def confirm():
             if int(remote.get('user_id',0))!=uid or not remote.get('verified'):
                 raise ValueError('Centrální účet není ověřený.')
             local_id=store.create_user(remote)
-            session.clear(); session['chat_user_id']=int(local_id); session.permanent=True
-            token()
+            _start_browser_session(local_id)
             provision_after_login(local_id,int(remote['user_id']))
             return redirect('/account/personality')
         except Exception:
@@ -406,6 +441,8 @@ def confirm():
 @login_required
 @csrf_required
 def logout():
+    if session.get('browser_session'):
+        store.revoke_browser_session(g.user['id'],session['browser_session'])
     session.clear()
     return redirect(url_for('account.login'))
 
@@ -617,6 +654,7 @@ def admin_user(user_id):
                 with store.transaction() as cur:
                     cur.execute('''UPDATE chat_users SET display_name=%s,role=%s,is_active=%s WHERE id=%s''',
                                 (name,role,active,user_id))
+                    if not active:cur.execute("DELETE FROM chat_browser_sessions WHERE user_id=%s",(user_id,))
                 return redirect(url_for('account.admin_user',user_id=user_id))
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
     usage=engine_usage()

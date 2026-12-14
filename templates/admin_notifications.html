@@ -1,0 +1,13 @@
+{% extends 'auth_base.html' %}{% block title %}Oznámení · Superadmin{% endblock %}{% block content %}
+<h1>Oznámení uživatelům</h1><p class="intro">Oznámení se uloží do centra uživatele. Systémový push doručí plánovaná úloha na povolená zařízení.</p>
+<p class="hint">Web Push: {{ 'klíč připraven' if push_ready else 'není nakonfigurován' }}. Konfigurace klíče není potvrzením funkčního doručování.</p>
+<form method="post" class="softbox" onsubmit="return confirm('Odeslat oznámení vybraným příjemcům?')">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="event" value="{{ event }}">
+<label>Titulek<input name="title" maxlength="160" required></label>
+<label>Text<textarea name="body" maxlength="1000" rows="4" required></textarea></label>
+<label>Typ<select name="kind"><option value="system">Systémové / nová funkce</option><option value="personal">Osobní zpráva</option></select></label>
+<label>Příjemce<select name="recipient"><option value="all">Všichni aktivní uživatelé</option>{% for u in users %}<option value="{{ u.id }}">{{ u.display_name or u.email }}</option>{% endfor %}</select></label>
+<label>Odkaz v aplikaci<select name="target"><option value="/">Fresh Chat</option><option value="/news">Fresh News</option><option value="/account/profile">Můj profil</option><option value="/account/notifications">Oznámení</option><option value="/install">Instalace</option></select></label>
+<button class="primary" type="submit">Odeslat oznámení</button></form>
+<h2>Stav doručení</h2>{% for row in stats %}<p>{{ row.state }}: {{ row.n }}</p>{% else %}<p>Žádné push úlohy.</p>{% endfor %}
+{% endblock %}

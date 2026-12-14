@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
+from html.parser import HTMLParser
+from collections import deque
 from urllib.parse import urlsplit, urljoin
 from defusedxml import ElementTree
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session
@@ -124,6 +126,23 @@ def parse_date(value):
         return ""
 
 
+class FeedImageParser(HTMLParser):
+    """Extract only image URLs from supplied RSS HTML; never fetch article pages."""
+    def __init__(self, base):
+        super().__init__(convert_charrefs=True)
+        self.base=base
+        self.image=None
+    def handle_starttag(self, tag, attrs):
+        if tag.lower()!="img" or self.image:return
+        a=dict(attrs)
+        # Exclude tiny tracking pixels; lazy-loaded WP images commonly use data-src.
+        if a.get("width") in ("0","1") or a.get("height") in ("0","1"):return
+        for candidate in (a.get("data-src"),a.get("data-lazy-src"),a.get("src")):
+            if not candidate:continue
+            try:self.image=url(urljoin(self.base,candidate));return
+            except (ValueError,UnicodeError):pass
+
+
 def parse_feed(raw, base):
     root = ElementTree.fromstring(raw)
     if local_tag(root) not in ("rss", "feed", "rdf"):
@@ -173,6 +192,18 @@ def parse_feed(raw, base):
                         break
                     except (ValueError, UnicodeError):
                         pass
+            if not item.get("image"):
+                # Standard WordPress RSS puts HTML into CDATA content:encoded or description.
+                for field in ("encoded","content","description","summary"):
+                    for child in node:
+                        if local_tag(child)!=field:continue
+                        parser=FeedImageParser(link)
+                        try:parser.feed((child.text or "")[:262144])
+                        except (ValueError,UnicodeError):continue
+                        if parser.image:
+                            item["image"]=parser.image
+                            break
+                    if item.get("image"):break
             items.append(item)
     return items
 
@@ -269,6 +300,71 @@ def select_sources(rows, prefs, category, favorites, favorite_only=False):
     return out
 
 
+def balanced_publishers(rows,favorites):
+    """Group by publisher domain; alternate categories within each publisher.
+    First pass across categories, favorite as a tie-break only, never by volume.
+    """
+    publishers={}
+    for row in rows:
+        publishers.setdefault(media_key(row),[]).append(row)
+    buckets={}
+    for key,feeds in publishers.items():
+        categories={}
+        for row in feeds:categories.setdefault(row["category"],deque()).append(row)
+        ordered=[]
+        while categories:
+            for category in list(categories):
+                ordered.append(categories[category].popleft())
+                if not categories[category]:del categories[category]
+        buckets.setdefault(ordered[0]["category"],[]).append((key,ordered))
+    for group in buckets.values():group.sort(key=lambda pair:(pair[0] not in favorites,pair[0]))
+    out=[]
+    while buckets:
+        for category in list(buckets):
+            out.append(buckets[category].pop(0))
+            if not buckets[category]:del buckets[category]
+    return out
+
+
+def balanced_page(rows,page,favorites):
+    # One feed per publisher per round; all publishers receive a turn before
+    # a publisher repeats. A publisher with several feeds rotates between them.
+    groups=balanced_publishers(rows,favorites)
+    if not groups:return [],0,False
+    pages=(len(groups)+PAGE_SIZE-1)//PAGE_SIZE
+    round_no,slot=divmod(page,pages)
+    if round_no>=max(len(feeds)*30 for _,feeds in groups):return [],0,False
+    chunk=[]
+    for _,feeds in groups[slot*PAGE_SIZE:(slot+1)*PAGE_SIZE]:
+        if round_no>=len(feeds)*30:continue
+        row=feeds[round_no%len(feeds)]
+        chunk.append((row,round_no//len(feeds)))
+    has_more=page+1<pages*max(len(feeds)*30 for _,feeds in groups)
+    return chunk,round_no,has_more
+
+
+def next_balanced_page(rows,page,favorites,loaded):
+    groups=balanced_publishers(rows,favorites)
+    if not groups:return None
+    pages=(len(groups)+PAGE_SIZE-1)//PAGE_SIZE
+    bound=pages*max(len(feeds)*30 for _,feeds in groups)
+    now=time.monotonic()
+    with _lock:
+        known={k:v[1] for k,v in _cache.items() if v[0]>now}
+    known.update(loaded)
+    for candidate in range(page+1,bound):
+        round_no,slot=divmod(candidate,pages)
+        for _,feeds in groups[slot*PAGE_SIZE:(slot+1)*PAGE_SIZE]:
+            if round_no>=len(feeds)*30:continue
+            row=feeds[round_no%len(feeds)]
+            offset=round_no//len(feeds)
+            if row["feed_url"] not in known:return candidate
+            items,ok=known[row["feed_url"]]
+            if ok and offset<len(items):return candidate
+            # Failed feeds may recover on a later refresh; don't loop over 30 empty pages.
+    return None
+
+
 def _favorite_keys(uid):
     return {r["media_key"] for r in store.fetchall("SELECT media_key FROM chat_news_favorites WHERE user_id=%s", (uid,))}
 
@@ -330,13 +426,25 @@ def feed():
         rows = [r for r in rows if media_key(r) == request.args["media"]]
     # At most six sources per request and three network workers per process.
     start = page * PAGE_SIZE
-    chunk = rows[start:start+PAGE_SIZE]
+    balanced=category=="Pro mě" and not favorite_only
+    if balanced:
+        selections,round_no,has_more=balanced_page(rows,page,favorites)
+        chunk=[row for row,_ in selections]
+        offsets={row["id"]:offset for row,offset in selections}
+    else:
+        chunk=rows[start:start+PAGE_SIZE]
+        has_more=start+PAGE_SIZE<len(rows)
     items, unavailable, seen = [], 0, set()
     loaded = feed_batch([row["feed_url"] for row in chunk])
     for row in chunk:
         news, ok = loaded.get(row["feed_url"], ([], None))
         if ok is not True:
             unavailable += 1
+        if balanced:
+            # Sort within this publisher, not globally by publishing volume.
+            news=sorted(news,key=lambda item:item["date"],reverse=True)
+            index=offsets[row["id"]]
+            news=news[index:index+1]
         for item in news:
             if item["url"] in seen:
                 continue
@@ -345,9 +453,10 @@ def feed():
                               country=row["country"], category=row["category"], translate_titles=bool(row["translate_titles"]),
                               article_allowed=bool(row["article_allowed"]), article_token=_article_signer().dumps([row["id"],item["url"]]),
                               click_token=_click_signer().dumps(row["id"])))
-    items.sort(key=lambda i: i["date"], reverse=True)
+    if not balanced:items.sort(key=lambda i: i["date"], reverse=True)
+    next_page=next_balanced_page(rows,page,favorites,loaded) if balanced else (page+1 if has_more else None)
     news_ai.translate_titles(items)
-    return jsonify(items=items, unavailable=unavailable, more=start+PAGE_SIZE<len(rows), sources=len(chunk))
+    return jsonify(items=items, unavailable=unavailable, more=next_page is not None, next_page=next_page, sources=len(chunk))
 
 
 @bp.post("/account/news/preferences")

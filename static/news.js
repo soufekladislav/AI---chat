@@ -109,7 +109,7 @@
       if(!r.ok)throw Error("Zdroje jsou dočasně nedostupné.");
       const d=await r.json();d.items.forEach(card);
       status.textContent=d.unavailable?"Některé zdroje se nepodařilo načíst.":(!list.childElementCount?"Pro tento výběr nejsou dostupné zprávy.":"");
-      more.hidden=!d.more;page++;
+      more.hidden=!d.more;page=Number.isInteger(d.next_page)?d.next_page:page+1;
     }catch(e){status.textContent=e.message||"Načítání selhalo.";}finally{busy=false;more.disabled=false;}
   }
   root.querySelectorAll("button[data-favorite]").forEach(b=>{

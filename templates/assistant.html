@@ -18,6 +18,7 @@
 <body>
   <div id="fresh-chat-root"><p>Načítám Fresh Chat…</p></div>
   {% if not local_page %}{% set feedback_csrf=csrf %}{% include "shared_feedback.html" %}{% endif %}
+  {% if not local_page %}<script defer src="/static/notifications.js?v={{ version }}"></script>{% endif %}
   <noscript>Pro Fresh Chat zapni JavaScript.</noscript>
   <script type="module" src="/static/fresh-chat-ui/entry.js?v={{ version }}-aui2"></script>
 </body>

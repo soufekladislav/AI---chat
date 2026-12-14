@@ -14,6 +14,8 @@ on:
       - 'static/account-credit-nav.js'
       - 'static/account-feedback-v11.*'
       - 'chat_news.py'
+      - 'chat_notifications.py'
+      - 'static/notifications.js'
       - 'static/service-worker.js'
       - 'static/manifest.webmanifest'
       - 'static/brand/**'
@@ -64,6 +66,8 @@ on:
       - 'static/account-credit-nav.js'
       - 'static/account-feedback-v11.*'
       - 'chat_news.py'
+      - 'chat_notifications.py'
+      - 'static/notifications.js'
       - 'static/service-worker.js'
       - 'static/manifest.webmanifest'
       - 'static/brand/**'
@@ -147,6 +151,7 @@ jobs:
           python -m py_compile app.py chat_store.py chat_auth.py chat_connector.py chat_advisor.py chat_dialogue.py chat_search.py chat_attachments.py chat_pdf_worker.py chat_office_worker.py deploy.py deploy_check.py chat_migrations.py scripts/package-release.py passenger_wsgi.py
           python scripts/build-brand.py
           node --check static/news.js
+          node --check static/notifications.js
           node --check static/news-article.js
           node --check static/account-credit-nav.js
           node --check static/account-navigation.js
