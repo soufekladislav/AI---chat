@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.1"
+APP_VERSION = "0.6.26.2"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -59,7 +59,7 @@ if len(secret) < 32:
     raise RuntimeError("CHAT_SESSION_SECRET musí být v .env náhodný řetězec alespoň 32 znaků.")
 app.config.update(SECRET_KEY=secret, SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
-                  PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 app.register_blueprint(account_bp)
 app.config["JSON_AS_ASCII"] = False
 app.config["MAX_CONTENT_LENGTH"] = 7 * 1024 * 1024
@@ -68,6 +68,8 @@ connector.register_routes(app)
 chat_advisor.register_routes(app)
 import chat_news
 app.register_blueprint(chat_news.bp)
+import chat_notifications
+app.register_blueprint(chat_notifications.bp)
 
 
 def _clean_history(raw_history):

@@ -540,3 +540,29 @@ def finish_work_approval(uid,cid,rid,scope,ok,reply):
                 cur.execute("UPDATE chat_messages SET metadata_json=%s WHERE id=%s",(json.dumps(meta,ensure_ascii=False),msg['id']))
         cur.execute("INSERT INTO chat_messages(conversation_id,role,content,metadata_json) VALUES(%s,'assistant',%s,%s)",(cid,reply,json.dumps({"work_receipt":rid,"work_confirmed":ok},ensure_ascii=False)))
         cur.execute("UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s",(cid,))
+
+# Server-side revocable 30-day browser sessions. Only hashed random tokens in DB.
+def create_browser_session(uid):
+    raw=secrets.token_urlsafe(32)
+    digest=hashlib.sha256(raw.encode()).hexdigest()
+    with transaction() as cur:
+        cur.execute("DELETE FROM chat_browser_sessions WHERE expires_at<=UTC_TIMESTAMP() LIMIT 100")
+        cur.execute("INSERT INTO chat_browser_sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY))",(digest,uid))
+    return raw
+
+def browser_session_valid(uid,raw):
+    if not isinstance(raw,str) or len(raw)>100:return False
+    digest=hashlib.sha256(raw.encode()).hexdigest()
+    with transaction() as cur:
+        cur.execute("SELECT expires_at,expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL 29 DAY) AS renew FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP()",(digest,uid))
+        row=cur.fetchone()
+        if not row:return False
+        if row['renew']:
+            cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY) WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP()",(digest,uid))
+            return bool(cur.rowcount)
+        return True
+
+def revoke_browser_session(uid,raw):
+    digest=hashlib.sha256(raw.encode()).hexdigest()
+    with transaction() as cur:
+        cur.execute("DELETE FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s",(digest,uid))
