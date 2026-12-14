@@ -558,8 +558,12 @@ def browser_session_valid(uid,raw):
         row=cur.fetchone()
         if not row:return False
         if row['renew']:
-            cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY) WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP()",(digest,uid))
-            return bool(cur.rowcount)
+            cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY) WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP() AND expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL 29 DAY)",(digest,uid))
+            if cur.rowcount:return True
+            # A simultaneous request may already have renewed it. Recheck
+            # validity (locking read sees the newest committed row).
+            cur.execute("SELECT token_hash FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP() FOR UPDATE",(digest,uid))
+            return bool(cur.fetchone())
         return True
 
 def revoke_browser_session(uid,raw):

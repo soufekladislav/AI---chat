@@ -46,6 +46,22 @@ class NoticeTests(unittest.TestCase):
         with self.client.session_transaction() as s:self.assertNotIn("chat_user_id",s)
     def test_long_lifetime(self):
         self.assertEqual(chat.app.permanent_session_lifetime.days,30)
+    def test_push_encrypts_and_never_redirects(self):
+        import tempfile
+        from pathlib import Path
+        import requests
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"vapid.pem"
+            key=ec.generate_private_key(ec.SECP256R1())
+            path.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+            response=requests.Response();response.status_code=201;response._content=b""
+            with patch.object(requests.Session,"post",return_value=response) as post:
+                self.assertEqual(notices.deliver_one(sub(),(str(path),"mailto:operator@example.com","")),"sent")
+                args=post.call_args.kwargs
+                self.assertFalse(args["allow_redirects"])
+                self.assertEqual(args["headers"]["content-encoding"],"aes128gcm")
+                self.assertNotIn(b"Fresh Chat",args["data"])
+                self.assertTrue(args["headers"].get("authorization"))
     def test_notice_dedupe(self):
         cur=MagicMock()
         cur.rowcount=0
@@ -66,6 +82,10 @@ class NoticeDBTests(unittest.TestCase):
         try:
             raw=store.create_browser_session(uid)
             self.assertTrue(store.browser_session_valid(uid,raw))
+            with store.transaction() as cur:
+                cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 DAY) WHERE user_id=%s",(uid,))
+            self.assertTrue(store.browser_session_valid(uid,raw))
+            self.assertEqual(store.fetchone("SELECT expires_at>DATE_ADD(UTC_TIMESTAMP(),INTERVAL 29 DAY) AS renewed FROM chat_browser_sessions WHERE user_id=%s",(uid,))["renewed"],1)
             with store.transaction() as cur:
                 self.assertTrue(notices.insert_notice(cur,uid,"system","Test","Body","/news","event"))
                 self.assertFalse(notices.insert_notice(cur,uid,"system","Test","Body","/news","event"))
