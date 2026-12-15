@@ -44,8 +44,15 @@ class NoticeTests(unittest.TestCase):
         with patch("chat_store.user_by_id",return_value=USER),patch("chat_store.browser_session_valid",return_value=False):
             self.assertEqual(self.client.get("/api/notices/count").status_code,401)
         with self.client.session_transaction() as s:self.assertNotIn("chat_user_id",s)
+    def test_session_policy_admin_only(self):
+        with patch("chat_store.user_by_id",return_value=USER):
+            self.assertEqual(self.client.get("/admin/session-settings").status_code,403)
+        with patch("chat_store.user_by_id",return_value={**USER,"role":"admin"}),patch("chat_store.set_session_days") as save:
+            self.assertEqual(self.client.post("/admin/session-settings",data={"csrf":"test","lifetime_days":"7"}).status_code,302)
+            save.assert_called_once_with(7)
     def test_long_lifetime(self):
-        self.assertEqual(chat.app.permanent_session_lifetime.days,30)
+        self.assertEqual(chat.app.permanent_session_lifetime.days,90) # cookie upper bound
+        self.assertIn(30,store.SESSION_DAYS)
     def test_push_encrypts_and_never_redirects(self):
         import tempfile
         from pathlib import Path
@@ -104,6 +111,7 @@ class NoticeDBTests(unittest.TestCase):
             cur.execute("INSERT INTO chat_users(email,display_name,privacy_ack_at) VALUES(%s,'Notice test',UTC_TIMESTAMP())",("notice-test@example.test",))
             uid=cur.lastrowid
         try:
+            self.assertEqual(store.session_days(),30)
             raw=store.create_browser_session(uid)
             self.assertTrue(store.browser_session_valid(uid,raw))
             with store.transaction() as cur:
@@ -114,6 +122,13 @@ class NoticeDBTests(unittest.TestCase):
                 self.assertTrue(notices.insert_notice(cur,uid,"system","Test","Body","/news","event"))
                 self.assertFalse(notices.insert_notice(cur,uid,"system","Test","Body","/news","event"))
             self.assertEqual(store.fetchone("SELECT COUNT(*) AS n FROM chat_notices WHERE user_id=%s",(uid,))["n"],1)
+            try:
+                store.set_session_days(7)
+                self.assertEqual(store.session_days(),7)
+                self.assertEqual(store.fetchone("SELECT expires_at<=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 DAY) AS capped FROM chat_browser_sessions WHERE user_id=%s",(uid,))["capped"],1)
+                self.assertTrue(store.browser_session_valid(uid,raw))
+            finally:
+                store.set_session_days(30)
             store.revoke_browser_session(uid,raw)
             self.assertFalse(store.browser_session_valid(uid,raw))
         finally:

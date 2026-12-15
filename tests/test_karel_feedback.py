@@ -42,7 +42,7 @@ class CentralFeedbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(chat,"BASE_DIR",Path(tmp)), patch("chat_store.user_by_id",return_value=self.user), patch("chat_store.get_persona",return_value=persona), patch("chat_search.standalone_enabled",return_value=False):
             assets=Path(tmp)/"static"/"fresh-chat-ui"
             assets.mkdir(parents=True)
-            for name in ("entry.js","style.css"):
+            for name in ("entry.js","style.css",f"entry-{chat.APP_VERSION}.js",f"style-{chat.APP_VERSION}.css"):
                 (assets/name).write_text("test")
             for path in ("/install","/"):
                 response=self.client.get(path)

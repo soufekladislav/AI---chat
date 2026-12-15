@@ -149,14 +149,14 @@ def create_local_user(email, password_hash, max_accounts):
         return uid
 
 
-def list_conversations(user_id, limit=80, scope='', archived=False, search=''):
+def list_conversations(user_id, limit=300, scope='', archived=False, search=''):
     sql='SELECT id,title,created_at,updated_at,archived_at FROM chat_conversations WHERE user_id=%s AND scope_key=%s'
     args=[user_id,scope]
     sql+=' AND archived_at IS NOT NULL' if archived else ' AND archived_at IS NULL'
     if search:
         sql+=' AND LOCATE(%s,title)>0'
         args.append(search[:180])
-    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,100)])))
+    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,300)])))
 
 
 def change_conversation(user_id, conversation_id, scope, title=None, archived=None):
@@ -541,24 +541,47 @@ def finish_work_approval(uid,cid,rid,scope,ok,reply):
         cur.execute("INSERT INTO chat_messages(conversation_id,role,content,metadata_json) VALUES(%s,'assistant',%s,%s)",(cid,reply,json.dumps({"work_receipt":rid,"work_confirmed":ok},ensure_ascii=False)))
         cur.execute("UPDATE chat_conversations SET updated_at=UTC_TIMESTAMP() WHERE id=%s",(cid,))
 
-# Server-side revocable 30-day browser sessions. Only hashed random tokens in DB.
+# Server-side revocable browser sessions. Cookie lifetime is an upper bound;
+# the database policy is authoritative and can shorten existing sessions.
+SESSION_DAYS=(1,7,30,90)
+
+def _session_days(cur):
+    cur.execute("SELECT lifetime_days FROM chat_session_policy WHERE id=1")
+    row=cur.fetchone()
+    days=int(row["lifetime_days"]) if row else 30
+    return days if days in SESSION_DAYS else 30
+
+def session_days():
+    with transaction() as cur:
+        return _session_days(cur)
+
+def set_session_days(days):
+    if days not in SESSION_DAYS:raise ValueError("Neplatná délka přihlášení.")
+    with transaction() as cur:
+        cur.execute("INSERT INTO chat_session_policy(id,lifetime_days) VALUES(1,%s) ON DUPLICATE KEY UPDATE lifetime_days=VALUES(lifetime_days)",(days,))
+        cur.execute("UPDATE chat_browser_sessions SET expires_at=LEAST(expires_at,DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s DAY)) WHERE expires_at>UTC_TIMESTAMP()",(days,))
+
 def create_browser_session(uid):
     raw=secrets.token_urlsafe(32)
     digest=hashlib.sha256(raw.encode()).hexdigest()
     with transaction() as cur:
         cur.execute("DELETE FROM chat_browser_sessions WHERE expires_at<=UTC_TIMESTAMP() LIMIT 100")
-        cur.execute("INSERT INTO chat_browser_sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY))",(digest,uid))
+        days=_session_days(cur)
+        cur.execute("INSERT INTO chat_browser_sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s DAY))",(digest,uid,days))
     return raw
 
 def browser_session_valid(uid,raw):
     if not isinstance(raw,str) or len(raw)>100:return False
     digest=hashlib.sha256(raw.encode()).hexdigest()
     with transaction() as cur:
-        cur.execute("SELECT expires_at,expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL 29 DAY) AS renew FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP()",(digest,uid))
+        days=_session_days(cur)
+        # Renew at most hourly for a one-day policy, otherwise daily.
+        threshold_hours=days*24-(1 if days==1 else 24)
+        cur.execute("SELECT expires_at,expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s HOUR) AS renew FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP()",(threshold_hours,digest,uid))
         row=cur.fetchone()
         if not row:return False
         if row['renew']:
-            cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY) WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP() AND expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL 29 DAY)",(digest,uid))
+            cur.execute("UPDATE chat_browser_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s DAY) WHERE token_hash=%s AND user_id=%s AND expires_at>UTC_TIMESTAMP() AND expires_at<DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s HOUR)",(days,digest,uid,threshold_hours))
             if cur.rowcount:return True
             # A simultaneous request may already have renewed it. Recheck
             # validity (locking read sees the newest committed row).

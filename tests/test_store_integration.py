@@ -102,6 +102,19 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz',scope=scope)['response'],response)
         self.assertEqual(len(store.get_messages(self.uid,cid,scope=scope)),2)
         self.assertEqual(store.request_status(self.uid,cid,rid,scope=scope)['state'],'completed')
+    def test_history_display_limit_does_not_delete_saved_data(self):
+        cid=store.new_conversation(self.uid,self.persona)
+        with store.transaction() as cur:
+            cur.executemany("INSERT INTO chat_messages(conversation_id,role,content) VALUES(%s,'user',%s)",[(cid,f'Message {i}') for i in range(305)])
+            cur.executemany("INSERT INTO chat_conversations(id,user_id,persona_snapshot_json,scope_key) VALUES(%s,%s,%s,'')",[(str(uuid.uuid4()),self.uid,json.dumps(self.persona)) for _ in range(304)])
+        self.assertEqual(len(store.list_conversations(self.uid)),300)
+        messages=store.get_messages(self.uid,cid)
+        self.assertEqual(len(messages),300)
+        self.assertEqual(messages[0]['content'],'Message 5')
+        self.assertEqual(messages[-1]['content'],'Message 304')
+        self.assertEqual(store.fetchone("SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id=%s",(cid,))['n'],305)
+        self.assertEqual(store.fetchone("SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s",(self.uid,))['n'],305)
+        self.assertIsNone(store.get_messages(self.uid,cid,'other-scope'))
     def test_unknown_never_replays_same_id(self):
         cid=store.new_conversation(self.uid,self.persona)
         rid=str(uuid.uuid4())

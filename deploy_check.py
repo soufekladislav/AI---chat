@@ -13,6 +13,13 @@ def check(database=True):
     for name in ("static/fresh-chat-ui/entry.js","static/fresh-chat-ui/style.css","templates/assistant.html","templates/embed.html","templates/admin_apps.html","static/brand/fresh-crackers-logo.png","static/brand/icon-192.png","static/brand/icon-512.png","static/brand/icon-maskable-512.png","static/pwa.js","static/service-worker.js","static/manifest.webmanifest","static/advisor-frame.js","templates/advisor_frame.html","download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json"):
         if not (ROOT/name).is_file() or not (ROOT/name).stat().st_size:raise RuntimeError("Chybí soubor "+name)
     from passenger_wsgi import application
+    version=application.config["CHAT_VERSION"]
+    for stem,ext in (("entry","js"),("style","css")):
+        stable=ROOT/f"static/fresh-chat-ui/{stem}.{ext}"
+        versioned=ROOT/f"static/fresh-chat-ui/{stem}-{version}.{ext}"
+        if not versioned.is_file() or stable.read_bytes()!=versioned.read_bytes():raise RuntimeError("Frontend release mismatch: "+str(versioned))
+    bundle=(ROOT/f"static/fresh-chat-ui/entry-{version}.js").read_text()
+    if "fc-notice-bell" not in bundle or "fc-notice-nav" in bundle:raise RuntimeError("Outdated standalone notification navigation")
     with application.test_client() as client:
         response=client.get("/health")
         if response.status_code!=200 or not response.json.get("ok"):raise RuntimeError("Backend health selhal.")

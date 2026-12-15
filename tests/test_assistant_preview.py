@@ -28,7 +28,7 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(chat,"BASE_DIR",Path(tmp)):
             assets=Path(tmp)/"static"/"fresh-chat-ui"
             assets.mkdir(parents=True)
-            for name in ("entry.js","style.css"):
+            for name in ("entry.js","style.css",f"entry-{chat.APP_VERSION}.js",f"style-{chat.APP_VERSION}.css"):
                 (assets/name).write_text("test")
             for url in ("/","/?ui=assistant","/?ui=legacy"):
                 result=self.client.get(url)

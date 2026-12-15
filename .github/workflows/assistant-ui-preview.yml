@@ -192,6 +192,27 @@ jobs:
             "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size="$SIZE" --virtual-time-budget=12000 --dump-dom "http://127.0.0.1:18768/tests/history-menu.html$QUERY" >/tmp/history-menu-$mode.html
             grep -q '<p id="result" data-result="pass">' /tmp/history-menu-$mode.html || { grep -o '<p id="result"[^>]*>[^<]*' /tmp/history-menu-$mode.html; exit 1; }
           done
+      - name: Standalone Chat notification navigation from release ZIP
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          mkdir -p /tmp/fresh-chat-release/tests
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          root=Path('/tmp/fresh-chat-release')
+          version=json.loads((root/'release-manifest.json').read_text())['version']
+          html=Path('tests/history-menu.html').read_text()
+          html=html.replace('fresh-chat-ui/entry.js',f'fresh-chat-ui/entry-{version}.js').replace('fresh-chat-ui/style.css',f'fresh-chat-ui/style-{version}.css')
+          (root/'tests/history-menu.html').write_text(html)
+          PY
+          python -m http.server 18769 --bind 127.0.0.1 --directory /tmp/fresh-chat-release >/tmp/chat-release-browser.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18769/tests/history-menu.html >/dev/null && break; sleep 0.2; done
+          for SIZE in 1000,800 500,800; do
+            "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size="$SIZE" --virtual-time-budget=12000 --dump-dom http://127.0.0.1:18769/tests/history-menu.html >/tmp/chat-release-$SIZE.html
+            grep -q '<p id="result" data-result="pass">' /tmp/chat-release-$SIZE.html || { grep -o '<p id="result"[^>]*>[^<]*' /tmp/chat-release-$SIZE.html; exit 1; }
+          done
       - name: Real rendered mobile navigation browser regression
         run: python tests/mobile-navigation-browser.py
       - name: Real WordPress pilot smoke (mock Engine only)

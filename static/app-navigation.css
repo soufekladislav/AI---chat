@@ -131,3 +131,9 @@
  .fn-article-header .fc-notice-bell{display:none}
 }
 @media(max-width:360px){.news-app-topbar .fc-app-tool:not(.account-menu-toggle){width:27px}.fc-header.fc-app-topbar .fc-notice-bell{width:29px}}
+
+/* Standalone icon is always visible with the other header actions. */
+.fc-header.fc-app-topbar .fc-notice-bell{display:inline-flex!important;visibility:visible;flex:0 0 auto;min-width:28px;position:relative;z-index:1}
+.fc-account-controls .fc-account-notifications{padding:5px 8px;font-size:12px;font-weight:400;background:transparent;box-shadow:none}
+.fc-header.fc-app-topbar .fc-heading{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:767px){.fc-header.fc-app-topbar .fc-status{display:none}.fc-header.fc-app-topbar .fc-app-version{font-size:10px}}
