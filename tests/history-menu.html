@@ -38,8 +38,9 @@ async function run(){
    assert(!$(".fc-sidebar .fc-nav[href='/account/notifications']"),"old primary notice button");
    assert(!$(".fc-account-controls a[href='/account/notifications']"),"duplicate fixed notice link");
    $(".fc-header button[aria-label='Nastavení']").click();
-   assert($(".fc-settings-menu a[href='/account/notifications']"),"settings notice link missing");
+   await wait(()=>$(".fc-settings-menu a[href='/account/notifications']"),"settings notice link missing");
    $(".fc-header button[aria-label='Nastavení']").click();
+   await wait(()=>!$(".fc-settings-menu"),"settings menu not closed");
    await wait(()=>bell.querySelector("[data-notice-count]").textContent==="3"&&!bell.querySelector("[data-notice-count]").hidden,"unread count not on bell");
    const r=bell.getBoundingClientRect();assert(r.left>=0&&r.right<=innerWidth+1&&r.width>=28,"bell outside viewport");
  }else{
