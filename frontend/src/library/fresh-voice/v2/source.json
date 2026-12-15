@@ -1,0 +1,19 @@
+{
+  "repository": "soufekladislav/Karel",
+  "commit": "0efb3dccb2a3bf2436bdc121f3451ae5360cb7d3",
+  "path": "app/static/library/fresh-voice/v2/",
+  "version": "2.0.0",
+  "git_blob_sha1": {
+    "ESPEAK-COPYING.txt": "94a9ed024d3859793618152ea559a168bbcbb5e2",
+    "JIRKA-MODEL-CARD.txt": "14321403a09f23489e252c3280d26423e01a1174",
+    "ONNX-LICENSE.txt": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+    "PIPER-WASM-BUILD.md": "fbf81e5fa2cca8476eab6f1ae5367dc06c5ab2d6",
+    "README.md": "6d63545227b3b53a83a608e8e3eb161298c31179",
+    "THIRD-PARTY.md": "249ec917c9dd85344529e36c9f81606b465890a4",
+    "assets.json": "6b0ef340c824132d1ce025d616b414473e76d9eb",
+    "build-assets.mjs": "ef458607f4dc07f0285d978b26e45b6eb2cdcb08",
+    "voice.d.mts": "f049e94e91eb0f7a23a79bedcaf56d32b731b9a3",
+    "voice.mjs": "f3fd7aaab5830820ec296de52fecb7f12c75d336",
+    "worker.js": "73d2a886517dd0db77233c193ececa8be8f983a0"
+  }
+}
