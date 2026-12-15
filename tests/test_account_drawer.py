@@ -27,7 +27,7 @@ class AccountDrawerTests(unittest.TestCase):
             self.assertIn(('"page": "'+label+'"').encode(),result.data)
         with tempfile.TemporaryDirectory() as tmp,patch.object(chat,"BASE_DIR",Path(tmp)):
             assets=Path(tmp)/"static"/"fresh-chat-ui";assets.mkdir(parents=True)
-            for name in ("entry.js","style.css"):(assets/name).write_text("test")
+            for name in (f"entry-{chat.APP_VERSION}.js",f"style-{chat.APP_VERSION}.css"):(assets/name).write_text("test")
             result=self.client.get("/account/chat-panel?page=personality")
             self.assertEqual(result.status_code,200)
             self.assertIn(b'"localPage": "personality"',result.data)

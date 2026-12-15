@@ -8,33 +8,22 @@ const color=/^#[0-9a-f]{6}$/i.test(cfg.brand.color)?cfg.brand.color:"#587900";
 const side=cfg.brand.position==="left"?"left":"right",width=Math.max(360,Math.min(640,Number(cfg.brand.width)||460));
 const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));const ink=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#17251a":"#fff";
 const dark=cfg.brand.theme==="dark";
-const listenKey="fresh-advisor:listen:"+cfg.siteId;
-let listenStorage=false,articleRequest=null;
+// Keep the verified chat frame mounted while the selected public article loads.
+let articleCompact=false,articleView=null,articleCancel=null,articleGeneration=0;
+try{sessionStorage.removeItem("fresh-advisor:listen:"+cfg.siteId);}catch{}
 function sameArticle(a,b){
   try{const x=new URL(a),y=new URL(b);return x.origin===y.origin&&x.pathname.replace(/\/+$/,"")===y.pathname.replace(/\/+$/,"")&&x.search===y.search;}catch{return false;}
 }
-try{
-  const probe=listenKey+":probe";sessionStorage.setItem(probe,"1");sessionStorage.removeItem(probe);listenStorage=true;
-  const raw=sessionStorage.getItem(listenKey);sessionStorage.removeItem(listenKey);
-  if(raw){const value=JSON.parse(raw);if(typeof value.href==="string"&&Number.isFinite(value.at)&&Date.now()-value.at>=0&&Date.now()-value.at<90000)articleRequest=value;}
-}catch{}
-const articleVisit=Boolean(articleRequest&&cfg.article&&sameArticle(articleRequest.href,cfg.article.url)&&sameArticle(articleRequest.href,location.href));
-let articleCompact=articleVisit;
-function requestedArticle(){
-  if(!articleRequest)return null;
-  const error="Text vybraného veřejného článku se nepodařilo načíst.";
-  if(!articleVisit)return {title:"Článek",error};
-  const title=cfg.article.title||"Článek";
-  // Read the displayed post body, not navigation, page chrome or hidden source data.
+function extractArticle(doc,title){
   const selectors=[".elementor-widget-theme-post-content","main article .wp-block-post-content","article .wp-block-post-content","article .entry-content","article .post-content","main .wp-block-post-content",".entry-content"];
   for(const selector of selectors){
-    const matches=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&typeof el.innerText==="string"&&el.innerText.trim());
+    const matches=Array.from(doc.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&typeof el.innerText==="string"&&el.innerText.trim());
     if(matches.length!==1)continue;
     const text=matches[0].innerText.trim();
-    if(text.length>100000)return {title,error:"Článek je příliš dlouhý pro bezpečné předčítání."};
-    return {title,text,lang:document.documentElement?.lang||"cs-CZ"};
+    if(text.length>100000)throw Error("Článek je příliš dlouhý pro předčítání.");
+    return {title,text,lang:doc.documentElement?.lang||"cs-CZ"};
   }
-  return {title,error};
+  throw Error("Text veřejného článku se nepodařilo načíst.");
 }
 const launcher=document.createElement("button"),panel=document.createElement("section"),header=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
 launcher.id="fresh-advisor-launcher";launcher.type="button";launcher.textContent=cfg.brand.name;launcher.style.cssText="position:fixed;bottom:18px;"+side+":18px;z-index:2147483646!important;padding:12px 18px;border:0;border-radius:28px;display:flex;align-items:center;gap:8px;color:"+ink+";font:600 14px system-ui;cursor:pointer;box-shadow:0 3px 14px #0004;background:"+color;
@@ -53,7 +42,7 @@ function mobileHost(){return Boolean(window.matchMedia?.("(max-width:767px)").ma
 function fitPanel(){
   const mobile=mobileHost(),vp=window.visualViewport;
   const compactArticle=mobile&&articleCompact&&(!vp||vp.height>=560);
-  if(articleSize){articleSize.hidden=!mobile;articleSize.textContent=articleCompact?"Celý chat":"Zobrazit článek";}
+  if(articleSize){articleSize.hidden=!mobile||!articleView;articleSize.textContent=articleCompact?"Celý chat":"Zobrazit článek";}
   panel.style.boxSizing="border-box";
   panel.style.maxWidth="100%";
   panel.style.width=mobile?"100%":"min(100vw,"+width+"px)";
@@ -86,7 +75,7 @@ function positionLauncher(){
   launcher.style.bottom=mobile?"max("+bottom+"px, calc(12px + env(safe-area-inset-bottom)))":"18px";
   launcher.style[side]=mobile?"12px":"18px";
 }
-const articleSize=articleVisit?document.createElement("button"):null;
+const articleSize=document.createElement("button");articleSize.hidden=true;
 if(articleSize){articleSize.type="button";articleSize.style.cssText="border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:6px";articleSize.addEventListener("click",()=>{articleCompact=!articleCompact;fitPanel();});header.append(articleSize);}
 positionLauncher();fitPanel();
 function resizePanel(){positionLauncher();fitPanel();}
@@ -100,15 +89,45 @@ if(typeof ResizeObserver==="function"&&document.querySelectorAll){
   for(const nav of document.querySelectorAll(".arc-floating-nav,.arc-mobile-community-return"))observer.observe(nav);
 }
 let iframe=null,nonce=null,actor=null,generation=0,opening=false,lastTrigger=launcher,initRequest=null,initAbort=null;
+function closeArticle(stopAudio=true){
+  articleGeneration++;
+  articleCancel?.();articleCancel=null;
+  articleView?.remove();articleView=null;articleCompact=false;fitPanel();
+  if(stopAudio&&iframe&&nonce)iframe.contentWindow.postMessage({type:"fresh-advisor:voice-stop",nonce},cfg.chatOrigin);
+}
+async function openArticle(href){
+  const target=new URL(href,location.origin);
+  if(target.origin!==location.origin||target.protocol!=="https:"||target.username||target.password)throw Error("Článek není dostupný.");
+  closeArticle(false);const current=articleGeneration;
+  const answer=await hostRequest({op:"api",actor,path:"/api/advisor/article",method:"POST",body:{href:target.href}});
+  if(current!==articleGeneration||panel.hidden)throw Error("Poslech byl zastaven.");
+  if(!answer.result?.ok||!answer.result.article?.url)throw Error(answer.result?.error||"Článek není dostupný.");
+  const approved=new URL(answer.result.article.url);
+  if(approved.origin!==location.origin||approved.protocol!=="https:"||approved.username||approved.password)throw Error("Článek není dostupný.");
+  const title=answer.result.article.title||"Článek";
+  const view=document.createElement("section"),bar=document.createElement("header"),dismiss=document.createElement("button"),frame=document.createElement("iframe");
+  view.id="fresh-advisor-article";view.setAttribute("aria-label",title);view.style.cssText="position:fixed;inset:0;z-index:2147483645;background:#fff;display:flex;flex-direction:column;";
+  bar.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#fff;color:#222;font:600 14px system-ui";
+  const label=document.createElement("span");label.textContent=title;dismiss.type="button";dismiss.textContent="Zavřít článek";dismiss.addEventListener("click",()=>closeArticle());bar.append(label,dismiss);
+  frame.title=title;frame.setAttribute("sandbox","allow-same-origin");frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;border:0;flex:1;min-height:0";
+  view.append(bar,frame);articleView=view;articleCompact=true;
+  return new Promise((resolve,reject)=>{
+    let timer;function done(error,data){clearTimeout(timer);frame.removeEventListener("load",loaded);if(articleGeneration===current)articleCancel=null;error?reject(error):resolve(data);}
+    function loaded(){try{if(articleGeneration!==current||!sameArticle(frame.contentWindow.location.href,approved.href)){done(Error("Článek změnil adresu."));return;}done(null,extractArticle(frame.contentDocument,title));}catch(e){done(e);}}
+    articleCancel=()=>done(Error("Poslech byl zastaven."));timer=setTimeout(()=>done(Error("Článek se včas nenačetl.")),20000);
+    frame.addEventListener("load",loaded);frame.src=approved.href;document.body.append(view);fitPanel();
+  });
+}
 function syncTriggers(expanded){
   for(const button of document.querySelectorAll('[data-fresh-advisor-open]'))button.setAttribute('aria-expanded',expanded?'true':'false');
 }
 const stateKey="fresh-advisor:open:"+cfg.siteId;
 function saveOpen(open){try{sessionStorage.setItem(stateKey,open?"1":"0");}catch{}}
 function wasOpen(){try{return sessionStorage.getItem(stateKey)==="1";}catch{return false;}}
-function discard(){generation++;opening=false;initAbort?.abort();initAbort=null;initRequest=null;iframe?.remove();iframe=null;nonce=null;actor=null;}
+function discard(){closeArticle();generation++;opening=false;initAbort?.abort();initAbort=null;initRequest=null;iframe?.remove();iframe=null;nonce=null;actor=null;}
 function hide(persist=true,retain=false){
   if(persist)saveOpen(false);
+  closeArticle();
   if(typeof panel.hidePopover==="function"&&panel.matches(":popover-open"))panel.hidePopover();
   // Retain a fully authenticated frame only for an ordinary close on this page.
   // Never reuse it across navigation or expose it before rechecking host identity.
@@ -135,8 +154,8 @@ function fresh(focus){
   // verified frame handshake; abort obsolete requests on close/navigation.
   initAbort=typeof AbortController==="function"?new AbortController():null;
   initRequest=hostRequest({op:"init"},initAbort?.signal);
-  iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
-  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.14";
+  iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.allow="autoplay";iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
+  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.15";
   body.replaceChildren(iframe);reveal(focus);
 }
 async function resume(focus){
@@ -155,14 +174,6 @@ window.addEventListener("message",async event=>{
   if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;
   const d=event.data;
   if(d.type==="fresh-advisor:ready"&&typeof d.nonce==="string"&&d.nonce.length<=100){if(!nonce)nonce=d.nonce;return;}
-  if(d.type==="fresh-advisor:listen"&&nonce&&d.nonce===nonce&&actor&&!panel.hidden&&listenStorage){
-    let target;
-    try{target=new URL(d.href,location.origin);if(!["http:","https:"].includes(target.protocol)||target.origin!==location.origin||target.username||target.password)return;target.hash="";}catch{return;}
-    try{sessionStorage.setItem(listenKey,JSON.stringify({href:target.href,at:Date.now()}));}catch{return;}
-    saveOpen(true);
-    if(target.href===location.href)location.reload();else location.assign(target.href);
-    return;
-  }
   // A verified frame may navigate only to its own host. Host width, not
   // the narrow desktop iframe, determines whether the drawer should close.
   if(d.type==="fresh-advisor:link"&&nonce&&d.nonce===nonce){
@@ -175,20 +186,20 @@ window.addEventListener("message",async event=>{
     }else if(d.kind==="external"&&mobileHost())hide(true);
     return;
   }
-  if(d.type!=="fresh-advisor:rpc"||!nonce||d.nonce!==nonce||typeof d.id!=="string"||!["init","api"].includes(d.op))return;
+  if(d.type!=="fresh-advisor:rpc"||!nonce||d.nonce!==nonce||typeof d.id!=="string"||!["init","api","article"].includes(d.op))return;
   const current=generation;let status=503,result={ok:false,error:"Poradce není dostupný."};
   try{
-    if(d.op==="api"&&!actor)throw Error("No session");
+    if(d.op!=="init"&&!actor)throw Error("No session");
+    if(d.op==="article"){if(panel.hidden)throw Error("Chat je zavřený.");const article=await openArticle(d.data?.href);status=200;result={ok:true,article};}
+    else{
     const data=d.op==="init"?{op:"init"}:{op:"api",actor,path:d.data?.path,method:d.data?.method,body:d.data?.body,page_id:cfg.pageId};
     const response=d.op==="init"&&initRequest?await initRequest:await hostRequest(data);
     status=response.status;result=response.result;
-    if(d.op==="init"){if(current===generation){initRequest=null;initAbort=null;}if(result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}result={...result};delete result.actor;}}
-  }catch{result={ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
+    if(d.op==="init"){if(current===generation){initRequest=null;initAbort=null;}if(result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}result={...result};delete result.actor;}}}
+  }catch(error){result={ok:false,error:d.op==="article"?(error?.message||"Článek není dostupný."):"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
   if(current===generation&&iframe){
     if(d.op==="init"&&result.ok&&result.config){
-      const articlePlayback=requestedArticle();
-      result={...result,config:{...result.config,articleVoice:listenStorage,articlePlayback}};
-      articleRequest=null;
+      result={...result,config:{...result.config,articleVoice:result.config.articleVoiceOneClick===true}};
     }
     if(panel.hidden&&(status===401||status===403)){discard();launcher.setAttribute("aria-busy","false");return;}
     iframe.contentWindow.postMessage({type:"fresh-advisor:result",nonce,id:d.id,status,result},cfg.chatOrigin);

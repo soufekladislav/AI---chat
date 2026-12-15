@@ -40,7 +40,7 @@ else {
   try{
     const data=await exchange();
     const config=document.createElement("script");config.type="application/json";config.id="fresh-chat-config";config.textContent=JSON.stringify(data);document.head.append(config);
-    try{await import("/static/fresh-chat-ui/entry.js?v="+encodeURIComponent(cfg.version));}
+    try{await import("/static/fresh-chat-ui/entry-"+encodeURIComponent(cfg.version)+".js");}
     finally{config.remove();}
   }catch(error){root.textContent=error.message||"Fresh Chat není dostupný.";}
 }
