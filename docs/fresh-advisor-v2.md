@@ -38,3 +38,7 @@ Marked turns additionally capture the actual safe outbound search query returned
 
 ## Fresh Voice (Chat 0.6.26.7)
 Společná komponenta zpráv `Thread.tsx` poskytuje ruční tlačítko reproduktoru pod textem uživatele i asistenta; stejný build pro standalone, hosted app a Advisor. Připnutý kanonický modul Fresh Library/Karel Fresh Voice v1.0.0 (commit 95b5dd685c43a12ed782738c42f458d311cf9fa9, integrita v source.json). Start/stop, přepnutí, ukončení při změně vlákna, pouze místní hlas jazyka UI, stav chyby nebo nepodporovaný prohlížeč. Čte již vykreslený text, nikoli přílohy či externí stránky. Bez Engine/kreditů/mikrofonu/serverových změn. Fresh News a načítání celých článků mimo scope. Akceptace mock browser + reálné desktop/mobil/iframe audio po nasazení centrálního Chatu.
+
+### Fresh Voice – poslech článku jedním kliknutím (0.2.15)
+
+Fresh Chat 0.6.26.10, kanonická komponenta 2.0.1, statický hlas Jirka a WASM 2.0.0. Aktualizovat oba hosty: Fresh Chat použije verzované entry i v iframe, Advisor po autorizaci veřejného článku zobrazí původní stránku v same-origin sandbox iframe za zachovaným chatem. Uživatelský klik synchronně odemkne Web Audio a čeká na text z viditelného těla článku. Bez dalšího potvrzení, bez Engine a bez kreditů. Pokud web zakáže vlastní iframe nebo text není jednoznačně dostupný, zobrazí se konkrétní chyba; nedochází k automatickému přesměrování nebo úniku soukromých stránek. Starý plugin nenabízí nový poslech článku. Mobilní a produkční přejímka je samostatná.

@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.9"
+APP_VERSION = "0.6.26.10"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -321,7 +321,7 @@ def account_chat_panel():
     if persona is None:
         return render_template("panel-unavailable.html",message="Nejdřív ulož svou osobnost Chatu. Potom bude možné otevřít společný chat."),409
     assets=BASE_DIR/"static"/"fresh-chat-ui"
-    if not all((assets/name).is_file() for name in ("entry.js","style.css")):
+    if not all((assets/name).is_file() for name in (f"entry-{APP_VERSION}.js",f"style-{APP_VERSION}.css")):
         return render_template("panel-unavailable.html",message="Frontend Fresh Chatu není sestaven."),503
     return render_template("assistant.html",version=APP_VERSION,show_model_meta=SHOW_MODEL_META,csrf=token(),
                            current_user=g.user,persona=persona,persona_revision="panel",
@@ -460,6 +460,11 @@ def readiness():
         for name in ("entry.js","style.css",f"entry-{APP_VERSION}.js",f"style-{APP_VERSION}.css"):
             path=BASE_DIR/"static"/"fresh-chat-ui"/name
             if not path.is_file() or not path.stat().st_size:raise RuntimeError("Frontend missing")
+        voice=BASE_DIR/"static"/"fresh-chat-ui"/"voice"/"2.0.0"
+        pin=json.loads((voice/"assets.json").read_text())
+        if pin.get("voice")!="cs-CZ-jirka-medium" or not (voice/"worker.js").is_file():raise RuntimeError("Voice missing")
+        for name,asset in pin["assets"].items():
+            if not (voice/name).is_file() or (voice/name).stat().st_size!=asset["bytes"]:raise RuntimeError("Voice asset missing")
         return jsonify(ok=True,service="fresh-ai-chat",version=APP_VERSION)
     except Exception:
         app.logger.warning("Fresh Chat readiness check failed")

@@ -35,7 +35,8 @@ else{
       window.parent.postMessage({type:"fresh-advisor:link",nonce,kind:"external"},cfg.origin);
     }
   });
-  window.FreshAdvisorListen=href=>window.parent.postMessage({type:"fresh-advisor:listen",nonce,href},cfg.origin);
+  window.FreshAdvisorListen=async href=>(await rpc("article",{href})).article;
+  window.addEventListener("message",e=>{if(e.origin===cfg.origin&&e.source===window.parent&&e.data?.type==="fresh-advisor:voice-stop"&&e.data.nonce===nonce)window.dispatchEvent(new Event("fc-voice-stop"));});
   window.FreshAdvisorRpc=rpc;
   window.parent.postMessage({type:"fresh-advisor:ready",nonce},cfg.origin);
   try{
@@ -46,6 +47,6 @@ else{
     data.config.brand={...data.config.brand,theme};
     const config=document.createElement("script");config.type="application/json";config.id="fresh-chat-config";
     config.textContent=JSON.stringify({...data.config,advisor:true,mode:"drawer",version:cfg.version,csrf:"",showModelMeta:false});
-    document.head.append(config);await import("/static/fresh-chat-ui/entry.js?v="+encodeURIComponent(cfg.version)+"-advisor4");config.remove();
+    document.head.append(config);await import("/static/fresh-chat-ui/entry-"+encodeURIComponent(cfg.version)+".js");config.remove();
   }catch(e){root.textContent=e.message||"Poradce není dostupný.";}
 }

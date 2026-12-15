@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.14
+ * Version: 0.2.15
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.14');
+define('FA_VERSION','0.2.15');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -458,12 +458,21 @@ function fa_rpc(){
     if($op==='init'){
         $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>!empty(fa_settings()['web_search']))),fa_pair()['secret'],15);
         if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
-        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'initial'=>fa_bootstrap($actor),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu')),'actor'=>$actor['hash']));
+        fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'initial'=>fa_bootstrap($actor),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu'),'articleVoiceOneClick'=>true),'actor'=>$actor['hash']));
     }
     if($op!=='api'||!is_string($input['actor']??null)||!hash_equals($actor['hash'],$input['actor']))fa_fail('Identita se změnila. Otevři chat znovu.',403);
     $path=$input['path']??'';$method=$input['method']??'';$data=is_array($input['body']??null)?$input['body']:array();
     if(!is_string($path)||strlen($path)>400)fa_fail('Neplatné API.');
     $parsed=wp_parse_url($path);$route=$parsed['path']??'';
+    if($route==='/api/advisor/article'&&$method==='POST'){
+        // Resolve only the approved public post; never proxy arbitrary URLs or private pages.
+        $url=fa_url($data['href']??null);
+        if(!$url||strlen($url)>2000)fa_fail('Článek není dostupný.',404);
+        $post=get_post(url_to_postid($url));$settings=fa_settings();
+        if(!fa_public_source($post)||$post->post_type!=='post'||($settings['source_mode']!=='public'&&!in_array((int)$post->ID,fa_ids($settings['sources']),true)))fa_fail('Článek není dostupný pro předčítání.',404);
+        $canonical=fa_url(get_permalink($post));if(!$canonical)fa_fail('Článek není dostupný.',404);
+        fa_ok(array('article'=>array('url'=>$canonical,'title'=>fa_safe_text($post->post_title,180))));
+    }
     if($route==='/api/status'||$route==='/api/context'){
         if($method!=='GET')fa_fail('Neplatná metoda.',405);
         $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>false)),fa_pair()['secret'],8);
