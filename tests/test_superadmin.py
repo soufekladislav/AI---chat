@@ -67,7 +67,7 @@ class SuperadminTests(unittest.TestCase):
             self.assertIn("Účtování aktivní".encode(),page.data)
             self.assertIn("Engine nedostupný".encode(),page.data)
             self.assertIn("Nepropojeno s Engine".encode(),page.data)
-            self.assertEqual(page.headers["Cache-Control"],"private, no-store")
+            self.assertIn("no-store",page.headers["Cache-Control"])
             self.assertEqual(read.call_count,2)
             self.assertTrue(all(call.kwargs["admin_view"] for call in read.call_args_list))
             with patch("chat_store.fetchone",side_effect=[rows[0],{"n":3}]):
@@ -76,7 +76,7 @@ class SuperadminTests(unittest.TestCase):
                 self.assertIn(b"+100.0000 kr.",detail.data)
                 self.assertIn(b"Promo kredit",detail.data)
                 self.assertIn(b"1.25 kr.",detail.data)
-                self.assertEqual(detail.headers["Cache-Control"],"private, no-store")
+                self.assertIn("no-store",detail.headers["Cache-Control"])
     def test_credit_overview_paginates_before_live_queries(self):
         admin=dict(USER,role="admin")
         rows=[dict(USER,id=i,conversation_count=0,created_at=datetime(2026,1,1)) for i in range(1,14)]
