@@ -35,3 +35,6 @@ Superadmin Chat links to Engine diagnostics. Chat exposes bounded 24h service-au
 For a multi-turn test use a new dedicated test conversation, mark every turn with `/diag`; test thread UUID groups those marked turns. Test listings are capped at 10 per page. Never use real customer, account, health, confidential or credential material for support tests; text masking is not comprehensive.
 
 Marked turns additionally capture the actual safe outbound search query returned transiently by Engine 0.8.11 when provider search was called. Normal events never include it.
+
+## Fresh Voice (Chat 0.6.26.7)
+Společná komponenta zpráv `Thread.tsx` poskytuje ruční tlačítko reproduktoru pod textem uživatele i asistenta; stejný build pro standalone, hosted app a Advisor. Připnutý kanonický modul Fresh Library/Karel Fresh Voice v1.0.0 (commit 95b5dd685c43a12ed782738c42f458d311cf9fa9, integrita v source.json). Start/stop, přepnutí, ukončení při změně vlákna, pouze místní hlas jazyka UI, stav chyby nebo nepodporovaný prohlížeč. Čte již vykreslený text, nikoli přílohy či externí stránky. Bez Engine/kreditů/mikrofonu/serverových změn. Fresh News a načítání celých článků mimo scope. Akceptace mock browser + reálné desktop/mobil/iframe audio po nasazení centrálního Chatu.

@@ -163,3 +163,6 @@ html[data-advisor-frame],html[data-advisor-frame] body,html[data-advisor-frame] 
 .fc-wordmark-fresh{color:var(--fc-brand)}
 
 .fc-brand-logo-link{display:flex;flex:none;align-items:center}.fc-wordmark-link{color:#f4f7ed;text-decoration:none}.fc-sidebar .fc-news-nav{border:1px solid #52683b;background:#2d4026;color:#f4f7ed;padding:10px;font-weight:700}.fc-sidebar .fc-news-nav strong{font-size:15px}.fc-sidebar .fc-news-nav:hover{background:#405830}
+
+/* Fresh Voice host styling: reuse existing message action icons. */
+.fc-voice[aria-pressed=true]{color:inherit;outline:1px solid currentColor}.fc-voice-error{max-width:220px;white-space:normal;overflow-wrap:anywhere;font-size:11px;align-self:center;color:inherit}.fc-actions:has(.fc-voice-error){flex-wrap:wrap}

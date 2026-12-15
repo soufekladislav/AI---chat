@@ -186,9 +186,10 @@ jobs:
           SERVER=$!
           trap 'kill "$SERVER" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18768/tests/history-menu.html >/dev/null && break; sleep 0.2; done
-          for mode in standalone advisor; do
+          for mode in standalone advisor hosted; do
             SIZE=1000,800; QUERY=""
             if [ "$mode" = advisor ]; then SIZE=500,800; QUERY="?advisor=1"; fi
+            if [ "$mode" = hosted ]; then SIZE=500,800; QUERY="?hosted=1"; fi
             "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size="$SIZE" --virtual-time-budget=12000 --dump-dom "http://127.0.0.1:18768/tests/history-menu.html$QUERY" >/tmp/history-menu-$mode.html
             grep -q '<p id="result" data-result="pass">' /tmp/history-menu-$mode.html || { grep -o '<p id="result"[^>]*>[^<]*' /tmp/history-menu-$mode.html; exit 1; }
           done

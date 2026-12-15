@@ -1,8 +1,8 @@
 // Layout adapted from assistant-ui ChatGPT example (MIT); see THIRD_PARTY_NOTICES.md.
-import {useEffect,useRef,useState,createContext,useContext,createElement,type ReactNode,type CSSProperties} from "react";
+import {useEffect,useRef,useState,useId,useSyncExternalStore,createContext,useContext,createElement,type ReactNode,type CSSProperties,type RefObject} from "react";
 import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePrimitive,ThreadPrimitive} from "@assistant-ui/react";
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
-import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download} from "lucide-react";
+import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download,Volume2,Square} from "lucide-react";
 import remarkGfm from "remark-gfm";
 import type {Persona,Attachment,SourceCard} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
@@ -30,17 +30,35 @@ const states:Record<string,string>={text_extracted:"Text načten",text_truncated
 function MessageFiles(){const files=useAuiState(s=>s.message.metadata.custom?.attachments) as Attachment[]|undefined;const download=useContext(DownloadContext);return files?.length?<div className="fc-files">{files.map(f=><button type="button" className="fc-file" key={f.id} onClick={()=>void download(f)}><Download size={15}/><span>{f.name}<small>{states[f.status]||f.status} · {Math.ceil(f.size_bytes/1024)} kB</small></span></button>)}</div>:null;}
 function MessageTime(){const at=useAuiState(s=>s.message.createdAt);return at?<small className="fc-message-time">{at.toLocaleString("cs-CZ")}</small>:null;}
 
-function CopyAction(){
+import {createFreshVoice} from "./library/fresh-voice/v1/voice.mjs";
+const freshVoice=createFreshVoice(window.speechSynthesis,window.SpeechSynthesisUtterance,document.documentElement.lang||"cs-CZ");
+window.addEventListener("pagehide",()=>freshVoice.stop());
+window.addEventListener("fc-embed-revoked",()=>freshVoice.stop());
+
+function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
+  const id=useId();
+  const state=useSyncExternalStore(freshVoice.subscribe,freshVoice.getSnapshot);
+  const active=state.activeId===id;
+  const hasText=useAuiState(s=>s.message.content.some(part=>part.type==="text"&&Boolean(part.text.trim())));
+  const label=!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné":active?"Zastavit předčítání":"Přečíst nahlas";
+  useEffect(()=>()=>freshVoice.stop(id),[id]);
+  if(!hasText)return null;
+  return <><button type="button" className="fc-icon fc-voice" aria-label={label} title={label} aria-pressed={active} disabled={!freshVoice.supported} onClick={()=>freshVoice.toggle(id,content.current?.innerText||"")} >{active?<Square size={16}/>:<Volume2 size={17}/>}</button>{state.errorId===id&&<small role="status" className="fc-voice-error">{state.error}</small>}</>;
+}
+
+function CopyAction({content}:{content:RefObject<HTMLDivElement|null>}){
   return <ActionBarPrimitive.Root hideWhenRunning className="fc-actions">
     <ActionBarPrimitive.Copy aria-label="Kopírovat zprávu" title="Kopírovat zprávu" className="fc-icon">
       <AuiIf condition={s=>s.message.isCopied}><Check size={17}/></AuiIf>
       <AuiIf condition={s=>!s.message.isCopied}><Copy size={17}/></AuiIf>
     </ActionBarPrimitive.Copy>
+    <VoiceAction content={content}/>
   </ActionBarPrimitive.Root>;
 }
 function UserMessage(){
   const state=useAuiState(s=>s.message.metadata.custom?.requestState);
-  return <MessagePrimitive.Root className="fc-message fc-user"><div className="fc-bubble fc-user-markdown"><MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+  const content=useRef<HTMLDivElement>(null);
+  return <MessagePrimitive.Root className="fc-message fc-user"><div ref={content} className="fc-bubble fc-user-markdown"><MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts></div>{(state==='unknown'||state==='pending'||state==='failed')&&<small className="fc-request-state">{state==='unknown'?'Výsledek nepotvrzen – automaticky neopakovat':state==='failed'?'Požadavek nebyl zpracován':'Požadavek přijat, čeká na výsledek'}</small>}<MessageFiles/><MessageTime/><CopyAction content={content}/></MessagePrimitive.Root>;
 }
 function MessageCards(){
   const cards=useAuiState(s=>s.message.metadata.custom?.cards) as SourceCard[]|undefined;
@@ -62,9 +80,10 @@ function MessageCards(){
   })}</div>;
 }
 function AssistantMessage(){
-  return <MessagePrimitive.Root className="fc-message fc-assistant"><div className="fc-markdown">
+  const content=useRef<HTMLDivElement>(null);
+  return <MessagePrimitive.Root className="fc-message fc-assistant"><div ref={content} className="fc-markdown">
     <MessagePrimitive.Parts>{({part})=>part.type==="text"?<ChatText/>:null}</MessagePrimitive.Parts>
-    </div><MessageCards/><MessageTime/><CopyAction/></MessagePrimitive.Root>;
+    </div><MessageCards/><MessageTime/><CopyAction content={content}/></MessagePrimitive.Root>;
 }
 function PendingImage({file}:{file:File}){
   const [url,setUrl]=useState("");
