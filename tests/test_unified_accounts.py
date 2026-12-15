@@ -26,6 +26,21 @@ class UnifiedAccountsTests(unittest.TestCase):
             self.assertEqual(r.exit_code,0,r.output)
             boot.assert_called_once_with({"id":1,"fresh_user_id":12})
 
+    def test_verified_new_account_automatically_bootstraps_engine(self):
+        from datetime import datetime,timezone
+        chat.app.config.update(TESTING=True)
+        client=chat.app.test_client()
+        with client.session_transaction() as s:
+            s.update(pending_fresh_user_id=31,csrf="test-csrf")
+        remote={"user_id":31,"verified":True,"email":"new@example.test"}
+        saved={"id":17,"fresh_user_id":31,"created_at":datetime(2026,12,15,12,tzinfo=timezone.utc)}
+        with patch.dict(os.environ,{"FRESH_CHAT_UNIFIED_ACCOUNTS":"true","FRESH_CHAT_WELCOME_ENABLED":"true"}),patch("chat_auth.httpx.Client") as http,patch("chat_store.create_user",return_value=17) as create,patch("chat_store.create_browser_session",return_value="test-session"),patch("chat_store.user_by_id",return_value=saved),patch("chat_auth.engine_bootstrap",return_value="linked") as bootstrap:
+            response=http.return_value.__enter__.return_value.get.return_value
+            response.json.return_value=remote
+            result=client.post("/account/confirm",data={"csrf":"test-csrf","consent":"1"})
+            self.assertEqual(result.status_code,302)
+            create.assert_called_once_with(remote)
+            bootstrap.assert_called_once_with(saved)
     def test_new_registration_uses_central_verification_not_local_credentials(self):
         chat.app.config.update(TESTING=True)
         client=chat.app.test_client()
