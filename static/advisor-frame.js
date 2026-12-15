@@ -35,6 +35,7 @@ else{
       window.parent.postMessage({type:"fresh-advisor:link",nonce,kind:"external"},cfg.origin);
     }
   });
+  window.FreshAdvisorListen=href=>window.parent.postMessage({type:"fresh-advisor:listen",nonce,href},cfg.origin);
   window.FreshAdvisorRpc=rpc;
   window.parent.postMessage({type:"fresh-advisor:ready",nonce},cfg.origin);
   try{

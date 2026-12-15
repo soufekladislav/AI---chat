@@ -8,6 +8,34 @@ const color=/^#[0-9a-f]{6}$/i.test(cfg.brand.color)?cfg.brand.color:"#587900";
 const side=cfg.brand.position==="left"?"left":"right",width=Math.max(360,Math.min(640,Number(cfg.brand.width)||460));
 const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));const ink=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#17251a":"#fff";
 const dark=cfg.brand.theme==="dark";
+const listenKey="fresh-advisor:listen:"+cfg.siteId;
+let listenStorage=false,articleRequest=null;
+function sameArticle(a,b){
+  try{const x=new URL(a),y=new URL(b);return x.origin===y.origin&&x.pathname.replace(/\/+$/,"")===y.pathname.replace(/\/+$/,"")&&x.search===y.search;}catch{return false;}
+}
+try{
+  const probe=listenKey+":probe";sessionStorage.setItem(probe,"1");sessionStorage.removeItem(probe);listenStorage=true;
+  const raw=sessionStorage.getItem(listenKey);sessionStorage.removeItem(listenKey);
+  if(raw){const value=JSON.parse(raw);if(typeof value.href==="string"&&Number.isFinite(value.at)&&Date.now()-value.at>=0&&Date.now()-value.at<90000)articleRequest=value;}
+}catch{}
+const articleVisit=Boolean(articleRequest&&cfg.article&&sameArticle(articleRequest.href,cfg.article.url)&&sameArticle(articleRequest.href,location.href));
+let articleCompact=articleVisit;
+function requestedArticle(){
+  if(!articleRequest)return null;
+  const error="Text vybraného veřejného článku se nepodařilo načíst.";
+  if(!articleVisit)return {title:"Článek",error};
+  const title=cfg.article.title||"Článek";
+  // Read the displayed post body, not navigation, page chrome or hidden source data.
+  const selectors=[".elementor-widget-theme-post-content","main article .wp-block-post-content","article .wp-block-post-content","article .entry-content","article .post-content","main .wp-block-post-content",".entry-content"];
+  for(const selector of selectors){
+    const matches=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&typeof el.innerText==="string"&&el.innerText.trim());
+    if(matches.length!==1)continue;
+    const text=matches[0].innerText.trim();
+    if(text.length>100000)return {title,error:"Článek je příliš dlouhý pro bezpečné předčítání."};
+    return {title,text,lang:document.documentElement?.lang||"cs-CZ"};
+  }
+  return {title,error};
+}
 const launcher=document.createElement("button"),panel=document.createElement("section"),header=document.createElement("header"),close=document.createElement("button"),body=document.createElement("div");
 launcher.id="fresh-advisor-launcher";launcher.type="button";launcher.textContent=cfg.brand.name;launcher.style.cssText="position:fixed;bottom:18px;"+side+":18px;z-index:2147483646!important;padding:12px 18px;border:0;border-radius:28px;display:flex;align-items:center;gap:8px;color:"+ink+";font:600 14px system-ui;cursor:pointer;box-shadow:0 3px 14px #0004;background:"+color;
 if(cfg.brand.launcherHtml){launcher.innerHTML=cfg.brand.launcherHtml;launcher.style.padding="0";launcher.style.background="transparent";launcher.style.boxShadow="none";launcher.setAttribute("aria-label",cfg.brand.name+" – otevřít chat");}
@@ -24,13 +52,15 @@ if(typeof header.querySelectorAll==="function")for(const a of header.querySelect
 function mobileHost(){return Boolean(window.matchMedia?.("(max-width:767px)").matches);}
 function fitPanel(){
   const mobile=mobileHost(),vp=window.visualViewport;
+  const compactArticle=mobile&&articleCompact&&(!vp||vp.height>=560);
+  if(articleSize){articleSize.hidden=!mobile;articleSize.textContent=articleCompact?"Celý chat":"Zobrazit článek";}
   panel.style.boxSizing="border-box";
   panel.style.maxWidth="100%";
   panel.style.width=mobile?"100%":"min(100vw,"+width+"px)";
-  panel.style.top=mobile&&vp?Math.max(0,vp.offsetTop)+"px":"0";
+  panel.style.top=compactArticle?(vp?Math.max(0,vp.offsetTop+Math.floor(vp.height*.52))+"px":"52dvh"):mobile&&vp?Math.max(0,vp.offsetTop)+"px":"0";
   panel.style.bottom="auto";
-  panel.style.height=mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
-  panel.style.maxHeight=mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
+  panel.style.height=compactArticle?(vp?Math.max(1,Math.floor(vp.height*.48))+"px":"48dvh"):mobile&&vp?Math.max(1,Math.floor(vp.height))+"px":"100dvh";
+  panel.style.maxHeight=panel.style.height;
   panel.style.left=mobile?"0":side==="left"?"0":"auto";
   panel.style.right=mobile?"0":side==="right"?"0":"auto";
   header.style.flex="0 0 auto";
@@ -56,6 +86,8 @@ function positionLauncher(){
   launcher.style.bottom=mobile?"max("+bottom+"px, calc(12px + env(safe-area-inset-bottom)))":"18px";
   launcher.style[side]=mobile?"12px":"18px";
 }
+const articleSize=articleVisit?document.createElement("button"):null;
+if(articleSize){articleSize.type="button";articleSize.style.cssText="border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:6px";articleSize.addEventListener("click",()=>{articleCompact=!articleCompact;fitPanel();});header.append(articleSize);}
 positionLauncher();fitPanel();
 function resizePanel(){positionLauncher();fitPanel();}
 window.addEventListener("resize",resizePanel,{passive:true});
@@ -104,7 +136,7 @@ function fresh(focus){
   initAbort=typeof AbortController==="function"?new AbortController():null;
   initRequest=hostRequest({op:"init"},initAbort?.signal);
   iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
-  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.13";
+  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.14";
   body.replaceChildren(iframe);reveal(focus);
 }
 async function resume(focus){
@@ -123,6 +155,14 @@ window.addEventListener("message",async event=>{
   if(!iframe||event.origin!==cfg.chatOrigin||event.source!==iframe.contentWindow||!event.data)return;
   const d=event.data;
   if(d.type==="fresh-advisor:ready"&&typeof d.nonce==="string"&&d.nonce.length<=100){if(!nonce)nonce=d.nonce;return;}
+  if(d.type==="fresh-advisor:listen"&&nonce&&d.nonce===nonce&&actor&&!panel.hidden&&listenStorage){
+    let target;
+    try{target=new URL(d.href,location.origin);if(!["http:","https:"].includes(target.protocol)||target.origin!==location.origin||target.username||target.password)return;target.hash="";}catch{return;}
+    try{sessionStorage.setItem(listenKey,JSON.stringify({href:target.href,at:Date.now()}));}catch{return;}
+    saveOpen(true);
+    if(target.href===location.href)location.reload();else location.assign(target.href);
+    return;
+  }
   // A verified frame may navigate only to its own host. Host width, not
   // the narrow desktop iframe, determines whether the drawer should close.
   if(d.type==="fresh-advisor:link"&&nonce&&d.nonce===nonce){
@@ -145,6 +185,11 @@ window.addEventListener("message",async event=>{
     if(d.op==="init"){if(current===generation){initRequest=null;initAbort=null;}if(result.ok){if(typeof result.actor!=="string")throw Error("No identity");if(current===generation){actor=result.actor;}result={...result};delete result.actor;}}
   }catch{result={ok:false,error:"Požadavek nebyl potvrzen. Neopakuj jej automaticky."};}
   if(current===generation&&iframe){
+    if(d.op==="init"&&result.ok&&result.config){
+      const articlePlayback=requestedArticle();
+      result={...result,config:{...result.config,articleVoice:listenStorage,articlePlayback}};
+      articleRequest=null;
+    }
     if(panel.hidden&&(status===401||status===403)){discard();launcher.setAttribute("aria-busy","false");return;}
     iframe.contentWindow.postMessage({type:"fresh-advisor:result",nonce,id:d.id,status,result},cfg.chatOrigin);
   }
