@@ -18,6 +18,13 @@ def build(out):
         versioned=ROOT/f"static/fresh-chat-ui/{stem}-{version}.{ext}"
         if not versioned.is_file() or sha(stable)!=sha(versioned):raise RuntimeError("Standalone frontend version mismatch")
     if "fc-notice-bell" not in (ROOT/f"static/fresh-chat-ui/entry-{version}.js").read_text() or "fc-notice-nav" in (ROOT/f"static/fresh-chat-ui/entry-{version}.js").read_text():raise RuntimeError("Standalone notification navigation is outdated")
+    voice=ROOT/"static/fresh-chat-ui/voice/2.0.0"
+    pin=json.loads((voice/"assets.json").read_text())
+    if pin["version"]!="2.0.0":raise RuntimeError("Wrong Fresh Voice version")
+    for name,entry in pin["assets"].items():
+        asset=voice/name
+        if not asset.is_file() or asset.stat().st_size!=entry["bytes"] or sha(asset)!=entry["sha256"]:raise RuntimeError("Missing or invalid Fresh Voice asset: "+name)
+    if not (voice/"worker.js").is_file():raise RuntimeError("Fresh Voice worker missing")
     manifest={"version":version,"files":{name:sha(ROOT/name) for name in sorted(set(names))}}
     out.mkdir(parents=True,exist_ok=True)
     path=out/"fresh-chat.zip"

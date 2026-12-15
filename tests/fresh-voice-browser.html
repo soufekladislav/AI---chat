@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><button id="play">Přečíst nahlas</button><script type="module">
+import {createFreshVoice} from '../frontend/src/library/fresh-voice/v2/voice.mjs';
+window.started=0;window.voiceError='';
+class ObservedAudioContext extends AudioContext {
+  createBufferSource(){const node=super.createBufferSource(), start=node.start.bind(node);node.start=(...args)=>{window.started++;return start(...args);};return node;}
+}
+const voice=createFreshVoice({workerUrl:'/static/fresh-chat-ui/voice/2.0.0/worker.js',AudioContext:ObservedAudioContext,Worker});window.voice=voice;
+const button=document.getElementById('play');button.onclick=()=>voice.toggle('sample','Toto je český hlas. Čteme text přímo na zařízení, bez spotřeby kreditů. Zkouška zastavení předčítání.');
+voice.subscribe(()=>{const state=voice.getSnapshot();button.textContent=state.activeId?'Zastavit předčítání':'Přečíst nahlas';window.voiceError=state.error;});window.voiceReady=true;
+</script>

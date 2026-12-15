@@ -30,8 +30,8 @@ const states:Record<string,string>={text_extracted:"Text načten",text_truncated
 function MessageFiles(){const files=useAuiState(s=>s.message.metadata.custom?.attachments) as Attachment[]|undefined;const download=useContext(DownloadContext);return files?.length?<div className="fc-files">{files.map(f=><button type="button" className="fc-file" key={f.id} onClick={()=>void download(f)}><Download size={15}/><span>{f.name}<small>{states[f.status]||f.status} · {Math.ceil(f.size_bytes/1024)} kB</small></span></button>)}</div>:null;}
 function MessageTime(){const at=useAuiState(s=>s.message.createdAt);return at?<small className="fc-message-time">{at.toLocaleString("cs-CZ")}</small>:null;}
 
-import {createFreshVoice} from "./library/fresh-voice/v1/voice.mjs";
-const freshVoice=createFreshVoice(window.speechSynthesis,window.SpeechSynthesisUtterance,document.documentElement.lang||"cs-CZ");
+import {createFreshVoice} from "./library/fresh-voice/v2/voice.mjs";
+const freshVoice=createFreshVoice({workerUrl:"/static/fresh-chat-ui/voice/2.0.0/worker.js",AudioContext:window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext,Worker:window.Worker});
 window.addEventListener("pagehide",()=>freshVoice.stop());
 window.addEventListener("fc-embed-revoked",()=>freshVoice.stop());
 
@@ -43,7 +43,7 @@ function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
   const label=!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné":active?"Zastavit předčítání":"Přečíst nahlas";
   useEffect(()=>()=>freshVoice.stop(id),[id]);
   if(!hasText)return null;
-  return <><button type="button" className="fc-icon fc-voice" aria-label={label} title={label} aria-pressed={active} disabled={!freshVoice.supported} onClick={()=>freshVoice.toggle(id,content.current?.innerText||"")} >{active?<Square size={16}/>:<Volume2 size={17}/>}</button>{state.errorId===id&&<small role="status" className="fc-voice-error">{state.error}</small>}</>;
+  return <><button type="button" className="fc-icon fc-voice" aria-label={label} title={label} aria-pressed={active} disabled={!freshVoice.supported} onClick={()=>freshVoice.toggle(id,content.current?.innerText||"")} >{active?<Square size={16}/>:<Volume2 size={17}/>}</button>{(state.errorId===id||(active&&state.status))&&<small role="status" className="fc-voice-error">{state.errorId===id?state.error:state.status}</small>}</>;
 }
 
 function ArticleVoice({article}:{article:ArticlePlayback}){
@@ -52,13 +52,12 @@ function ArticleVoice({article}:{article:ArticlePlayback}){
   const active=state.activeId===id;
   const speech=article.text?article.title+". "+article.text:"";
   useEffect(()=>{
-    // Navigation creates a new document; some browsers require a new user gesture.
-    const timer=window.setTimeout(()=>{if(speech)freshVoice.toggle(id,speech,article.lang);},0);
-    return()=>{window.clearTimeout(timer);freshVoice.stop(id);};
+    // New document: unlock Web Audio only from a new, explicit click on mobile.
+    return()=>freshVoice.stop(id);
   },[id,speech,article.lang]);
   return <div className="fc-article-voice" role="region" aria-label="Poslech článku"><strong>{article.title}</strong>
     {speech&&<button type="button" className="fc-article-listen" disabled={!freshVoice.supported} aria-pressed={active} onClick={()=>freshVoice.toggle(id,speech,article.lang)}>{active?<Square size={16}/>:<Volume2 size={17}/>} {active?"Zastavit předčítání":"Spustit předčítání"}</button>}
-    <small role="status">{article.error||(state.errorId===id?state.error:!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné.":active?"Probíhá poslech článku.":"Pokud se čtení nespustilo automaticky, stiskni Spustit předčítání.")}</small>
+    <small role="status">{article.error||(state.errorId===id?state.error:!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné.":active?(state.status||"Probíhá poslech článku."):"Stiskni Spustit předčítání.")}</small>
   </div>;
 }
 

@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && node version-assets.mjs",
+    "build": "tsc --noEmit && vite build && node version-assets.mjs && node src/library/fresh-voice/v2/build-assets.mjs node_modules ../static/fresh-chat-ui/voice/2.0.0 .cache/fresh-voice",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
     "@assistant-ui/react-markdown": "0.14.26",
+    "@diffusionstudio/piper-wasm": "1.0.0",
     "lucide-react": "0.468.0",
+    "onnxruntime-web": "1.18.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "remark-gfm": "4.0.1"
@@ -18,8 +20,8 @@
   "devDependencies": {
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
+    "@vitejs/plugin-react": "4.7.0",
     "typescript": "5.9.3",
-    "vite": "6.4.1",
-    "@vitejs/plugin-react": "4.7.0"
+    "vite": "6.4.1"
   }
 }
