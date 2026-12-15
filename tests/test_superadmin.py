@@ -51,6 +51,41 @@ class SuperadminTests(unittest.TestCase):
             self.assertIn(b'fresh-account-drawer-config',page.data)
             for name in ("guest_limit","member_limit","daily_limit","monthly_limit","max_cost_microusd","enabled"):
                 self.assertIn(('name="'+name+'"').encode(),page.data)
+    def test_live_credit_overview_and_detail(self):
+        admin=dict(USER,role="admin")
+        rows=[dict(USER,id=3,fresh_user_id=632,conversation_count=3,created_at=datetime(2026,1,1)),
+              dict(USER,id=4,fresh_user_id=71,conversation_count=1,created_at=datetime(2026,1,1)),
+              dict(USER,id=5,fresh_user_id=None,conversation_count=0,created_at=datetime(2026,1,1))]
+        credit={"state":"ready","credits":100.0,"credit_price_czk":.10,"billing_enabled":True,
+                "activity":[{"date":"2026-12-15T10:00:00","type":"promo_manual","credits":100}]}
+        usage={"3":{"credits":1.25,"jobs":2,"cost_usd":.01,"cost_czk":.2,"missing_fx":False,"input_tokens":10,"output_tokens":20,"unbilled":0}}
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=rows),patch("chat_auth.engine_usage",return_value=usage),patch("chat_auth.credit_summary",side_effect=lambda u,**kw: credit if u["id"]==3 else {"state":"unavailable"}) as read:
+            page=self.client.get("/admin/users")
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b"100.00 kr.",page.data)
+            self.assertIn(b"1.25 kr.",page.data)
+            self.assertIn("Účtování aktivní".encode(),page.data)
+            self.assertIn("Engine nedostupný".encode(),page.data)
+            self.assertIn("Nepropojeno s Engine".encode(),page.data)
+            self.assertEqual(page.headers["Cache-Control"],"private, no-store")
+            self.assertEqual(read.call_count,2)
+            self.assertTrue(all(call.kwargs["admin_view"] for call in read.call_args_list))
+            with patch("chat_store.fetchone",side_effect=[rows[0],{"n":3}]):
+                detail=self.client.get("/admin/users/3")
+                self.assertEqual(detail.status_code,200)
+                self.assertIn(b"+100.0000 kr.",detail.data)
+                self.assertIn(b"Promo kredit",detail.data)
+                self.assertIn(b"1.25 kr.",detail.data)
+                self.assertEqual(detail.headers["Cache-Control"],"private, no-store")
+    def test_credit_overview_paginates_before_live_queries(self):
+        admin=dict(USER,role="admin")
+        rows=[dict(USER,id=i,conversation_count=0,created_at=datetime(2026,1,1)) for i in range(1,14)]
+        with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=rows) as query,patch("chat_auth.engine_usage",return_value=None),patch("chat_auth.admin_credit_summary",return_value={"state":"unavailable"}) as read:
+            response=self.client.get("/admin/users?page=2")
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(query.call_args.args[1],(13,12))
+            self.assertEqual(read.call_count,12)
+            self.assertIn(b"/admin/users?page=3",response.data)
     def test_admin_navigation_is_in_admin_only(self):
         with patch("chat_store.user_by_id",return_value=dict(USER,role="admin")):
             page=self.client.get("/account/profile")

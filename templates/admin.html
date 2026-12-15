@@ -1,14 +1,16 @@
 {% extends 'auth_base.html' %}{% block title %}Správa účtů · Fresh Chat{% endblock %}{% block content %}
-<h1>Uživatelé a účty</h1><p class="intro">Správa účtů Chatu včetně samostatných testovacích účtů.</p>
-<p class="hint">Zobrazeno {{ users|length }} účtů, nejnovější první (max. 500).</p>
-<p class="hint">Náklady: odhady dokončených úloh z AI Engine, nikoli faktura. {% if usage is none %}Náklady nyní nedostupné (ověř propojení Engine).{% endif %}</p><div class="account-users">
+<div class="page-heading"><div><h1>Uživatelé a účty</h1><p class="intro">Aktuální kreditové zůstatky, identita a spotřeba uživatelů.</p></div><a class="button outline" href="{{ url_for('account.admin_users',page=page) }}">Obnovit</a></div>
+<p class="hint">Zůstatky načtené přímo z AI Engine při otevření stránky. Spotřeba a odhad nákladů se vztahují pouze k Fresh Chatu; zůstatek je společný pro celý kreditový účet. Zobrazeno {{ users|length }} účtů · strana {{ page }}.{% if usage is none %} Spotřeba a náklady nyní nedostupné.{% endif %}</p>
+<div class="account-users">
 {% for u in users %}
+{% set credit=credits.get(u.id|string, {}) %}{% set cost=usage.get(u.id|string) if usage is not none else none %}
 <article class="account-user-row">
-<div class="user-identity"><strong>{{ u.display_name or u.email }}</strong>{% if u.display_name and u.display_name!=u.email %}<small>{{ u.email }}</small>{% endif %}<small>{{ 'Testovací účet' if not u.fresh_user_id else 'Stávající účet' }} · Založen {{ u.created_at.strftime('%d.%m.%Y') }}</small></div>
-<div class="user-status"><span class="status-text {{ 'status-active' if u.is_active else 'status-inactive' }}">{{ 'Aktivní' if u.is_active else 'Deaktivován' }}</span><small>{{ 'Superadmin' if u.role=='admin' else 'Uživatel' }}</small></div>
-<div class="user-count"><strong>{{ u.conversation_count }}</strong><small>konverzací</small>{% set cost=usage.get(u.id|string) if usage is not none else none %}{% if cost is not none %}<strong>{{ '%.4f'|format(cost.cost_usd) }} USD</strong><small>{{ cost.jobs }} AI úloh</small>{% else %}<small>Náklady —</small>{% endif %}</div>
-<a class="button outline user-edit" href="/admin/users/{{ u.id }}">Upravit</a>
+<div class="user-identity"><strong>{{ u.display_name or u.email }}</strong>{% if u.display_name and u.display_name!=u.email %}<small>{{ u.email }}</small>{% endif %}<small>Chat ID {{ u.id }} · {% if u.fresh_user_id %}Fresh ID {{ u.fresh_user_id }}{% else %}Bez Fresh ID{% endif %}</small><small>Založen {{ u.created_at.strftime('%d.%m.%Y') }}</small></div>
+<div class="user-status"><span class="status-text {{ 'status-active' if u.is_active else 'status-inactive' }}">{{ 'Aktivní' if u.is_active else 'Deaktivován' }}</span><small>{{ 'Superadmin' if u.role=='admin' else 'Uživatel' }}</small>{% if credit.state=='ready' %}<small class="{{ 'status-active' if credit.billing_enabled else 'status-inactive' }}">{{ 'Účtování aktivní' if credit.billing_enabled else 'Účtování vypnuté' }}</small>{% elif credit.state=='unlinked' %}<small>Nepropojeno s Engine</small>{% else %}<small>Engine nedostupný</small>{% endif %}</div>
+<div class="user-count"><small>Aktuální zůstatek</small>{% if credit.state=='ready' %}<strong>{{ '%.2f'|format(credit.credits) }} kr.</strong>{% else %}<strong>—</strong>{% endif %}<small>{{ u.conversation_count }} konverzací</small>{% if cost is not none %}<small>Spotřeba Chatu: {{ '%.2f'|format(cost.credits) }} kr.</small><small>{{ cost.jobs }} AI úloh · {{ '%.4f'|format(cost.cost_usd) }} USD náklady (odhad)</small>{% else %}<small>Spotřeba Chatu —</small>{% endif %}</div>
+<a class="button outline user-edit" href="/admin/users/{{ u.id }}">Detail / kredity</a>
 </article>
-{% else %}<p>Žádné účty.</p>{% endfor %}
+{% else %}<p>Žádné účty na této stránce.</p>{% endfor %}
 </div>
+{% if page>1 or has_next %}<div class="inline-actions">{% if page>1 %}<a class="button outline" href="{{ url_for('account.admin_users',page=page-1) }}">← Předchozí</a>{% endif %}{% if has_next %}<a class="button outline" href="{{ url_for('account.admin_users',page=page+1) }}">Další →</a>{% endif %}</div>{% endif %}
 {% endblock %}

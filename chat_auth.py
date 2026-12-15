@@ -12,6 +12,7 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 import httpx
@@ -469,9 +470,9 @@ def logout():
     return redirect(url_for('account.login'))
 
 
-def credit_summary(user):
+def credit_summary(user, *, admin_view=False):
     """Server-to-server read of the existing Engine account, no AI calls."""
-    if os.getenv('FRESH_CHAT_BILLING_UI','false').strip().lower() not in ('1','true','yes','on'):
+    if not admin_view and os.getenv('FRESH_CHAT_BILLING_UI','false').strip().lower() not in ('1','true','yes','on'):
         return None
     root=os.getenv('FRESH_ENGINE_URL','https://aiengine.freshcrackers.cz').rstrip('/')
     key=os.getenv('FRESH_ENGINE_API_KEY','').strip()
@@ -655,12 +656,36 @@ def engine_usage():
     return None
 
 
+def admin_credit_summary(user):
+    # A deactivated Chat profile does not mean its central wallet was deleted.
+    if not user.get('fresh_user_id'):
+        return {'state':'unlinked'}
+    return credit_summary(user,admin_view=True) or {'state':'unavailable'}
+
+
+def admin_credit_overview(users):
+    """Live reads only for this page; no balance copies, bounded fan-out."""
+    if not users:
+        return {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {str(user['id']):credit for user,credit in
+                zip(users,pool.map(admin_credit_summary,users))}
+
+
 @bp.get('/admin/users')
 @admin_required
 def admin_users():
+    page=max(1,min(100000,request.args.get('page',1,type=int)))
+    size=12
     users=store.fetchall('''SELECT u.*, (SELECT COUNT(*) FROM chat_conversations c WHERE c.user_id=u.id) AS conversation_count
-                             FROM chat_users u WHERE u.role<>'embedded' ORDER BY created_at DESC LIMIT 500''')
-    return render_template('admin.html',users=users,usage=engine_usage())
+                             FROM chat_users u WHERE u.role<>'embedded' ORDER BY created_at DESC, u.id DESC LIMIT %s OFFSET %s''',
+                         (size+1,(page-1)*size))
+    has_next=len(users)>size
+    users=users[:size]
+    credits=admin_credit_overview(users)
+    response=current_app.make_response(render_template('admin.html',users=users,usage=engine_usage(),credits=credits,page=page,has_next=has_next))
+    response.headers['Cache-Control']='private, no-store'
+    return response
 
 
 @bp.route('/admin/users/<int:user_id>',methods=['GET','POST'])
@@ -694,7 +719,9 @@ def admin_user(user_id):
                 return redirect(url_for('account.admin_user',user_id=user_id))
     count=store.fetchone('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id=%s',(user_id,))
     usage=engine_usage()
-    return render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None,promo_request_id=str(uuid.uuid4()),promo_credit=credit_summary(user) if user.get('fresh_user_id') and user.get('is_active') else None)
+    response=current_app.make_response(render_template('admin_user.html',account=user,error=error,conversation_count=count['n'],usage=usage.get(str(user_id)) if usage is not None else None,promo_request_id=str(uuid.uuid4()),promo_credit=admin_credit_summary(user)))
+    response.headers['Cache-Control']='private, no-store'
+    return response
 
 
 def grant_promo(user,actor,request_id,amount,reason):
