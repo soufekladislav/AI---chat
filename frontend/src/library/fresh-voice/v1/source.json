@@ -1,0 +1,11 @@
+{
+  "repository": "soufekladislav/Karel",
+  "commit": "95b5dd685c43a12ed782738c42f458d311cf9fa9",
+  "path": "app/static/library/fresh-voice/v1/",
+  "version": "1.0.0",
+  "git_blob_sha1": {
+    "voice.mjs": "520a1ff88ccb9097fb3514c049673a91cd20c027",
+    "voice.d.mts": "c04e888b6078c5187083153bd4c659edcf9f193d",
+    "README.md": "7ccb113383c40da1285d82b9953843cbf559395b"
+  }
+}
