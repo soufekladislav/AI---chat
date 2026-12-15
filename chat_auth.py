@@ -540,6 +540,20 @@ def admin_index():
     return render_template('admin_dashboard.html',stats=stats,diagnostic_url='https://aiengine.freshcrackers.cz/admin/diagnostics')
 
 
+@bp.route('/admin/session-settings',methods=['GET','POST'])
+@admin_required
+def admin_session_settings():
+    if request.method=='POST':
+        if not csrf_valid():abort(403)
+        try:
+            store.set_session_days(int(request.form.get('lifetime_days','')))
+        except (ValueError,TypeError):
+            return render_template('admin_session_settings.html',days=store.session_days(),error='Vyber platnou délku přihlášení.'),400
+        flash('Délka přihlášení byla uložena.','success')
+        return redirect(url_for('account.admin_session_settings'))
+    return render_template('admin_session_settings.html',days=store.session_days(),error=None)
+
+
 @bp.post('/api/feedback')
 @login_required
 @csrf_required

@@ -59,7 +59,7 @@ if len(secret) < 32:
     raise RuntimeError("CHAT_SESSION_SECRET musí být v .env náhodný řetězec alespoň 32 znaků.")
 app.config.update(SECRET_KEY=secret, SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
-                  PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=90)) # server-side policy is authoritative)
 app.register_blueprint(account_bp)
 app.config["JSON_AS_ASCII"] = False
 app.config["MAX_CONTENT_LENGTH"] = 7 * 1024 * 1024
