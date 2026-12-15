@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.13
+ * Version: 0.2.14
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.13');
+define('FA_VERSION','0.2.14');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -582,6 +582,14 @@ add_action('wp_enqueue_scripts',function(){
     $ajax=fa_url(admin_url('admin-ajax.php'));if(!$ajax)return;
     wp_enqueue_script('fresh-advisor-bridge',plugins_url('bridge.js',__FILE__),array(),FA_VERSION,true);
     $cfg=array('siteId'=>fa_pair()['site_id'],'chatOrigin'=>FA_CHAT,'ajax'=>$ajax.'?action=fresh_advisor_rpc','brand'=>array_merge(fa_brand(),array('width'=>fa_settings()['width'],'position'=>fa_settings()['position'])),'pageId'=>is_singular()?get_queried_object_id():(is_home()?absint(get_option('page_for_posts',0)):0));
+    // Only identify an approved public article on its own page. No full article is sent by PHP.
+    if(is_singular('post')){
+        $post=get_post($cfg['pageId']);$settings=fa_settings();
+        if(fa_public_source($post)&&($settings['source_mode']==='public'||in_array((int)$post->ID,fa_ids($settings['sources']),true))){
+            $url=fa_url(get_permalink($post));
+            if($url)$cfg['article']=array('url'=>$url,'title'=>fa_safe_text($post->post_title,180));
+        }
+    }
     wp_add_inline_script('fresh-advisor-bridge','window.FreshAdvisorConfig='.wp_json_encode($cfg,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
 });
 add_action('delete_user',function($uid){

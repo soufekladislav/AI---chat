@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 const script=fs.readFileSync(new URL("../wordpress/fresh-advisor/bridge.js",import.meta.url),"utf8");
-function boot(state,{theme="light",mobile=false,nav=false,viewport=null,fetcher=null}={}){
+function boot(state,{theme="light",mobile=false,nav=false,viewport=null,fetcher=null,article=null,href="https://example.com/page",articleText=""}={}){
   const events={},nodes={},inlineButtons=[];
   function element(tag){return {tag,style:{},listeners:{},children:[],setAttribute(k,v){this[k]=v;},append(...x){this.children.push(...x);},prepend(...x){this.children.unshift(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,v){this.listeners[k]=v;},remove(){this.removed=true;},focus(){this.focused=true;},contentWindow:{postMessage(){}}};}
-  const document={createElement:element,getElementById:()=>null,addEventListener(k,v){events['document:'+k]=v;},querySelectorAll:selector=>selector==='[data-fresh-advisor-open]'?inlineButtons:nav?[{getClientRects:()=>[{}],getBoundingClientRect:()=>({height:65,top:735,bottom:800})}]:[],body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
-  const window={FreshAdvisorConfig:{siteId:"site-a",chatOrigin:"https://chat.freshcrackers.cz",ajax:"https://example.com/ajax",brand:{name:"Paja",claim:"Test",color:"#587900",theme},pageId:1},innerHeight:800,matchMedia:()=>({matches:mobile}),addEventListener(k,v){events[k]=v;}};
+  const document={createElement:element,getElementById:()=>null,addEventListener(k,v){events['document:'+k]=v;},documentElement:{lang:"cs-CZ"},querySelectorAll:selector=>selector==='[data-fresh-advisor-open]'?inlineButtons:articleText&&selector==="article .entry-content"?[{innerText:articleText,getClientRects:()=>[{}]}]:nav?[{getClientRects:()=>[{}],getBoundingClientRect:()=>({height:65,top:735,bottom:800})}]:[],body:{append(...els){for(const e of els)nodes[e.id]=e;}}};
+  const window={FreshAdvisorConfig:{siteId:"site-a",chatOrigin:"https://chat.freshcrackers.cz",ajax:"https://example.com/ajax",brand:{name:"Paja",claim:"Test",color:"#587900",theme},pageId:1,article},innerHeight:800,matchMedia:()=>({matches:mobile}),addEventListener(k,v){events[k]=v;}};
   window.top=window;
   if(viewport)window.visualViewport={...viewport,addEventListener(){}};
-  const navigated=[];const location={origin:"https://example.com",href:"https://example.com/page",assign:url=>navigated.push(url)};
-  const sessionStorage={getItem:k=>state.get(k)??null,setItem:(k,v)=>state.set(k,v)};
+  const navigated=[];const location={origin:"https://example.com",href,assign:url=>navigated.push(url),reload:()=>navigated.push(href)};
+  const sessionStorage={getItem:k=>state.get(k)??null,setItem:(k,v)=>state.set(k,v),removeItem:k=>state.delete(k)};
   vm.runInNewContext(script,{window,document,URL,location,sessionStorage,fetch:fetcher});
   return {events,navigated,inlineButtons,element,launcher:nodes["fresh-advisor-launcher"],panel:nodes["fresh-advisor-panel"]};
 }
@@ -37,7 +37,7 @@ test("site theme and mobile launcher above visible community navigation",()=>{
   assert.equal(boot(new Map(),{nav:true}).launcher.style.bottom,"18px");
 });
 
-test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.13/);});
+test("dark theme is carried to the frame before AJAX initialization",()=>{const a=boot(new Map(),{theme:"dark"});a.launcher.listeners.click();assert.match(a.panel.children[1].children[0].src,/&theme=dark&ui=0.2.14/);});
 
 function linkEvent(app,kind,href,nonce="verified"){
   const source=app.panel.children[1].children[0].contentWindow,origin="https://chat.freshcrackers.cz";
@@ -122,4 +122,36 @@ test("cold open starts WP bootstrap before iframe handshake; one init only",asyn
   await a.events.message({source,origin,data:{type:"fresh-advisor:ready",nonce:"test-nonce"}});
   await a.events.message({source,origin,data:{type:"fresh-advisor:rpc",nonce:"test-nonce",id:"init-1",op:"init"}});
   assert.equal(calls,1);assert.equal(delivered.result.ok,true);assert.equal(delivered.result.actor,undefined);
+});
+
+test("article listen validates session, origin and nonce, keeps drawer on mobile, consumes request on destination",async()=>{
+  const state=new Map(),fetcher=async()=>({status:200,ok:true,json:async()=>({ok:true,actor:"guest-a",config:{}})}),origin="https://chat.freshcrackers.cz";
+  const first=boot(state,{mobile:true,fetcher});first.launcher.listeners.click();
+  const frame=first.panel.children[1].children[0],source=frame.contentWindow;
+  const event=(type,data={})=>first.events.message({origin,source,data:{type,nonce:"listen-nonce",...data}});
+  await event("fresh-advisor:ready");
+  await event("fresh-advisor:listen",{href:"https://example.com/article"});assert.deepEqual(first.navigated,[]);
+  await event("fresh-advisor:rpc",{id:"init",op:"init"});
+  await event("fresh-advisor:listen",{href:"https://evil.example/article"});
+  await event("fresh-advisor:listen",{href:"https://example.com/article",nonce:"wrong"});
+  assert.deepEqual(first.navigated,[]);
+  await event("fresh-advisor:listen",{href:"https://example.com/article"});
+  assert.deepEqual(first.navigated,["https://example.com/article"]);assert.equal(state.get("fresh-advisor:open:site-a"),"1");
+  const next=boot(state,{mobile:true,fetcher,href:"https://example.com/article",article:{url:"https://example.com/article",title:"Title"},articleText:"Full visible article."});
+  assert.equal(next.panel.hidden,false);assert.equal(next.panel.style.height,"48dvh");
+  const child=next.panel.children[1].children[0].contentWindow;
+  let response;child.postMessage=data=>{response=data;};
+  await next.events.message({origin,source:child,data:{type:"fresh-advisor:ready",nonce:"next"}});
+  await next.events.message({origin,source:child,data:{type:"fresh-advisor:rpc",nonce:"next",id:"init",op:"init"}});
+  assert.equal(response.result.config.articlePlayback.text,"Full visible article.");assert.equal(response.result.config.articleVoice,true);
+  assert.equal(state.has("fresh-advisor:listen:site-a"),false);
+});
+test("article navigation refuses to read an unapproved or different destination",async()=>{
+  const state=new Map([["fresh-advisor:open:site-a","1"],["fresh-advisor:listen:site-a",JSON.stringify({href:"https://example.com/other",at:Date.now()})]]);
+  const fetcher=async()=>({status:200,ok:true,json:async()=>({ok:true,actor:"guest-a",config:{}})});
+  const app=boot(state,{fetcher,articleText:"Should not be sent",article:{url:"https://example.com/page",title:"Wrong post"}});
+  const source=app.panel.children[1].children[0].contentWindow,origin="https://chat.freshcrackers.cz";let response;source.postMessage=data=>{response=data;};
+  await app.events.message({origin,source,data:{type:"fresh-advisor:ready",nonce:"test"}});
+  await app.events.message({origin,source,data:{type:"fresh-advisor:rpc",nonce:"test",id:"init",op:"init"}});
+  assert.equal(response.result.config.articlePlayback.text,undefined);assert.ok(response.result.config.articlePlayback.error);
 });

@@ -4,10 +4,10 @@ import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePri
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
 import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download,Volume2,Square} from "lucide-react";
 import remarkGfm from "remark-gfm";
-import type {Persona,Attachment,SourceCard} from "./api";
+import type {Persona,Attachment,SourceCard,ArticlePlayback} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
 import {safeHref,linkDestination} from "./chat-links";
-const LinkContext=createContext({origin:location.origin,framed:window.parent!==window});
+const LinkContext=createContext({origin:location.origin,framed:window.parent!==window,articleVoice:false,busy:false});
 function ChatText(){const ctx=useContext(LinkContext);return <MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const dest=linkDestination(href,ctx.origin,ctx.framed);return dest?<a {...dest}>{children}</a>:<span>{children}</span>}}}/>;}
 function BrandWelcome({html,origin}:{html:string;origin?:string}){
   // Inert template parsing; never insert untrusted HTML or allow interactive/active tags.
@@ -46,6 +46,22 @@ function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
   return <><button type="button" className="fc-icon fc-voice" aria-label={label} title={label} aria-pressed={active} disabled={!freshVoice.supported} onClick={()=>freshVoice.toggle(id,content.current?.innerText||"")} >{active?<Square size={16}/>:<Volume2 size={17}/>}</button>{state.errorId===id&&<small role="status" className="fc-voice-error">{state.error}</small>}</>;
 }
 
+function ArticleVoice({article}:{article:ArticlePlayback}){
+  const id=useId();
+  const state=useSyncExternalStore(freshVoice.subscribe,freshVoice.getSnapshot);
+  const active=state.activeId===id;
+  const speech=article.text?article.title+". "+article.text:"";
+  useEffect(()=>{
+    // Navigation creates a new document; some browsers require a new user gesture.
+    const timer=window.setTimeout(()=>{if(speech)freshVoice.toggle(id,speech,article.lang);},0);
+    return()=>{window.clearTimeout(timer);freshVoice.stop(id);};
+  },[id,speech,article.lang]);
+  return <div className="fc-article-voice" role="region" aria-label="Poslech článku"><strong>{article.title}</strong>
+    {speech&&<button type="button" className="fc-article-listen" disabled={!freshVoice.supported} aria-pressed={active} onClick={()=>freshVoice.toggle(id,speech,article.lang)}>{active?<Square size={16}/>:<Volume2 size={17}/>} {active?"Zastavit předčítání":"Spustit předčítání"}</button>}
+    <small role="status">{article.error||(state.errorId===id?state.error:!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné.":active?"Probíhá poslech článku.":"Pokud se čtení nespustilo automaticky, stiskni Spustit předčítání.")}</small>
+  </div>;
+}
+
 function CopyAction({content}:{content:RefObject<HTMLDivElement|null>}){
   return <ActionBarPrimitive.Root hideWhenRunning className="fc-actions">
     <ActionBarPrimitive.Copy aria-label="Kopírovat zprávu" title="Kopírovat zprávu" className="fc-icon">
@@ -72,11 +88,13 @@ function MessageCards(){
     if(!dest||new URL(dest.href).origin!==(external?card.source_origin:ctx.origin))return null;
     const image=safeHref(card.image);
     const thumbnail=image&&new URL(image).protocol==="https:"&&(card.source_kind==="web"?new URL(image).origin==="https://imgs.search.brave.com":new URL(image).origin===card.source_origin)?image:null;
-    return <a key={i} className="fc-source-card" {...dest}>
+    const listen=(window as Window & {FreshAdvisorListen?:(href:string)=>void}).FreshAdvisorListen;
+    const canListen=ctx.articleVoice&&!external&&card.type==="post"&&new URL(dest.href).origin===ctx.origin&&typeof listen==="function";
+    return <div key={i} className="fc-source-item"><a className="fc-source-card" {...dest}>
       {thumbnail&&<img src={thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
       <span className="fc-source-card-copy"><small>{card.type==="product"?"Produkt":card.type==="post"?"Článek":"Stránka"}</small><strong>{card.title}</strong>{card.price&&<b>{card.price}{card.source_kind==="web"?" · indexovaná cena":""}</b>}{card.source_kind==="web"&&<small>{new URL(dest.href).hostname}{card.source_date?" · "+card.source_date:""}</small>}{typeof card.in_stock==="boolean"&&<small>{card.in_stock?"Skladem":"Není skladem"}</small>}
       {card.excerpt&&<span className="fc-source-excerpt">{card.excerpt}</span>}<span className="fc-source-cta">{card.type==="product"?"Prohlédnout produkt":card.type==="post"?"Přečíst článek":"Zjistit více"} →</span></span>
-    </a>;
+    </a>{canListen&&<button type="button" className="fc-article-listen" disabled={ctx.busy||!freshVoice.supported} onClick={()=>listen?.(dest.href)}><Volume2 size={17}/> Poslechnout článek</button>}</div>;
   })}</div>;
 }
 function AssistantMessage(){
@@ -133,9 +151,10 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
     </div>
   </ComposerPrimitive.Root>;
 }
-export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean}){
+export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false,articleVoice=false,articlePlayback}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean;articleVoice?:boolean;articlePlayback?:ArticlePlayback|null}){
   const composer=<><Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/><p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p></>;
-  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window}}><ThreadPrimitive.Root className="fc-thread">
+  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window,articleVoice:advisor&&articleVoice,busy:busy||disabled}}><ThreadPrimitive.Root className="fc-thread">
+    {advisor&&articlePlayback&&<ArticleVoice article={articlePlayback}/>}
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}>{!disabled&&<div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div>}</AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
