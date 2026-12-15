@@ -17,6 +17,7 @@ import time
 import uuid
 
 from dotenv import dotenv_values, set_key
+from httpx import HTTPError
 
 ROOT = Path(__file__).resolve().parent
 
@@ -98,7 +99,7 @@ def legacy_plan(rows, selected, auth, store, wordpress):
             remote = verified_profile(auth, fid)
             if str(remote.get("email","")).strip().lower() != email or store.user_by_fresh_id(fid):
                 raise ValueError("Konflikt identity.")
-        except (ValueError, auth.httpx.HTTPError):
+        except (ValueError, HTTPError):
             print(f"Chat ID {uid}: centrální účet neověřený nebo konflikt.")
             pending.append(uid)
             continue
@@ -240,7 +241,7 @@ def main():
     if not args.apply:
         print("DRY RUN: žádné změny.")
         return
-    if plan and input("Potvrď, že jsi nezávisle ověřil vlastnictví obou identit výše (napiš POTVRZUJI): ").strip()!="POTVRZUJI":
+    if plan and input("Potvrď, že jsi nezávisle ověřil vlastnictví identit výše (napiš POTVRZUJI): ").strip()!="POTVRZUJI":
         raise RuntimeError("Migrace nepotvrzena.")
     backup = Path(tempfile.mkdtemp(prefix="credit-",dir=ROOT.parent))
     shutil.copyfile(ROOT/".env",backup/"chat.env")
