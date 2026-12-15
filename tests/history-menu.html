@@ -36,7 +36,10 @@ async function run(){
    assert(bell&&bell.getAttribute("href")==="/account/notifications","standalone bell missing");
    assert(bell.getClientRects().length&&bell.querySelector("svg"),"bell not visible");
    assert(!$(".fc-sidebar .fc-nav[href='/account/notifications']"),"old primary notice button");
-   assert($(".fc-account-controls .fc-account-notifications"),"profile notice link missing");
+   assert(!$(".fc-account-controls a[href='/account/notifications']"),"duplicate fixed notice link");
+   $(".fc-header button[aria-label='Nastavení']").click();
+   assert($(".fc-settings-menu a[href='/account/notifications']"),"settings notice link missing");
+   $(".fc-header button[aria-label='Nastavení']").click();
    await wait(()=>bell.querySelector("[data-notice-count]").textContent==="3"&&!bell.querySelector("[data-notice-count]").hidden,"unread count not on bell");
    const r=bell.getBoundingClientRect();assert(r.left>=0&&r.right<=innerWidth+1&&r.width>=28,"bell outside viewport");
  }else{
