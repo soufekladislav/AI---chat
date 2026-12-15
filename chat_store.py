@@ -149,14 +149,14 @@ def create_local_user(email, password_hash, max_accounts):
         return uid
 
 
-def list_conversations(user_id, limit=80, scope='', archived=False, search=''):
+def list_conversations(user_id, limit=300, scope='', archived=False, search=''):
     sql='SELECT id,title,created_at,updated_at,archived_at FROM chat_conversations WHERE user_id=%s AND scope_key=%s'
     args=[user_id,scope]
     sql+=' AND archived_at IS NOT NULL' if archived else ' AND archived_at IS NULL'
     if search:
         sql+=' AND LOCATE(%s,title)>0'
         args.append(search[:180])
-    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,100)])))
+    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,300)])))
 
 
 def change_conversation(user_id, conversation_id, scope, title=None, archived=None):

@@ -90,7 +90,7 @@ def provision_after_login(uid, fresh_id):
 @click.option('--apply',is_flag=True,help='Actually provision already verified central accounts.')
 def migrate_engine_accounts(apply):
     """Idempotent migration, read-only by default; no emails/passwords in output."""
-    rows=store.fetchall("SELECT id,fresh_user_id FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id")
+    rows=store.fetchall("SELECT id,fresh_user_id,created_at FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id")
     counts={'eligible':0,'needs_verification':0,'linked':0,'conflict':0,'unavailable':0}
     for user in rows:
         if not user.get('fresh_user_id'):
@@ -103,6 +103,28 @@ def migrate_engine_accounts(apply):
             counts[state]+=1
             if state!='linked':click.echo(f"Chat ID {user['id']}: {state}")
     click.echo(('APPLY ' if apply else 'DRY RUN ')+str(counts))
+
+
+@bp.cli.command('verify-engine-billing')
+def verify_engine_billing():
+    """Read-only check of real account billing, including regular users."""
+    rows=store.fetchall("SELECT id,fresh_user_id,role FROM chat_users WHERE is_active=1 AND role<>'embedded' ORDER BY id")
+    counts={}
+    for user in rows:
+        role='admin' if user['role']=='admin' else 'user'
+        if not user.get('fresh_user_id'):state='needs_verification'
+        else:
+            credit=credit_summary(user)
+            if credit is None:state='billing_ui_disabled'
+            elif credit.get('state')!='ready':state=credit.get('state','unavailable')
+            elif not credit.get('billing_enabled'):state='billing_disabled'
+            else:state='billing_enabled'
+        label=role+':'+state
+        counts[label]=counts.get(label,0)+1
+        if state!='billing_enabled':click.echo(f"Chat ID {user['id']}: {label}")
+    click.echo(str(counts))
+    if any(not label.endswith(':billing_enabled') for label in counts):
+        raise click.ClickException('Některé aktivní účty nemají ověřené účtování.')
 
 
 def central_configured():
