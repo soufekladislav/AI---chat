@@ -16,9 +16,10 @@ try:
     time.sleep(1)
     with httpx.Client(timeout=15) as client:
         headers={"Host":"advisor.example.test","Origin":origin}
-        def rpc(op,actor=None,path=None,method="GET",body=None,cookies=None,expected=200,origin_override=None):
+        def rpc(op,actor=None,path=None,method="GET",body=None,cookies=None,expected=200,origin_override=None,status_mode=None):
             h=dict(headers)
             if origin_override:h["Origin"]=origin_override
+            if status_mode:h["X-FA-Test-Status"]=status_mode
             if cookies:h["Cookie"]="; ".join(k+"="+v for k,v in cookies.items())
             payload={"op":op,"actor":actor,"path":path,"method":method,"body":body,"page_id":fixture["page"]}
             result=client.post(url,headers=h,json=payload)
@@ -54,6 +55,14 @@ try:
         assert restored["config"]["initial"]["latest"]["messages"][-1]["content"]=="Verified test answer"
         assert restored["config"]["initial"]["latest"]["messages"][-1]["meta"]["cards"]==answer["meta"]["cards"]
         rpc("api",actor,"/api/chat","POST",{"conversation_id":cid,"request_id":rid,"message":"Backpack"},guest_cookie,409)
+        # A transient central outage must not invalidate the WordPress actor.
+        for mode in ("503","transport","invalid"):
+            rpc("api",actor,"/api/context",cookies=guest_cookie,expected=503,status_mode=mode)
+            rpc("init",cookies=guest_cookie,expected=503,status_mode=mode)
+            _,during=rpc("api",actor,"/api/conversations/"+cid,cookies=guest_cookie)
+            assert during["messages"]==answer["messages"]
+        rpc("api",actor,"/api/context",cookies=guest_cookie,expected=403,status_mode="403")
+        rpc("api",actor,"/api/context",cookies=guest_cookie)
         other_res,other=rpc("init")
         other_cookie={"fresh_advisor_guest":other_res.cookies.get("fresh_advisor_guest")}
         assert other["config"]["initial"]["latest"] is None
