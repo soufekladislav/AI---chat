@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Runtime artifacts and pinned canonical components are byte-exact.
+# Windows autocrlf must not change size, SHA-256 or git blob identity.
+static/fresh-chat-ui/** -text
+frontend/src/library/fresh-voice/** -text

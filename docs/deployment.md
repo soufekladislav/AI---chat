@@ -80,3 +80,8 @@ V existující .env doplnit CHAT_PUSH_VAPID_KEY_FILE=/home2/lauhannq/fresh-chat-
 
 ## 0.6.26.4 – standalone frontend
 Hlavní Chat používá fyzické soubory entry-<verze>.js a style-<verze>.css, aby CDN nebo prohlížeč nemohl zaměnit aktualizaci za dřívější URL. Stabilní entry.js/style.css zůstávají pro Advisor a vložené aplikace. Build vytváří obě identické varianty; release a deploy kontrolují shodu a přítomnost zvonku. Browser test nad skutečným rozbaleným ZIP ověřuje horní lištu, nepřečtený počet, nepřítomnost velkého tlačítka a mobilní režim. Bez nové migrace nebo konfigurace.
+
+## 0.6.26.10 – ověření úplnosti frontendu a obnova po výpadku
+Backend `/health` může vrátit 200 i při chybějícím JavaScriptu a CSS. Za funkční nasazení se považuje až `/ready` HTTP 200 a otevření přihlášeného Chatu a Advisoru. Produkční incident 16. 12. 2026: frontendové soubory `entry-0.6.26.10.js`, `style-0.6.26.10.css` a licenční dokumentace Voice vracely 404, zatímco v ověřeném main existovaly; několik souborů Voice bylo změněno pouze konverzí LF na CRLF. Přesná příčina vynechání souborů při kopírování nebyla doložena.
+
+Používej ověřený ZIP z main, rozbalený přímo na EXON v režimu beze změny bajtů (ne textový ASCII FTP ani selektivní synchronizaci). `.gitattributes` chrání generovaný frontend a kanonickou hlasovou knihovnu před konverzí `core.autocrlf` při Git checkoutu; nechrání před vynecháním souborů nebo konverzí v externím FTP klientovi. Nepřepisuj `.env`, konfiguraci Passengeru ani databázi. Při opravě stejné verze stačí přesný adresář `static/fresh-chat-ui/` ze ZIPu a restart; není třeba opakovat migrace. Ověř `/ready`, HTTP 200 pro obě verzované URL, skutečné otevření Chatu a Advisoru. Voice readiness zůstává součástí ověření; test na mobilu zůstává samostatný.
