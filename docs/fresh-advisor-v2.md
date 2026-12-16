@@ -42,3 +42,7 @@ Společná komponenta zpráv `Thread.tsx` poskytuje ruční tlačítko reprodukt
 ### Fresh Voice – poslech článku jedním kliknutím (0.2.15)
 
 Fresh Chat 0.6.26.10, kanonická komponenta 2.0.1, statický hlas Jirka a WASM 2.0.0. Aktualizovat oba hosty: Fresh Chat použije verzované entry i v iframe, Advisor po autorizaci veřejného článku zobrazí původní stránku v same-origin sandbox iframe za zachovaným chatem. Uživatelský klik synchronně odemkne Web Audio a čeká na text z viditelného těla článku. Bez dalšího potvrzení, bez Engine a bez kreditů. Pokud web zakáže vlastní iframe nebo text není jednoznačně dostupný, zobrazí se konkrétní chyba; nedochází k automatickému přesměrování nebo úniku soukromých stránek. Starý plugin nenabízí nový poslech článku. Mobilní a produkční přejímka je samostatná.
+
+
+## Fresh Chat 0.6.26.11 – Fresh Voice Live
+Při otevření viditelného chatu se po vykreslení připraví místní worker a uložený hlas; první stažení přibližně 92 MB. Při šetření dat se automatické přednačtení vynechá. Ve veřejném Advisoru jsou ovládací prvky hlasu viditelné až při úspěšné tiché přípravě (bez zvuku), ostatní funkce jsou ihned dostupné. Žádné generování na serveru, žádný update pluginu, žádná změna DB/párování. Cache se může vymazat nebo oddělit podle webu. Mobilní přejímka vlastníkem.
