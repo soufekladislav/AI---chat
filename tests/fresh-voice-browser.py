@@ -46,6 +46,10 @@ def main():
             assert all(x['rate']==22050 and x['n']>22050 and 0.01<x['peak']<2 for x in pcm),pcm
             before=Handler.seen.count('/static/fresh-chat-ui/voice/2.0.0/jirka.onnx')
             assert before==1,before
+            assert page.evaluate('window.voice.prepare()') is True
+            assert page.evaluate('window.voice.getSnapshot().readiness')=='ready'
+            assert page.evaluate('window.started')==0,'preparation must be silent'
+            assert Handler.seen.count('/static/fresh-chat-ui/voice/2.0.0/jirka.onnx')==before,'warmup should use cached model'
             page.get_by_role('button',name='Přečíst nahlas').click()
             page.wait_for_function('window.started>0 || window.voiceError')
             assert page.evaluate('window.started')==1,page.evaluate('window.voiceError')
