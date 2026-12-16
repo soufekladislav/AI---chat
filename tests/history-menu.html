@@ -20,9 +20,9 @@ const reply=(path,method="GET",body=null)=>{
 };
 window.fetch=async(path,init={})=>new Response(JSON.stringify(reply(typeof path==="string"?path:path.url,init.method||"GET",typeof init.body==="string"?JSON.parse(init.body):null)),{headers:{"Content-Type":"application/json"}});
 window.FreshAdvisorRpc=async(_op,data)=>reply(data.path,data.method,data.body);
-const spoken=[],speechCalls=[];let canceled=0;
+const spoken=[],speechCalls=[];let canceled=0,prepareReply=null,prepareCalls=0;
 // Mock only local worker and Web Audio. An independent real PCM test covers inference.
-Object.defineProperty(window,"Worker",{configurable:true,value:class{postMessage({id,text}){speechCalls.push(text);queueMicrotask(()=>this.onmessage({data:{id,type:"audio",pcm:new Float32Array([0.1,0.2]),sampleRate:22050}}));}terminate(){}}});
+Object.defineProperty(window,"Worker",{configurable:true,value:class{postMessage({id,text,type}){if(type==="prepare"){prepareCalls++;const ready=()=>this.onmessage({data:{id,type:"ready"}});if(advisor)prepareReply=ready;else queueMicrotask(ready);return;}speechCalls.push(text);queueMicrotask(()=>this.onmessage({data:{id,type:"audio",pcm:new Float32Array([0.1,0.2]),sampleRate:22050}}));}terminate(){}}});
 Object.defineProperty(window,"AudioContext",{configurable:true,value:class{state="running";destination={};resume(){return Promise.resolve();}createBuffer(){return {copyToChannel(){}};}createBufferSource(){return {connect(){},disconnect(){},start(){spoken.push(this.onended);},stop(){canceled++;}};}}});
 window.prompt=()=>"Nový název B";window.confirm=()=>true;
 window.addEventListener("error",event=>{document.querySelector("#result").textContent=event.message;document.querySelector("#result").dataset.result="fail";});
@@ -35,6 +35,10 @@ const action=name=>[...document.querySelectorAll(".fc-history-menu button")].fin
 function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:100}));}
 async function run(){
  await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
+ if(advisor){
+   assert(!$(".fc-user .fc-voice")&&!$(".fc-assistant .fc-voice"),"unprepared public voice was offered");
+   await wait(()=>prepareReply,"warmup not started");assert(prepareCalls===1&&spoken.length===0&&speechCalls.length===0,"warmup must be single and silent");prepareReply();
+ }
  const userVoice=await wait(()=>$(".fc-user .fc-voice"),"user voice missing"), assistantVoice=await wait(()=>$(".fc-assistant .fc-voice"),"assistant voice missing");
  userVoice.click();await wait(()=>userVoice.getAttribute("aria-pressed")==="true"&&spoken.length===1,"user voice did not start");
  assert(speechCalls.join("|")==="Obsah a","wrong user speech text");
