@@ -5,6 +5,13 @@ add_filter('pre_http_request',function($pre,$args,$url){
     if(strpos($url,'https://chat.freshcrackers.cz/v2/advisor/')!==0)return new WP_Error('test_offline','CI prohibits external HTTP.');
     $payload=json_decode($args['body']??'',true);
     if(($args['headers']['X-Fresh-Advisor-Secret']??'')!==str_repeat('a',64)||($payload['site_id']??'')!=='11111111-1111-4111-8111-111111111111')return new WP_Error('test_auth','Missing test binding');
+    // Test header is recognized only inside this CI-only HTTP mock.
+    if(substr($url,-7)==='/status'){
+        $mode=$_SERVER['HTTP_X_FA_TEST_STATUS']??'';
+        if($mode==='transport')return new WP_Error('test_offline','Simulated restart');
+        if($mode==='invalid')return array('headers'=>array(),'body'=>'<html>restarting</html>','response'=>array('code'=>200,'message'=>'OK'),'cookies'=>array(),'filename'=>null);
+        if(in_array($mode,array('503','403'),true))return array('headers'=>array(),'body'=>json_encode(array('ok'=>false)),'response'=>array('code'=>(int)$mode,'message'=>'Test'),'cookies'=>array(),'filename'=>null);
+    }
     $response=array('ok'=>true,'version'=>'0.5.0');
     if(substr($url,-4)==='/run'){
         $knowledge=json_encode($payload['knowledge']);

@@ -46,3 +46,6 @@ Fresh Chat 0.6.26.10, kanonická komponenta 2.0.1, statický hlas Jirka a WASM 2
 
 ## Fresh Chat 0.6.26.11 – Fresh Voice Live
 Při otevření viditelného chatu se po vykreslení připraví místní worker a uložený hlas; první stažení přibližně 92 MB. Při šetření dat se automatické přednačtení vynechá. Ve veřejném Advisoru jsou ovládací prvky hlasu viditelné až při úspěšné tiché přípravě (bez zvuku), ostatní funkce jsou ihned dostupné. Žádné generování na serveru, žádný update pluginu, žádná změna DB/párování. Cache se může vymazat nebo oddělit podle webu. Mobilní přejímka vlastníkem.
+
+### 0.2.16 – dočasná nedostupnost centrálního Chatu
+Při restartu nebo neplatné odpovědi centrálního status endpointu WordPress vrací 503; iframe nevydává tento stav za ztrátu identity. Skutečné 401/403 zůstává odmítnutím přístupu. Kontrola původu a identity na každém RPC, historie v původní WP DB a žádný automatický placený retry se nemění. Test WP AJAX simuluje nedostupný upstream, neplatnou odpověď, odmítnutí i obnovu historie.

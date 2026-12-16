@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Fresh Advisor
  * Description: Webový AI poradce propojený s Fresh Chat a Fresh AI Engine.
- * Version: 0.2.15
+ * Version: 0.2.16
  * Author: Fresh Crackers
  * Author URI: https://www.freshcrackers.cz/
  * Plugin URI: https://www.freshcrackers.cz/
@@ -18,7 +18,7 @@
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-define('FA_VERSION','0.2.15');
+define('FA_VERSION','0.2.16');
 define('FA_FILE',__FILE__);
 define('FA_CHAT','https://chat.freshcrackers.cz');
 require_once __DIR__.'/updater.php';
@@ -417,6 +417,15 @@ function fa_knowledge($message,$page_id,$history=array(),$actor_kind='guest'){
 }
 function fa_fail($message,$status=400){wp_send_json(array('ok'=>false,'error'=>$message),$status);}
 function fa_ok($data=array()){wp_send_json(array_merge(array('ok'=>true),$data));}
+// A failed health check is not proof that the visitor's WordPress identity
+// changed. Fail closed for actual authorization denial, but leave an existing
+// authorized conversation intact during an upstream outage. No paid retry.
+function fa_require_advisor_status($remote){
+    $status=(int)($remote['status']??0);
+    if($status>=200&&$status<300&&!empty($remote['data']['ok']))return;
+    if(in_array($status,array(401,403),true))fa_fail('Web není připojen nebo nemá oprávnění.',403);
+    fa_fail('Fresh Chat je dočasně nedostupný. Zkus to znovu.',503);
+}
 function fa_get_thread($id,$actor,$lock=false){
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM ".fa_table()." WHERE id=%s AND owner=%s AND (kind='member' OR updated_at>=UTC_TIMESTAMP()-INTERVAL 1 DAY)".($lock?" FOR UPDATE":""),$id,$actor['hash']),ARRAY_A);
@@ -457,7 +466,7 @@ function fa_rpc(){
     if(!$actor)fa_fail('Relace vypršela.',401);
     if($op==='init'){
         $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>!empty(fa_settings()['web_search']))),fa_pair()['secret'],15);
-        if(empty($remote['data']['ok']))fa_fail('Web není připojen.',403);
+        fa_require_advisor_status($remote);
         fa_ok(array('config'=>array('persona'=>fa_persona(),'brand'=>fa_brand(),'initial'=>fa_bootstrap($actor),'webSearch'=>!empty(fa_settings()['web_search'])&&!empty($remote['data']['web_search']),'guest'=>$actor['kind']==='guest','canClaimGuest'=>$actor['kind']==='member'&&fa_guest_count()>0,'loginUrl'=>fa_login_url(),'displayName'=>'','draftNamespace'=>hash('sha256',fa_pair()['site_id'].':'.$actor['hash']),'context'=>array('module_label'=>'Poradce webu'),'articleVoiceOneClick'=>true),'actor'=>$actor['hash']));
     }
     if($op!=='api'||!is_string($input['actor']??null)||!hash_equals($actor['hash'],$input['actor']))fa_fail('Identita se změnila. Otevři chat znovu.',403);
@@ -476,7 +485,7 @@ function fa_rpc(){
     if($route==='/api/status'||$route==='/api/context'){
         if($method!=='GET')fa_fail('Neplatná metoda.',405);
         $remote=fa_remote('/v2/advisor/status',array_merge(fa_site_payload(),array('check_search'=>false)),fa_pair()['secret'],8);
-        if(empty($remote['data']['ok']))fa_fail('Připojení není dostupné.',403);
+        fa_require_advisor_status($remote);
         fa_ok(array('engine_ok'=>true,'authorization_verified'=>true,'credits_verified'=>false));
     }
     $table=fa_table();

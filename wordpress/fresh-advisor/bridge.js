@@ -155,7 +155,7 @@ function fresh(focus){
   initAbort=typeof AbortController==="function"?new AbortController():null;
   initRequest=hostRequest({op:"init"},initAbort?.signal);
   iframe=document.createElement("iframe");iframe.title=cfg.brand.name;iframe.allow="autoplay";iframe.referrerPolicy="no-referrer";iframe.style.cssText="display:block;width:100%;height:100%;border:0";
-  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.15";
+  iframe.src=cfg.chatOrigin+"/advisor/frame?site="+encodeURIComponent(cfg.siteId)+"&theme="+(dark?"dark":"light")+"&ui=0.2.16";
   body.replaceChildren(iframe);reveal(focus);
 }
 async function resume(focus){
