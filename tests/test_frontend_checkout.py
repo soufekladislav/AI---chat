@@ -10,6 +10,18 @@ PATHS = ('static/fresh-chat-ui/', 'frontend/src/library/fresh-voice/')
 
 
 class FrontendCheckoutTests(unittest.TestCase):
+    def test_published_runtime_is_not_excluded_by_gitignore(self):
+        tracked = subprocess.check_output(
+            ['git', 'ls-files', '-z', '--', 'static/fresh-chat-ui/'], cwd=ROOT
+        )
+        self.assertTrue(tracked, 'Published runtime is not tracked')
+        result = subprocess.run(
+            ['git', 'check-ignore', '--no-index', '-z', '--stdin'],
+            input=tracked, cwd=ROOT, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout.decode(errors='replace') or result.stderr.decode(errors='replace'))
+        self.assertEqual(result.stdout, b'')
+
     def test_autocrlf_preserves_exact_git_blobs(self):
         tracked = subprocess.check_output(
             ['git', 'ls-files', '--stage', '-z', '--', *PATHS], cwd=ROOT

@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]/"frontend/src/library/fresh-voice"
 class FreshVoiceSourceTests(unittest.TestCase):
     def test_pinned_canonical_assets(self):
-        for version,commit in (("v1","95b5dd685c43a12ed782738c42f458d311cf9fa9"),("v2","b3fe4b33b10e5570033d7968868d959fd06841e3")):
+        for version,commit in (("v1","95b5dd685c43a12ed782738c42f458d311cf9fa9"),("v2","f801f65bdbe75f199d280f8cf0b918aa071c8fa6")):
             root=ROOT/version
             pin=json.loads((root/"source.json").read_text())
             self.assertEqual(pin["repository"],"soufekladislav/Karel")

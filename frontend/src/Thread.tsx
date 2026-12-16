@@ -7,7 +7,7 @@ import remarkGfm from "remark-gfm";
 import type {Persona,Attachment,SourceCard,ArticlePlayback} from "./api";
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
 import {safeHref,linkDestination} from "./chat-links";
-const LinkContext=createContext({origin:location.origin,framed:window.parent!==window,articleVoice:false,busy:false});
+const LinkContext=createContext({origin:location.origin,framed:window.parent!==window,articleVoice:false,advisor:false,busy:false});
 function ChatText(){const ctx=useContext(LinkContext);return <MarkdownTextPrimitive remarkPlugins={[remarkGfm]} components={{img:({alt})=><span>[Obrázek: {alt||"externí obrázek"}]</span>,a:({href,children})=>{const dest=linkDestination(href,ctx.origin,ctx.framed);return dest?<a {...dest}>{children}</a>:<span>{children}</span>}}}/>;}
 function BrandWelcome({html,origin}:{html:string;origin?:string}){
   // Inert template parsing; never insert untrusted HTML or allow interactive/active tags.
@@ -31,7 +31,7 @@ function MessageFiles(){const files=useAuiState(s=>s.message.metadata.custom?.at
 function MessageTime(){const at=useAuiState(s=>s.message.createdAt);return at?<small className="fc-message-time">{at.toLocaleString("cs-CZ")}</small>:null;}
 
 import {createFreshVoice} from "./library/fresh-voice/v2/voice.mjs";
-const freshVoice=createFreshVoice({workerUrl:"/static/fresh-chat-ui/voice/2.0.0/worker.js",AudioContext:window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext,Worker:window.Worker});
+const freshVoice=createFreshVoice({workerUrl:"/static/fresh-chat-ui/voice/2.0.0/worker.js?v=2.0.2",AudioContext:window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext,Worker:window.Worker});
 window.addEventListener("pagehide",()=>freshVoice.stop());
 window.addEventListener("fc-embed-revoked",()=>freshVoice.stop());
 window.addEventListener("fc-voice-stop",()=>freshVoice.stop());
@@ -40,10 +40,12 @@ function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
   const id=useId();
   const state=useSyncExternalStore(freshVoice.subscribe,freshVoice.getSnapshot);
   const active=state.activeId===id;
+  const advisor=useContext(LinkContext).advisor;
   const hasText=useAuiState(s=>s.message.content.some(part=>part.type==="text"&&Boolean(part.text.trim())));
   const label=!freshVoice.supported?"Předčítání není v tomto prohlížeči dostupné":active?"Zastavit předčítání":"Přečíst nahlas";
   useEffect(()=>()=>freshVoice.stop(id),[id]);
   if(!hasText)return null;
+  if(advisor&&!active&&state.readiness!=="ready")return state.errorId===id?<small role="status" className="fc-voice-error">{state.error}</small>:null;
   return <><button type="button" className="fc-icon fc-voice" aria-label={label} title={label} aria-pressed={active} disabled={!freshVoice.supported} onClick={()=>freshVoice.toggle(id,content.current?.innerText||"")} >{active?<Square size={16}/>:<Volume2 size={17}/>}</button>{(state.errorId===id||(active&&state.status))&&<small role="status" className="fc-voice-error">{state.errorId===id?state.error:state.status}</small>}</>;
 }
 
@@ -59,6 +61,7 @@ function ArticleListen({href,disabled}:{href:string;disabled:boolean}){
     if(!article.text)throw Error(article.error||"Text článku není dostupný.");
     return article.title+". "+article.text;
   });
+  if(!active&&state.readiness!=="ready")return state.errorId===id?<small role="status" className="fc-voice-error">{state.error}</small>:null;
   return <><button type="button" className="fc-article-listen" aria-pressed={active} disabled={(!active&&disabled)||!freshVoice.supported} onClick={play}>{active?<Square size={16}/>:<Volume2 size={17}/>} {active?"Zastavit předčítání":"Poslechnout článek"}</button>{(state.errorId===id||active)&&<small role="status" className="fc-voice-error">{state.errorId===id?state.error:state.status||"Probíhá poslech článku."}</small>}</>;
 }
 function CopyAction({content}:{content:RefObject<HTMLDivElement|null>}){
@@ -151,8 +154,19 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
   </ComposerPrimitive.Root>;
 }
 export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false,articleVoice=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean;articleVoice?:boolean}){
+  // Warm only an open, usable chat. Public WordPress pages do not mount this iframe until opening the Advisor.
+  useEffect(()=>{
+    if(disabled||!freshVoice.supported||(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData)return;
+    let timer:number|undefined;
+    const schedule=()=>{
+      if(document.visibilityState!=="visible"||freshVoice.getSnapshot().readiness!=="idle")return;
+      window.clearTimeout(timer);timer=window.setTimeout(()=>{if(document.visibilityState==="visible")void freshVoice.prepare();},650);
+    };
+    schedule();document.addEventListener("visibilitychange",schedule);
+    return()=>{window.clearTimeout(timer);document.removeEventListener("visibilitychange",schedule);};
+  },[disabled]);
   const composer=<><Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/><p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p></>;
-  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window,articleVoice:advisor&&articleVoice,busy:busy||disabled}}><ThreadPrimitive.Root className="fc-thread">
+  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window,articleVoice:advisor&&articleVoice,advisor,busy:busy||disabled}}><ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}>{!disabled&&<div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div>}</AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
