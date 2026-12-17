@@ -46,3 +46,9 @@ Fresh Chat 0.6.26.10, kanonická komponenta 2.0.1, statický hlas Jirka a WASM 2
 
 ## Fresh Chat 0.6.26.11 – Fresh Voice Live
 Při otevření viditelného chatu se po vykreslení připraví místní worker a uložený hlas; první stažení přibližně 92 MB. Při šetření dat se automatické přednačtení vynechá. Ve veřejném Advisoru jsou ovládací prvky hlasu viditelné až při úspěšné tiché přípravě (bez zvuku), ostatní funkce jsou ihned dostupné. Žádné generování na serveru, žádný update pluginu, žádná změna DB/párování. Cache se může vymazat nebo oddělit podle webu. Mobilní přejímka vlastníkem.
+
+## Fresh Chat 0.6.26.12 – dočasné pozastavení hlasu (#95, #96)
+
+Společný přepínač sestavení `VOICE_ENABLED = false` v `frontend/src/Thread.tsx` vypíná čtení zpráv i článků a přípravu workeru pro Chat, PWA, embed i Advisor. Zůstává text a odkaz na článek. Není nutná změna WP, databáze ani Engine. Model zůstává v distribučním ZIPu kvůli kompatibilitě kontrol instalace, klient ho při běžném otevření nestahuje. Soubory ve staré cache není třeba mazat.
+
+Po nasazení restartovat aplikaci, znovu otevřít PWA a obnovit stránku poradce. Ověřit absenci hlasových akcí a požadavků na /fresh-chat-ui/voice/ i po přepnutí záložky. Návrat vyžaduje nové sestavení, obnovu pozitivních testů hlasu v history-menu.html a přejímku na telefonu. Samostatný test knihovny zůstává aktivní.
