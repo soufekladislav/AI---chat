@@ -31,12 +31,17 @@ function MessageFiles(){const files=useAuiState(s=>s.message.metadata.custom?.at
 function MessageTime(){const at=useAuiState(s=>s.message.createdAt);return at?<small className="fc-message-time">{at.toLocaleString("cs-CZ")}</small>:null;}
 
 import {createFreshVoice} from "./library/fresh-voice/v2/voice.mjs";
-const freshVoice=createFreshVoice({workerUrl:"/static/fresh-chat-ui/voice/2.0.0/worker.js?v=2.0.2",AudioContext:window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext,Worker:window.Worker});
-window.addEventListener("pagehide",()=>freshVoice.stop());
-window.addEventListener("fc-embed-revoked",()=>freshVoice.stop());
-window.addEventListener("fc-voice-stop",()=>freshVoice.stop());
+// #96: shared release switch for standalone/PWA, embedded chat and Advisor.
+const VOICE_ENABLED = false;
+const freshVoice=VOICE_ENABLED ? createFreshVoice({workerUrl:"/static/fresh-chat-ui/voice/2.0.0/worker.js?v=2.0.2",AudioContext:window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext,Worker:window.Worker}) : null;
+if (freshVoice) {
+  window.addEventListener("pagehide",()=>freshVoice.stop());
+  window.addEventListener("fc-embed-revoked",()=>freshVoice.stop());
+  window.addEventListener("fc-voice-stop",()=>freshVoice.stop());
+}
 
 function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
+  if (!freshVoice) return null;
   const id=useId();
   const state=useSyncExternalStore(freshVoice.subscribe,freshVoice.getSnapshot);
   const active=state.activeId===id;
@@ -50,6 +55,7 @@ function VoiceAction({content}:{content:RefObject<HTMLDivElement|null>}){
 }
 
 function ArticleListen({href,disabled}:{href:string;disabled:boolean}){
+  if (!freshVoice) return null;
   const id=useId();
   const state=useSyncExternalStore(freshVoice.subscribe,freshVoice.getSnapshot);
   const active=state.activeId===id;
@@ -70,7 +76,7 @@ function CopyAction({content}:{content:RefObject<HTMLDivElement|null>}){
       <AuiIf condition={s=>s.message.isCopied}><Check size={17}/></AuiIf>
       <AuiIf condition={s=>!s.message.isCopied}><Copy size={17}/></AuiIf>
     </ActionBarPrimitive.Copy>
-    <VoiceAction content={content}/>
+    {VOICE_ENABLED && <VoiceAction content={content}/>}
   </ActionBarPrimitive.Root>;
 }
 function UserMessage(){
@@ -91,7 +97,7 @@ function MessageCards(){
     const image=safeHref(card.image);
     const thumbnail=image&&new URL(image).protocol==="https:"&&(card.source_kind==="web"?new URL(image).origin==="https://imgs.search.brave.com":new URL(image).origin===card.source_origin)?image:null;
     const listen=(window as Window & {FreshAdvisorListen?:(href:string)=>Promise<ArticlePlayback>}).FreshAdvisorListen;
-    const canListen=ctx.articleVoice&&!external&&card.type==="post"&&new URL(dest.href).origin===ctx.origin&&typeof listen==="function";
+    const canListen=VOICE_ENABLED&&ctx.articleVoice&&!external&&card.type==="post"&&new URL(dest.href).origin===ctx.origin&&typeof listen==="function";
     return <div key={i} className="fc-source-item"><a className="fc-source-card" {...dest}>
       {thumbnail&&<img src={thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
       <span className="fc-source-card-copy"><small>{card.type==="product"?"Produkt":card.type==="post"?"Článek":"Stránka"}</small><strong>{card.title}</strong>{card.price&&<b>{card.price}{card.source_kind==="web"?" · indexovaná cena":""}</b>}{card.source_kind==="web"&&<small>{new URL(dest.href).hostname}{card.source_date?" · "+card.source_date:""}</small>}{typeof card.in_stock==="boolean"&&<small>{card.in_stock?"Skladem":"Není skladem"}</small>}
@@ -156,7 +162,7 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
 export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false,articleVoice=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean;articleVoice?:boolean}){
   // Warm only an open, usable chat. Public WordPress pages do not mount this iframe until opening the Advisor.
   useEffect(()=>{
-    if(disabled||!freshVoice.supported||(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData)return;
+    if(!freshVoice||disabled||!freshVoice.supported||(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData)return;
     let timer:number|undefined;
     const schedule=()=>{
       if(document.visibilityState!=="visible"||freshVoice.getSnapshot().readiness!=="idle")return;
