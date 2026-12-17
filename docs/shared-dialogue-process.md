@@ -42,3 +42,10 @@ Unambiguous questions/advice get a direct answer. Search, purchase, service dele
 
 ## Agreed roadmap, 8.12.2026
 Single common intelligence/planner owned by Engine, not per-site keyword patches. Sources remain owned by Fresh Core, site and applications, with permissions intact. Advisor owner sets tone, business objectives and scenarios; Chat administrator manages selectable communication profiles (tone, goal, scenarios, greeting, avatar/intro image), user selects profile, name and appearance. Existing credits and Ema integration are separate. P0 order: clean verified releases/branches; rolling 24-hour diagnostics and test-only detail; shared semantic planner replacing duplicate lexical gate; authorized source retrieval, controlled multi-step search and final grounded direct answer or 2–3 choices; then profile management and live acceptance across several unrelated sites. Use one issue and one feature branch per bounded change, tags as rollback pointers. No blanket closing of incomplete issues.
+
+### 0.6.26.13 · Karel
+Ověřený embed karel/karel-stage s issue_commands=v1 předá aktuální text
+bez příloh a minulou uživatelskou zprávu na pevný host /v1/chat/work.
+Běžná konverzace pokračuje přes Engine. Návrh využívá společnou potvrzovací
+kartu. Token zůstává na serveru. Po nejasném výsledku ověř GitHub.
+Vyžaduje Karel 2.0.59 pro aktivaci. Původní hosté se nemění.

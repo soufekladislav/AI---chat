@@ -98,3 +98,22 @@ class ConnectorTests(unittest.TestCase):
             provision.assert_called_once_with('ema','123')
             self.assertEqual(grant.call_args.args[1]['billing_key_hash'],connector.digest(host['engine_key']))
             self.assertNotIn(host['engine_key'].encode(),response.data)
+
+class KarelWork(unittest.TestCase):
+    def test_scoped_host_only(self):
+        with chat.app.test_request_context('/api/embed/chat'):
+            self.assertIsNone(connector.karel_work('id','cid',message='Přesuň #40'))
+            chat.g.chat_context={'app_code':'karel'}
+            chat.g.karel_connection=({'origin':'https://karel.test','secret':'test'},
+                {'external_user_id':'1','project_id':'2','host_session_ref':'session'})
+            with patch('chat_connector.httpx.Client') as client:
+                post=client.return_value.__enter__.return_value.post
+                post.return_value.json.return_value={'output':'Návrh','approval_token':'hidden'}
+                result=connector.karel_work('id','cid',message='Přesuň #40')
+                self.assertEqual(post.call_args.args[0],'https://karel.test/v1/chat/work')
+                self.assertEqual(post.call_args.kwargs['json']['project_id'],'2')
+                self.assertEqual(result['approval_token'],'hidden')
+                connector.karel_work('id','cid',token='hidden')
+                self.assertNotIn('message',post.call_args.kwargs['json'])
+                self.assertEqual(post.call_args.kwargs['json']['approval_token'],'hidden')
+                self.assertNotIn('_work_token',chat.public_chat_response({'_work_token':'hidden'}))

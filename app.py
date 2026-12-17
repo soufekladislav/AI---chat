@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.12"
+APP_VERSION = "0.6.26.13"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
@@ -651,7 +651,11 @@ def api_chat():
         # Identity data is returned by our own app, not guessed by the LLM.
         model_question = re.search(r'\b(jak[yý]\s+(?:model|modelu)|kter[yý]\s+model|na\s+jak[eé]m\s+modelu|jakou\s+verzi\s+modelu)\b',message,re.I)
         app_question = re.search(r'\b(jak[eé]\s+verzi\s+(?:chatu|aplikace)|verze\s+(?:chatu|aplikace)|v\s+jak[eé]\s+verzi\s+(?:nyn[ií]\s+)?funguje[sš])\b',message,re.I)
-        if not context_attachments and not local_page and not g.chat_scope and not receipt and chat_news.configuration_intent(message):
+        last_user=next((m.get('content','') for m in reversed(history) if m.get('role')=='user'),'')
+        command=connector.karel_work(request_id,conversation_id,message=message,previous=last_user) if not attachments and g.chat_scope else None
+        if command:
+            result=dict(command,provider='karel',model='github',latency_ms=0,estimated_cost_usd=0.0)
+        elif not context_attachments and not local_page and not g.chat_scope and not receipt and chat_news.configuration_intent(message):
             info=chat_news.configure_from_chat(message,g.user["id"])
             result={"output":info,"provider":"fresh-news","model":"preferences","latency_ms":0,"estimated_cost_usd":0.0}
         elif not attachments and not local_page and not g.chat_scope and not receipt and chat_search.capability_question(message):
@@ -761,12 +765,20 @@ def approve_ema_work(conversation_id,request_id):
     body=request.get_json(silent=True)
     if not isinstance(body,dict) or body.get('confirmed') is not True:
         return jsonify(ok=False,error="Provedení musíš výslovně potvrdit."),400
-    if not g.chat_scope or g.chat_context.get('app_code')!='ema':
+    karel=bool(getattr(g,'karel_connection',None))
+    if not g.chat_scope or (not karel and g.chat_context.get('app_code')!='ema'):
         return jsonify(ok=False,error="Tato operace patří Emě."),403
     uid=g.user['id'];scope=g.chat_scope;cid=str(conversation_id);rid=str(request_id)
     proposal=store.claim_work_approval(uid,cid,rid,scope)
     if not proposal:
         return jsonify(ok=False,error="Návrh již není dostupný nebo byl zpracován."),409
+    if karel:
+        result=connector.karel_work(rid,cid,token=proposal['_work_token']) or {}
+        ok=result.get('executed') is True
+        reply=result.get('output') or 'Karel nepotvrdil provedení. Ověř GitHub.'
+        store.finish_work_approval(uid,cid,rid,scope,ok,reply)
+        connector.authenticate()
+        return jsonify(ok=True,executed=ok,reply=reply)
     ok=False
     reply="Výsledek zápisu se nepodařilo potvrdit. Zkontroluj úkoly v Emě; automaticky jej neopakuji."
     try:

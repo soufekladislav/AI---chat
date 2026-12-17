@@ -222,7 +222,7 @@ function App(){
       const detail=await api.open(thread);
       if(active.current===thread)setMessages(detail.messages.map(toMessage));
       if(!result.executed)setError(result.reply);
-    }catch(e){setPendingWork(null);setError((e instanceof Error?e.message:String(e))+" Ověř úkoly v Emě před opakováním.");}
+    }catch(e){setPendingWork(null);setError((e instanceof Error?e.message:String(e))+" Před opakováním ověř stav v projektu.");}
     finally{locked.current=false;setWorkBusy(false);}
   };
   const remove=useCallback(async(current:string)=>{

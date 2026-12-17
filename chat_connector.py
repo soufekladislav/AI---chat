@@ -234,6 +234,8 @@ def authenticate():
     g.chat_context={'app_code':row['app_code'],'external_user_id':ctx['external_user_id'],'host_origin':host['origin'],'organization_id':ctx.get('organization_id'),'project_id':ctx.get('project_id'),
         'module':ctx.get('module'),'resource_id':ctx.get('resource_id'),**labels,'scope_snapshot':snapshot}
     g.chat_context=chat_tools.apply_policy(g.chat_context)
+    if row['app_code'] in ('karel','karel-stage') and snapshot.get('issue_commands') == 'v1':
+        g.karel_connection = (host, ctx)
     g.host_engine_key=host['engine_key']
     g.chat_persona=worker_persona(host)
     g.chat_instruction=str(host.get('instruction') or '')[:1200]
@@ -415,3 +417,33 @@ def register_routes(app):
     @access()
     def embed_context():
         return jsonify(ok=True,context={k:g.chat_context[k] for k in ('organization_label','project_label','module_label')})
+
+
+def karel_work(request_id, conversation_id, *, message=None, token=None, previous=''):
+    """Only trusted host sessions can propose or redeem a Karel action."""
+    connection = getattr(g, 'karel_connection', None)
+    if not connection:
+        return None
+    host, ctx = connection
+    payload = {key: ctx.get(key) for key in ('external_user_id','host_session_ref',
+               'organization_id','project_id','module','resource_id')}
+    payload.update(app_code=g.chat_context['app_code'], request_id=request_id,
+                   conversation_id=conversation_id)
+    if token is not None:
+        payload['approval_token'] = token
+    else:
+        payload['message'] = message
+        payload['previous'] = previous[:3500]
+    try:
+        with httpx.Client(timeout=httpx.Timeout(55, connect=5), follow_redirects=False) as client:
+            response = client.post(host['origin']+'/v1/chat/work', json=payload,
+                headers={'Authorization':'Bearer '+host['secret']})
+        response.raise_for_status()
+        data = response.json()
+        if data.get('handled') is False and token is None:
+            return None
+        if isinstance(data.get('output'), str) and data['output']:
+            return data
+    except Exception:
+        pass
+    return {'output': 'Karel nepotvrdil výsledek. Před opakováním zkontroluj GitHub.'}

@@ -183,6 +183,8 @@ def helpers():
 @bp.before_app_request
 def load_user():
     g.user=None
+    # Service bootstrap authenticates only the host bearer, never ambient cookies.
+    if request.path=='/v1/embed/sessions':return
     if request.path.startswith('/static/') or request.path in ('/health','/ready','/service-worker.js','/manifest.webmanifest','/app.webmanifest'):
         return
     uid=session.get('chat_user_id')
