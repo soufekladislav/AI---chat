@@ -42,10 +42,14 @@ jobs:
             probe|restart-chat|restart-engine) ;;
             *) echo "Nepovolený příkaz."; exit 2 ;;
           esac
-          if [[ -z "$DEPLOY_KEY" || -z "$KNOWN_HOSTS" || ! "$TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$ ]]; then
-            echo "Chybí EXON SSH konfigurace v GitHub Secrets."
-            exit 2
-          fi
+          # Allow accidental leading/trailing whitespace when copying secrets.
+          TARGET="${TARGET#"${TARGET%%[![:space:]]*}"}"
+          TARGET="${TARGET%"${TARGET##*[![:space:]]}"}"
+          PORT="${PORT#"${PORT%%[![:space:]]*}"}"
+          PORT="${PORT%"${PORT##*[![:space:]]}"}"
+          [[ -n "$DEPLOY_KEY" ]] || { echo "Chybí EXON_SSH_KEY."; exit 2; }
+          [[ -n "$KNOWN_HOSTS" ]] || { echo "Chybí EXON_SSH_KNOWN_HOSTS."; exit 2; }
+          [[ "$TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$ ]] || { echo "EXON_SSH_TARGET musí obsahovat pouze uživatel@host."; exit 2; }
           PORT="${PORT:-22}"
           if [[ ! "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
             echo "Neplatný SSH port."
