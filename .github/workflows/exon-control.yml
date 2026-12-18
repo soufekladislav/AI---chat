@@ -1,0 +1,66 @@
+name: EXON – kontrola a restart
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Povolený provozní příkaz
+        required: true
+        default: probe
+        type: choice
+        options:
+          - probe
+          - restart-chat
+          - restart-engine
+  push:
+    branches: [ops/exon-control]
+    paths: ['.github/exon-request.txt']
+
+permissions: {}
+concurrency:
+  group: exon-production-control
+  cancel-in-progress: false
+
+jobs:
+  control:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/ops/exon-control')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Proveď omezený SSH příkaz
+        shell: bash
+        env:
+          REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || github.event.head_commit.message }}
+          DEPLOY_KEY: ${{ secrets.EXON_SSH_KEY }}
+          TARGET: ${{ secrets.EXON_SSH_TARGET }}
+          PORT: ${{ secrets.EXON_SSH_PORT }}
+          KNOWN_HOSTS: ${{ secrets.EXON_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          case "$REQUEST" in
+            probe|restart-chat|restart-engine) ;;
+            *) echo "Nepovolený příkaz."; exit 2 ;;
+          esac
+          if [[ -z "$DEPLOY_KEY" || -z "$KNOWN_HOSTS" || ! "$TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$ ]]; then
+            echo "Chybí EXON SSH konfigurace v GitHub Secrets."
+            exit 2
+          fi
+          PORT="${PORT:-22}"
+          if [[ ! "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
+            echo "Neplatný SSH port."
+            exit 2
+          fi
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          echo "EXON: $REQUEST"
+          ssh -F /dev/null -T -i "$ssh_dir/key" -p "$PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ClearAllForwardings=yes \
+            -- "$TARGET" "$REQUEST"
