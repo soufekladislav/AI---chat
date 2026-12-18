@@ -14,6 +14,7 @@ class AccountDrawerTests(unittest.TestCase):
         chat.app.config.update(TESTING=True)
         self.client=chat.app.test_client()
         self.addCleanup(patch.stopall)
+        patch("chat_tools.chat_flags",return_value={"chat.attachments":True,"chat.memory":True,"chat.share":True}).start()
         patch("chat_store.user_by_id",return_value=USER).start()
         patch("chat_store.get_persona",return_value=PERSONA).start()
         patch("chat_store.list_explicit_notes",return_value=[]).start()

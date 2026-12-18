@@ -18,6 +18,7 @@ class PreviewTests(unittest.TestCase):
         with self.client.session_transaction() as sess:
             sess["chat_user_id"]=1
         self.addCleanup(patch.stopall)
+        patch("chat_tools.chat_flags",return_value={"chat.attachments":True,"chat.memory":True,"chat.share":True}).start()
         patch("chat_store.user_by_id",return_value=USER).start()
         patch("chat_store.get_persona",return_value=PERSONA).start()
         patch("personality.public",side_effect=lambda p:p).start()
