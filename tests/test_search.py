@@ -31,6 +31,16 @@ class SearchTests(unittest.TestCase):
         self.assertIn("https://example.test/shop",reply)
         self.assertEqual([x["source_kind"] for x in cards],["core","web"])
         self.assertNotIn("lookup:",reply)
+    def test_multi_search_preserves_all_citation_ids(self):
+        rows=[{"lookup_id":str(i),"source_kind":"web","title":"České údaje "+str(i),"url":"https://example.test/zdroj/"+str(i)} for i in range(1,21)]
+        merged=s.merge_engine_sources({"results":[]},{"public_search":{"external_status":"ok","search_requested":True,"workflow":"research","incomplete":True,"results":rows}})
+        self.assertEqual(len(merged["results"]),20)
+        self.assertEqual(merged["workflow"],"research")
+        self.assertTrue(merged["incomplete"])
+        reply,cards=s.render_results(merged,"[[lookup:6]] [[lookup:20]]")
+        self.assertIn("https://example.test/zdroj/6",reply)
+        self.assertIn("https://example.test/zdroj/20",reply)
+        self.assertEqual(len(cards),2)
     def test_old_engine_is_not_live_search(self):
         local={"results":[],"internet_configured":True}
         result=s.merge_engine_sources(local,{"output":"plain answer"})

@@ -493,7 +493,7 @@ def relevant_own(rows,plan):
 
 def external_results(result):
     rows=[]
-    for item in [r for r in result.get("results",[]) if isinstance(r,dict) and r.get("source_kind")=="web"][:5]:
+    for item in [r for r in result.get("results",[]) if isinstance(r,dict) and r.get("source_kind")=="web"][:20]:
         if not isinstance(item,dict):continue
         url=safe_url(item.get("url"))
         if url:rows.append(dict(item,url=url,type=item.get("type","page"),source_kind="web",source_origin=url_origin(url)))
@@ -545,7 +545,7 @@ def merge_engine_sources(local,result):
         if r.get("source_kind")!="web" or not matches_domain(r.get("url"),domain) or not suitable_language(r,local.get("language","cs")) or not focus_relevant(r,local):continue
         if subject and not domain and not name_match(str(r.get("title",""))+" "+str(r.get("excerpt",""))+" "+str(r.get("summary","")),subject):continue
         seen.add(ident);rows.append(dict(r,lookup_id=ident))
-    return dict(local,results=rows,target_domain=domain,subject=subject,external_status=public.get("external_status","unavailable"),search_requested=public.get("search_requested") is True)
+    return dict(local,results=rows,target_domain=domain,subject=subject,external_status=public.get("external_status","unavailable"),search_requested=public.get("search_requested") is True,workflow=public.get("workflow"),incomplete=public.get("incomplete") is True)
 
 def disclose_unavailable(search,reply):
     domain=search.get("target_domain")
@@ -553,7 +553,7 @@ def disclose_unavailable(search,reply):
         return "Pro požadovanou doménu "+domain+" nemám ověřené podklady. Nemohu spolehlivě popsat její projekt ani ji zaměňovat za podobně pojmenované stránky."
     if search.get("subject") and search.get("search_requested") and not search.get("results") and not search.get("profiles") and not search.get("local_match"):
         return "K tématu "+search["subject"]+" nemám ověřené podklady. Nechci je zaměňovat za jiné podobně pojmenované téma."
-    if search.get("search_requested") and search.get("external_status") in ("unavailable","not_sent","budget_exceeded","empty"):
+    if search.get("search_requested") and search.get("external_status") in ("unavailable","not_sent","budget_exceeded","empty","time_exceeded"):
         return reply+"\n\nInternetové vyhledávání nebylo úspěšně provedeno nebo nevrátilo použitelné výsledky."
     return reply
 
