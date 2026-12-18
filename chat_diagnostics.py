@@ -65,7 +65,7 @@ def _date(value):
     return value.isoformat()+"Z" if hasattr(value,"isoformat") else None
 
 def directory():
-    import chat_search
+    import chat_search,chat_tools
     rows=store.fetchall("""SELECT id,origin,name,enabled,connected_at,last_seen,
                           (secret_hash IS NOT NULL AND engine_hash IS NOT NULL) AS paired
                           FROM chat_advisor_sites ORDER BY origin LIMIT 500""")
@@ -78,7 +78,8 @@ def directory():
             "public_sources":[{"name":test_text(s.get("name"),120),"origin":public_url(s.get("origin")),
                                "core":bool(s.get("core")),"enabled":bool(s.get("enabled"))}
                               for s in config.get("sites",[])[:100]],
-            "search":{"standalone_enabled":bool(config.get("web_enabled")),"advisor_enabled":bool(config.get("advisor_shared"))}}
+            "search":{"standalone_enabled":bool(config.get("web_enabled")),"advisor_enabled":bool(config.get("advisor_shared"))},
+            "product_features":[{"code":r["code"],"implementation":r["state"],"enabled":r["enabled"]} for r in chat_tools.product_rows()]}
 
 def events(section,source="",job_id="",limit=30,offset=0,include_test=False):
     # No raw user/account identifiers, hashes, credentials, history or arbitrary data.

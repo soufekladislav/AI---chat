@@ -167,3 +167,36 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(cards),2)
         reply,cards=s.render_results({"results":rows},"Zvol jednu možnost.",fallback=True)
         self.assertEqual(cards,[])
+
+
+def test_public_facts_and_referenced_lookup_regression():
+    question='Jaké jsou platy veřejných cinitelu a politiků v ČR?'
+    history=[{'role':'user','content':question},{'role':'assistant','content':'Nemám ověřené údaje; assistant-only detail'}]
+    assert s.plan_search(question)['wanted']
+    plan=s.plan_search('Dohledej mi to prosím.',history)
+    assert plan['wanted'] and plan['explicit'] and plan['continued'] and plan['query']==question
+    assert not s.plan_search('Dohledej mi to prosím.')['query']
+    assert not s.plan_search('Dohledej mi to prosím.',history+[{'role':'user','content':'Napiš mi básničku.'}])['query']
+    assert not s.plan_search('Dohledej mi to prosím.',history+[{'role':'user','content':'Jaké jsou platy v interní tabulce?'}])['query']
+    assert not s.independent_public_search('Dohledej mi to prosím.')
+    assert s.plan_search('Dohledej ceny kol na internetu')['safe']
+    assert not s.plan_search('Jak funguje marketingová strategie?')['wanted']
+
+
+def test_feature_web_switch_preserves_existing_source_registry():
+    cfg={"sites":[dict(s.DEFAULT_SITES[0])],"web_enabled":True,"advisor_shared":True}
+    with patch("chat_store.transaction") as transaction:
+        cursor=transaction.return_value.__enter__.return_value
+        cursor.fetchone.return_value={"config_json":json.dumps(cfg)}
+        result=s.set_search_flag("web_enabled",False)
+        assert result["web_enabled"] is False
+        assert result["advisor_shared"] is True
+        assert result["sites"]==cfg["sites"]
+        assert json.loads(cursor.execute.call_args.args[1][0])==result
+
+
+class StabilizationSearchTests(unittest.TestCase):
+    def test_public_facts_and_referenced_lookup(self):
+        test_public_facts_and_referenced_lookup_regression()
+    def test_switch_preserves_sources(self):
+        test_feature_web_switch_preserves_existing_source_registry()

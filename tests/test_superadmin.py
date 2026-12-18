@@ -12,7 +12,7 @@ class SuperadminTests(unittest.TestCase):
         with self.client.session_transaction() as s:s.update(chat_user_id=1,csrf="test-csrf")
     def test_no_admin_access_for_regular_user(self):
         with patch("chat_store.user_by_id",return_value=USER),patch("chat_store.fetchone") as query,patch("chat_store.fetchall") as rows:
-            for path in ("/admin","/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update"):
+            for path in ("/admin","/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/admin/features"):
                 self.assertEqual(self.client.get(path).status_code,403)
             query.assert_not_called();rows.assert_not_called()
         with patch("chat_store.user_by_id",return_value=USER):
@@ -25,7 +25,7 @@ class SuperadminTests(unittest.TestCase):
         with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchone",return_value=STATS) as query:
             response=self.client.get("/admin")
         self.assertEqual(response.status_code,200)
-        for link in ("/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/health","/ready","https://aiengine.freshcrackers.cz/admin/diagnostics"):
+        for link in ("/admin/users","/admin/advisors","/admin/advisors/plugin","/admin/advisors/update","/admin/features","/health","/ready","https://aiengine.freshcrackers.cz/admin/diagnostics"):
             self.assertIn(('href="'+link+'"').encode(),response.data)
         self.assertNotIn(b'href="/fresh-manifest.json"',response.data)
         self.assertIn(b"fresh-account-drawer-config",response.data)
@@ -95,3 +95,50 @@ class SuperadminTests(unittest.TestCase):
         guest=chat.app.test_client()
         for path in ("/admin","/admin/users","/admin/advisors"):
             self.assertEqual(guest.get(path).status_code,302)
+
+
+def test_features_page_and_control_contract():
+    client=chat.app.test_client()
+    with client.session_transaction() as session: session.update(chat_user_id=1,csrf="test-csrf")
+    admin=dict(USER,role="admin")
+    cfg={"sites":[],"web_enabled":True,"advisor_shared":False}
+    with patch("chat_store.user_by_id",return_value=admin),patch("chat_store.fetchall",return_value=[]),patch("chat_search.settings",return_value=cfg),patch("chat_search.engine_search_available",return_value=True):
+        page=client.get("/admin/features")
+        assert page.status_code==200
+        assert "Dosud nedokončené funkce".encode() in page.data
+        assert b'name="code" value="chat.vision"' not in page.data
+        assert b'name="code" value="web_enabled"' in page.data
+        with patch("chat_search.set_search_flag") as switch:
+            assert client.post("/admin/features",data={"code":"web_enabled","enabled":"0"}).status_code==403
+            switch.assert_not_called()
+            assert client.post("/admin/features",data={"code":"web_enabled","enabled":"0","csrf":"test-csrf"}).status_code==302
+            switch.assert_called_once_with("web_enabled",False)
+        with patch("chat_store.transaction") as transaction:
+            result=client.post("/admin/features",data={"code":"chat.vision","enabled":"1","csrf":"test-csrf"})
+            assert result.status_code==400
+            transaction.assert_not_called()
+            assert client.post("/admin/features",data={"code":"chat.memory","enabled":"0","csrf":"test-csrf"}).status_code==302
+            cursor=transaction.return_value.__enter__.return_value
+            assert cursor.execute.call_args.args[1]==("chat","chat.memory",0)
+
+def test_disabled_features_block_runtime_and_do_not_delete_data():
+    from io import BytesIO
+    client=chat.app.test_client()
+    with client.session_transaction() as session: session.update(chat_user_id=1,csrf="test-csrf")
+    with patch("chat_store.user_by_id",return_value=USER),patch("chat_tools.chat_flags",return_value={"chat.attachments":False,"chat.memory":False,"chat.share":False}),patch("chat_store.begin_turn") as claim,patch("chat_store.create_conversation_share") as create,patch("chat_store.read_conversation_share") as read:
+        headers={"X-CSRF-Token":"test-csrf"}
+        response=client.post("/api/chat",data={"message":"Přečti PDF","attachments":(BytesIO(b"data"),"test.txt")},headers=headers,content_type="multipart/form-data")
+        assert response.status_code==403
+        claim.assert_not_called()
+        response=client.post("/api/conversations/12345678-1234-1234-1234-123456789abc/share",json={"confirmed":True},headers=headers)
+        assert response.status_code==403
+        create.assert_not_called()
+        assert client.get("/share/private-token").status_code==404
+        read.assert_not_called()
+
+
+class ProductFeatureTests(unittest.TestCase):
+    def test_registry_permissions_and_control(self):
+        test_features_page_and_control_contract()
+    def test_runtime_enforcement(self):
+        test_disabled_features_block_runtime_and_do_not_delete_data()

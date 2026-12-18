@@ -1,0 +1,39 @@
+{% extends 'auth_base.html' %}
+{% block title %}Funkce · Fresh Chat{% endblock %}
+{% macro switch(code,active) %}
+<form method="post" class="inline-actions">
+ <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+ <input type="hidden" name="code" value="{{ code }}">
+ <button class="button {{ 'secondary' if active else 'primary' }}" type="submit" name="enabled" value="{{ '0' if active else '1' }}">{{ 'Vypnout' if active else 'Zapnout' }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="page-heading"><div><h1>Funkce Fresh Chatu</h1><p class="intro">Implementace, skutečné povolení a provozní dostupnost jsou různé stavy.</p></div><span class="version-label">v{{ app_version }}</span></div>
+{% if error %}<p role="alert" class="notice error">{{ error }}</p>{% endif %}
+<h2>Internet a vlastní zdroje</h2>
+<p>Engine vyhledávání: <strong>{{ 'dostupné podle health' if ready else 'nedostupné / vypnuté' }}</strong>. Stav služby nepotvrzuje kvalitu odpovědí.</p>
+{% if not error %}
+<div class="admin-modules">
+  <article class="module-link"><strong>Webové vyhledávání · Chat</strong><span>{{ 'Zapnuto' if config.web_enabled else 'Vypnuto' }} · {{ 'Pilot, nutná přejímka' if ready and config.web_enabled else 'Nebude voláno' }}</span>{{ switch('web_enabled',config.web_enabled) }}</article>
+  <article class="module-link"><strong>Webové vyhledávání · Advisor</strong><span>{{ 'Zapnuto' if config.advisor_shared else 'Vypnuto' }} · {{ 'Nástroj povolen' if advisor_tool else 'Nástroj vypnut v správě webů' }}. Platí také povolení konkrétního webu.</span>{{ switch('advisor_shared',config.advisor_shared) }}</article>
+</div>
+{% endif %}
+<p><a href="/admin/sources">Správa vlastních zdrojů a katalogů</a> · <a href="/admin/advisors">Nástroje a připojení Advisoru</a> · <a href="/admin/apps#tools">Pracovní nástroje aplikací</a></p>
+{% if not error %}
+<h2>Funkce s přepínačem</h2>
+{% for row in rows if row.toggle %}
+<article class="softbox">
+ <h3>{{ row.label }}</h3><p><strong>{{ 'Zapnuto' if row.enabled else 'Vypnuto' }}</strong> · {{ row.owner }} · {{ 'Pilot – čeká na provozní přejímku' if row.state=='pilot' else 'Implementováno' }}</p>
+ <p>{{ row.note }}</p>{{ switch(row.code,row.enabled) }}
+</article>
+{% endfor %}
+<h2>Implementované a pilotní funkce</h2>
+{% for row in rows if not row.toggle and row.state in ('hotovo','pilot') %}
+<article class="softbox"><h3>{{ row.label }}</h3><p><strong>{{ 'Implementováno' if row.state=='hotovo' else 'Pilot – čeká na provozní přejímku' }}</strong> · {{ row.owner }}</p><p>{{ row.note }}</p></article>
+{% endfor %}
+<h2>Dosud nedokončené funkce</h2>
+{% for row in rows if row.state in ('rozpracováno','plán') %}
+<article class="softbox"><h3>{{ row.label }}</h3><p><strong>{{ 'Rozpracováno' if row.state=='rozpracováno' else 'Neimplementováno' }}</strong> · Nelze zapnout · {{ row.owner }}</p><p>{{ row.note }}</p></article>
+{% endfor %}
+{% endif %}
+{% endblock %}

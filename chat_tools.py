@@ -44,10 +44,50 @@ ADVISOR=(
  ("advisor.scenarios","Obchodní scénáře a persona","pilot","Fresh Advisor","Konfigurace webu; konkrétní scénáře vyžadují provozní test.",False),
  ("advisor.private_work","Soukromá data a pracovní zápisy","mimo rozsah","Fresh Advisor","Veřejný poradce nesmí provádět interní pracovní operace.",False),
 )
+# Product-level capabilities; use the existing persistent tool-setting table.
+# No entry for a future feature is allowed to create an enabled runtime tool.
+CHAT=(
+ ("chat.attachments","Přílohy a čtení dokumentů","pilot","Chat a vložené aplikace","PDF s textem, TXT, CSV, JSON, MD, DOCX, XLSX. Vypnutí zastaví nové nahrávání a předávání dřívějších příloh modelu; stahování z historie zachová.",True),
+ ("chat.memory","Paměť napříč konverzacemi","pilot","Samostatný Chat","Explicitní poznámky; vypnutí zastaví nové zápisy i využití uložených poznámek, nemaže je.",True),
+ ("chat.share","Sdílení konverzace","pilot","Samostatný Chat","Veřejné odkazy na potvrzený snímek; vypnutí zastaví nové odkazy a znepřístupní existující do opětovného zapnutí, revokace zůstává.",True),
+ ("chat.dialogue","Konverzace a návazné dotazy","hotovo","Chat a Advisor","Základ produktu; bez samostatného vypínače.",False),
+ ("chat.routing","Automatická volba AI modelu a fallback","pilot","AI Engine","Konfigurace modelů, schopností a cen patří do Engine.",False),
+ ("chat.citations","Citace, odkazy a karty zdrojů","pilot","Chat a Advisor","Zpracování skutečných zdrojů; vyžaduje funkční vyhledávání a přejímku.",False),
+ ("chat.history","Historie, přejmenování a archiv","hotovo","Chat a aplikace","Oddělená serverová historie; bez samostatného vypínače.",False),
+ ("chat.identity","Přihlášení, registrace a Fresh Key","pilot","Samostatný Chat","Základ služby a identita; nastavení účtů a Engine.",False),
+ ("chat.billing","Kredity, čerpání a účtování","pilot","AI Engine","Centrální účtování; ověřuje se samostatně.",False),
+ ("chat.personality","Osobnost asistenta","hotovo","Samostatný Chat","Uživatelské nastavení.",False),
+ ("chat.pwa","Instalace PWA a mobilní režim","pilot","Chat a Advisor","Vyžaduje přejímku na reálných zařízeních.",False),
+ ("chat.speech","Diktování a předčítání","pilot","Klient","Závislé na zařízení a Fresh Voice; zde bez samostatného vypínače.",False),
+ ("chat.news","Fresh News","pilot","Samostatný Chat","Zdroje a nastavení v samostatné sekci Fresh News.",False),
+ ("chat.notifications","Oznámení","pilot","Samostatný Chat","Správa v sekci Oznámení.",False),
+ ("chat.vision","Analýza screenshotů a obrázků","rozpracováno","Chat","Obrázky lze uložit, model je nyní neanalyzuje.",False),
+ ("chat.ocr","OCR skenovaných dokumentů","plán","Chat","Sken bez textové vrstvy se nyní nepřečte.",False),
+ ("chat.image_generate","Generování obrázků","rozpracováno","Chat","Engine má adaptér; zákaznické workflow Chatu chybí.",False),
+ ("chat.file_export","Vytváření PDF, Word, Excel ke stažení","plán","Chat","Není uživatelské generování souborů.",False),
+ ("chat.charts","Interaktivní grafy a diagramy","plán","Chat","Typovaný renderer není dokončen.",False),
+ ("chat.stream","Skutečný streaming a zrušení běhu","rozpracováno","Chat a Engine","Zrušení UI není potvrzené zrušení poskytovatele.",False),
+ ("chat.reminders","Osobní připomínky a kalendář","plán","Chat","Není dostupné jako univerzální nástroj.",False),
+ ("chat.video","Analýza a generování videa","plán","Chat","Engine nemá připojený video adaptér.",False),
+)
+
+def chat_flags():
+    """Fail closed for optional features if policy storage cannot be read."""
+    try:
+        off=disabled("chat")
+        return {r[0]:("chat",r[0]) not in off for r in CHAT if r[5]}
+    except Exception:
+        return {r[0]:False for r in CHAT if r[5]}
+
+def product_rows():
+    off=disabled("chat")
+    return [dict(code=r[0],label=r[1],state=r[2],owner=r[3],note=r[4],toggle=r[5],
+                 enabled=(("chat",r[0]) not in off) if r[5] else None) for r in CHAT]
+
 def scope_for(row):
-    return "advisor" if row in ADVISOR else "app:ema"
+    return "chat" if row in CHAT else "advisor" if row in ADVISOR else "app:ema"
 def controllable(scope,code):
-    return any(r[0]==code and r[5] and scope_for(r)==scope for r in APPLICATIONS+ADVISOR)
+    return any(r[0]==code and r[5] and scope_for(r)==scope for r in APPLICATIONS+ADVISOR+CHAT)
 def disabled(scope=None):
     if scope is None:
         rows=store.fetchall("SELECT scope_code,tool_code FROM chat_tool_settings WHERE enabled=0")
