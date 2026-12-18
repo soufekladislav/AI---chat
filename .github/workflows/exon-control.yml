@@ -42,10 +42,14 @@ jobs:
             probe|restart-chat|restart-engine) ;;
             *) echo "Nepovolený příkaz."; exit 2 ;;
           esac
-          if [[ -z "$DEPLOY_KEY" || -z "$KNOWN_HOSTS" || ! "$TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$ ]]; then
-            echo "Chybí EXON SSH konfigurace v GitHub Secrets."
-            exit 2
-          fi
+          # Allow accidental leading/trailing whitespace when copying secrets.
+          TARGET="${TARGET#"${TARGET%%[![:space:]]*}"}"
+          TARGET="${TARGET%"${TARGET##*[![:space:]]}"}"
+          PORT="${PORT#"${PORT%%[![:space:]]*}"}"
+          PORT="${PORT%"${PORT##*[![:space:]]}"}"
+          [[ -n "$DEPLOY_KEY" ]] || { echo "Chybí EXON_SSH_KEY."; exit 2; }
+          [[ -n "$KNOWN_HOSTS" ]] || { echo "Chybí EXON_SSH_KNOWN_HOSTS."; exit 2; }
+          [[ "$TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$ ]] || { echo "EXON_SSH_TARGET musí obsahovat pouze uživatel@host."; exit 2; }
           PORT="${PORT:-22}"
           if [[ ! "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
             echo "Neplatný SSH port."
@@ -54,9 +58,21 @@ jobs:
           umask 077
           ssh_dir="$(mktemp -d)"
           trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          # A one-line base64 representation avoids clipboard line-break damage.
+          if [[ "$DEPLOY_KEY" == *'-----BEGIN OPENSSH PRIVATE KEY-----'* ]]; then
+            printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$ssh_dir/key"
+          else
+            printf '%s' "$DEPLOY_KEY" | tr -d '[:space:]' | base64 --decode > "$ssh_dir/key" 2>/dev/null || {
+              echo "EXON_SSH_KEY není platný privátní klíč ani jeho base64 reprezentace."
+              exit 2
+            }
+          fi
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
           unset DEPLOY_KEY KNOWN_HOSTS
+          ssh-keygen -y -P '' -f "$ssh_dir/key" >/dev/null 2>&1 || {
+            echo "EXON_SSH_KEY nelze načíst; vlož celý jednorádkový base64 klíč."
+            exit 2
+          }
           echo "EXON: $REQUEST"
           ssh -F /dev/null -T -i "$ssh_dir/key" -p "$PORT" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \

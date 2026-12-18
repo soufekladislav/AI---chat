@@ -16,7 +16,7 @@ Zachovejte všechny dosavadní řádky authorized_keys. Soukromý klíč vložte
 
 V repo AI---chat → Settings → Secrets and variables → Actions přidejte repository secrets:
 
-- EXON_SSH_KEY: dedikovaný privátní klíč (celý obsah).
+- EXON_SSH_KEY: dedikovaný privátní klíč (celý obsah), doporučeně jednorádkový výstup příkazu `base64 -w0 "$HOME/.fresh-ops/github-exon-pilot"`; stále jde o soukromý klíč, nezveřejňovat. Workflow jej dekóduje a ověří načtení bez výpisu.
 - EXON_SSH_TARGET: uživatel@veřejná-ssh-adresa
 - EXON_SSH_PORT: skutečný port (výchozí 22).
 - EXON_SSH_KNOWN_HOSTS: ověřený řádek known_hosts, pro nestandardní port `[host]:port ssh-ed25519 ...`.
@@ -26,3 +26,5 @@ Workflow EXON – kontrola a restart spouštějte ručně na main nebo požadavk
 Nejdřív `probe` včetně dostupnosti obou health endpointů a Chat readiness. Až po potvrzení skončené instalace samostatně vyžádat restart jednotlivé aplikace. Úspěšný health po restart signálu není automaticky důkazem změny workerů; workflow to rozlišuje. Podporovaný mechanismus LiteSpeed je touch tmp/restart.txt v kořeni právě jedné aplikace. Neprovádět killall / restart celého LiteSpeed.
 
 Stav pilotu: funkční SSH a restart musí potvrdit skutečné GitHub workflow na EXONu. Plnohodnotné nasazení s konkrétním SHA, zálohou, ověřeným balíčkem a servisním oknem je další krok, nikoliv součást tohoto pilotu.
+
+Provozní přejímka 18. 12. 2026: GitHub runner přes ověřené SSH spojení získal health AI Engine 0.8.27-cpanel-wsgi a Fresh Chat 0.6.26.14. Chat /ready vrátil HTTP 503; proto se celý probe označil za neúspěšný. SSH samo je funkční, připravenost Chatu a skutečný restart zůstávají k ověření. První pokus po opravě klíče vypršel, druhý se připojil. [Záznam workflow](https://github.com/soufekladislav/AI---chat/actions/runs/50390349244).
