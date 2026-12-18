@@ -58,9 +58,21 @@ jobs:
           umask 077
           ssh_dir="$(mktemp -d)"
           trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          # A one-line base64 representation avoids clipboard line-break damage.
+          if [[ "$DEPLOY_KEY" == *'-----BEGIN OPENSSH PRIVATE KEY-----'* ]]; then
+            printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$ssh_dir/key"
+          else
+            printf '%s' "$DEPLOY_KEY" | tr -d '[:space:]' | base64 --decode > "$ssh_dir/key" 2>/dev/null || {
+              echo "EXON_SSH_KEY není platný privátní klíč ani jeho base64 reprezentace."
+              exit 2
+            }
+          fi
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
           unset DEPLOY_KEY KNOWN_HOSTS
+          ssh-keygen -y -P '' -f "$ssh_dir/key" >/dev/null 2>&1 || {
+            echo "EXON_SSH_KEY nelze načíst; vlož celý jednorádkový base64 klíč."
+            exit 2
+          }
           echo "EXON: $REQUEST"
           ssh -F /dev/null -T -i "$ssh_dir/key" -p "$PORT" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
