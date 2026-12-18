@@ -27,34 +27,44 @@ if d.get("ok") is not True or d.get("service") != sys.argv[1] or not isinstance(
 print(sys.argv[1]+": "+v+" – dostupný")' "$service"
 }
 ready_chat() {
-  curl --proto '=https' --max-time 10 -fsS https://chat.freshcrackers.cz/ready |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ok") is True else 1)'
+  local result
+  if ! result="$(curl --proto '=https' --max-time 10 -fsS https://chat.freshcrackers.cz/ready)"; then
+    echo "Fresh Chat je dostupný, ale kontrola /ready neprošla." >&2
+    return 1
+  fi
+  if ! printf '%s\n' "$result" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ok") is True else 1)'; then
+    echo "Fresh Chat: neplatný výsledek /ready." >&2
+    return 1
+  fi
+  echo "Fresh Chat: připravenost potvrzena."
 }
 workers() {
   local root="$1" pid cwd
   root="$(realpath -e -- "$root")"
-  while IFS= read -r pid; do
+  # CageFS may not expose /dev/fd; do not use process substitution.
+  (pgrep -u "$(id -u)" -x lswsgi || true) | while IFS= read -r pid; do
     cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
     if [[ "$cwd" == "$root" ]]; then printf '%s\n' "$pid"; fi
-  done < <(pgrep -u "$(id -u)" -x lswsgi || true)
+  done
 }
 restart_one() {
   local root="$1" url="$2" service="$3" before after i
   [[ -d "$root" && -f "$root/.htaccess" ]] || { echo "Neplatný kořen aplikace."; return 1; }
-  before="$(workers "$root")"
+  before="$(workers "$root" || true)"
   mkdir -p -- "$root/tmp"
   touch -- "$root/tmp/restart.txt"
   echo "Signál restartu předán: $service"
   # LiteSpeed/Passenger reload is not necessarily immediate. Do not kill processes.
   for i in 1 2 3 4 5 6; do
     sleep 3
-    if health "$url" "$service" && { [[ "$service" != fresh-ai-chat ]] || ready_chat; }; then
-      after="$(workers "$root")"
+    if health "$url" "$service"; then
+      after="$(workers "$root" || true)"
       if [[ -n "$before" && -n "$after" && "$before" != "$after" ]]; then
         echo "Změna sady Python workerů pozorována; aplikace dostupná."
       else
         echo "Aplikace dostupná; výměnu Python workerů se nepodařilo nezávisle potvrdit."
       fi
+      if [[ "$service" == fresh-ai-chat ]]; then ready_chat || return 1; fi
       return 0
     fi
   done
