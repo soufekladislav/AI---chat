@@ -28,3 +28,5 @@ Nejdřív `probe` včetně dostupnosti obou health endpointů a Chat readiness. 
 Stav pilotu: funkční SSH a restart musí potvrdit skutečné GitHub workflow na EXONu. Plnohodnotné nasazení s konkrétním SHA, zálohou, ověřeným balíčkem a servisním oknem je další krok, nikoliv součást tohoto pilotu.
 
 Provozní přejímka 18. 12. 2026: GitHub runner přes ověřené SSH spojení získal health AI Engine 0.8.27-cpanel-wsgi a Fresh Chat 0.6.26.14. Chat /ready vrátil HTTP 503; proto se celý probe označil za neúspěšný. SSH samo je funkční, připravenost Chatu a skutečný restart zůstávají k ověření. První pokus po opravě klíče vypršel, druhý se připojil. [Záznam workflow](https://github.com/soufekladislav/AI---chat/actions/runs/50390349244).
+
+Při prvním vzdáleném restartu Chatu CageFS zablokoval process substitution (/dev/fd/62), takže se touch restart.txt neprovedl. Skript nyní používá pipe, detekce workerů je nezávazná a přístupnost health a připravenost ready vyhodnocuje odděleně. Nahradit pouze serverový forced-command skript ověřenou verzí, cestu/klíče neměnit. Testy: izolovaný probe, oba restarty, nepovolený příkaz, /ready 503 po odeslání signálu restartu.
