@@ -1,1 +1,1 @@
-Recovery drill: read-only production probe following automatic rollback after acceptance failure; 2026-12-19
+Recovery drill: explicit standalone restart of healthy recovered Fresh Chat 0.6.26.15; 2026-12-19
