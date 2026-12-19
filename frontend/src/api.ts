@@ -20,6 +20,7 @@ export function makeApi(config:Config) {
   let revoked=false;
   let expiresAt=Date.now()+Math.min(900,Math.max(1,config.expiresIn||900))*1000;
   let renewing:Promise<void>|null=null;
+  let checkingContext:Promise<unknown>|null=null;
   let activeRequests=0;
   let idleResolve:(()=>void)|null=null;
   function waitForIdle():Promise<void>{return activeRequests===0?Promise.resolve():new Promise(resolve=>{idleResolve=resolve;});}
@@ -133,7 +134,11 @@ export function makeApi(config:Config) {
     },
     status:()=>request<{engine_ok:boolean;authorization_verified:boolean;credits_verified:boolean;credit?:Credit|null}>("/api/status"),
     credits:()=>request<{credit:Credit|null}>("/api/account/credits"),
-    checkContext:()=>request("/api/context"),
+    checkContext:()=>{
+      // Coalesce overlapping heartbeat/focus/manual checks, never cache authorization.
+      if(!checkingContext)checkingContext=request("/api/context").finally(()=>{checkingContext=null;});
+      return checkingContext;
+    },
     claimGuest:()=>request<{moved:number}>("/api/advisor/claim",{method:"POST",body:JSON.stringify({confirmed:true})}),
   };
 }
