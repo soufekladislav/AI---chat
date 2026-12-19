@@ -5,6 +5,7 @@ import {Menu,PanelLeftClose,SquarePen,Search,Trash2,Settings,UserRound,Wallet,Lo
 import {getConfig,makeApi,type StoredMessage,type Thread,type Attachment,type Credit,type WorkProposal} from "./api";
 import {ChatThread} from "./Thread";
 import {normalizeChatLinks} from "./chat-links";
+import {watchEmbedContext} from "./embed-context";
 import "./theme.css";
 const config=getConfig();
 const api=makeApi(config);
@@ -159,12 +160,8 @@ function App(){
     window.addEventListener("fc-embed-revoked",revoke);
     const connectionChanged=(event:Event)=>setConnection((event as CustomEvent<string>).detail);
     window.addEventListener("fc-embed-connection",connectionChanged);
-    const check=()=>{void api.checkContext().catch(()=>{});};
-    const visible=()=>{if(!document.hidden)check();};
-    const interval=window.setInterval(check,30000);
-    window.addEventListener("focus",check);window.addEventListener("online",check);
-    document.addEventListener("visibilitychange",visible);
-    return()=>{window.removeEventListener("fc-embed-revoked",revoke);window.removeEventListener("fc-embed-connection",connectionChanged);window.removeEventListener("focus",check);window.removeEventListener("online",check);document.removeEventListener("visibilitychange",visible);window.clearInterval(interval);};
+    const stop=watchEmbedContext(api.checkContext,!config.advisor);
+    return()=>{window.removeEventListener("fc-embed-revoked",revoke);window.removeEventListener("fc-embed-connection",connectionChanged);stop();};
   },[]);
   useEffect(()=>{
     if(!mobileOpen)return;

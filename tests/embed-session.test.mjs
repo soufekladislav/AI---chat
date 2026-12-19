@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {makeApi} from "../frontend/src/api.ts";
+import {watchEmbedContext} from "../frontend/src/embed-context.ts";
 const originalNow=Date.now;
 function setup(t){
   let now=1000000, renewCount=0;
@@ -82,4 +83,43 @@ test("server 403 never attempts silent renewal",async t=>{
   globalThis.fetch=async()=>Response.json({ok:false},{status:403});
   await assert.rejects(x.api.checkContext(),/oprávnění/);
   assert.equal(x.renewals(),0);assert.ok(x.events.includes("revoked"));
+});
+
+test("overlapping context checks share one request, never cache its result",async t=>{
+  const x=setup(t);let finish,count=0;
+  globalThis.fetch=async()=>{count++;return new Promise(resolve=>{finish=resolve;});};
+  const a=x.api.checkContext(),b=x.api.checkContext(),c=x.api.checkContext();
+  assert.equal(a,b);assert.equal(b,c);
+  while(!finish)await Promise.resolve();
+  assert.equal(count,1);finish(Response.json({ok:true}));await Promise.all([a,b,c]);
+  finish=null;const next=x.api.checkContext();while(!finish)await Promise.resolve();
+  assert.equal(count,2);finish(Response.json({ok:false},{status:403}));
+  await assert.rejects(next,/oprávnění/);assert.ok(x.events.includes("revoked"));
+});
+test("failed heartbeat is not cached and subsequent request can recover",async t=>{
+  const x=setup(t);let count=0;
+  globalThis.fetch=async()=>{count++;return Response.json({ok:count>1},{status:count===1?503:200});};
+  await assert.rejects(x.api.checkContext(),/HTTP 503/);
+  await x.api.checkContext();assert.equal(count,2);
+});
+
+function heartbeatFixture(){
+  const win=new EventTarget(),doc=new EventTarget();let tick=null,calls=0;
+  doc.hidden=false;
+  win.setInterval=(cb,ms)=>{assert.equal(ms,30000);tick=cb;return 5;};
+  win.clearInterval=id=>{assert.equal(id,5);tick=null;};
+  return {win,doc,check:async()=>{calls++;},tick:()=>tick?.(),count:()=>calls};
+}
+test("private host heartbeat pauses in hidden tabs and checks on resume",()=>{
+  const x=heartbeatFixture();const stop=watchEmbedContext(x.check,true,x.win,x.doc);
+  x.tick();assert.equal(x.count(),1);
+  x.doc.hidden=true;x.doc.dispatchEvent(new Event("visibilitychange"));
+  x.tick();x.win.dispatchEvent(new Event("focus"));x.win.dispatchEvent(new Event("online"));assert.equal(x.count(),1);
+  x.doc.hidden=false;x.doc.dispatchEvent(new Event("visibilitychange"));assert.equal(x.count(),2);
+  x.win.dispatchEvent(new Event("online"));x.tick();assert.equal(x.count(),4);
+  stop();x.tick();x.win.dispatchEvent(new Event("focus"));x.doc.dispatchEvent(new Event("visibilitychange"));assert.equal(x.count(),4);
+});
+test("Advisor retains background heartbeat cadence",()=>{
+  const x=heartbeatFixture();const stop=watchEmbedContext(x.check,false,x.win,x.doc);
+  x.doc.hidden=true;x.tick();assert.equal(x.count(),1);stop();
 });
