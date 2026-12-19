@@ -1,1 +1,1 @@
-Final read-only production acceptance after successful Engine and Chat deployment; 2026-12-19T01:12:55.356Z
+Read-only probe of EXON v2 after owner activation; 2026-12-19
