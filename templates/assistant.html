@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/static/fresh-chat-ui/style-{{ version }}.css?v={{ version }}-aui2">
   {% if not local_page %}<link rel="stylesheet" href="/static/app-navigation.css?v={{ version }}">{% endif %}
   {% if not local_page %}<link rel="stylesheet" href="/static/account-feedback-v11.css?v={{ version }}"><script defer src="/static/account-feedback-v11.js?v={{ version }}"></script>{% endif %}
-  <script id="fresh-chat-config" type="application/json">{{ {'csrf':csrf,'persona':persona,'showModelMeta':show_model_meta,'webSearch':web_search|default(false),'isAdmin':current_user.role=='admin','displayName':current_user.display_name or current_user.email,'version':version,'draftNamespace':current_user.id|string,'localPage':local_page|default(none),'mode':('drawer' if local_page else none),'context':({'module_label':local_page_label} if local_page else none)}|tojson }}</script>
+  <script id="fresh-chat-config" type="application/json">{{ {'csrf':csrf,'persona':persona,'showModelMeta':show_model_meta,'webSearch':web_search|default(false),'voiceEnabled':voice_enabled|default(false),'isAdmin':current_user.role=='admin','displayName':current_user.display_name or current_user.email,'version':version,'draftNamespace':current_user.id|string,'localPage':local_page|default(none),'mode':('drawer' if local_page else none),'context':({'module_label':local_page_label} if local_page else none)}|tojson }}</script>
 </head>
 <body>
   <div id="fresh-chat-root"><p>Načítám Fresh Chat…</p></div>
@@ -23,3 +23,4 @@
   <script type="module" src="/static/fresh-chat-ui/entry-{{ version }}.js?v={{ version }}-aui2"></script>
 </body>
 </html>
+

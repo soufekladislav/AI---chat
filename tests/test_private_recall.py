@@ -35,6 +35,8 @@ class RecallLogic(unittest.TestCase):
         self.assertNotIn('platy poslanců',str(evidence))
         follow=private_recall_intent('Vůbec, bavíme se o předchozím chatu.',[dict(role='user',content=PROMPT)])
         self.assertEqual(follow,query)
+        follow=private_recall_intent('Bavili jsme se o projektu Odolena voda, Středočeský kraj. Zvládneš dohledat?', [{'role':'user','content':PROMPT}])
+        self.assertIsNotNone(follow)
     def test_normal_queries_and_current_recap_not_cross_thread(self):
         for msg in ['Vyhledej aktuální platy politiků','Dohledej mi historii Odoleny Vody','Najdi dotační výzvy','Co si pamatuješ o mně?']:
             self.assertIsNone(private_recall_intent(msg,[]),msg)
@@ -75,8 +77,8 @@ class RecallAPI(unittest.TestCase):
             result=self.post()
             self.assertEqual(result.status_code,200)
             self.assertIn('/?conversation='+SOURCE,result.json['reply'])
-            candidates.assert_called_once_with(17,CURRENT)
-            thread.assert_called_once_with(17,CURRENT,SOURCE)
+            candidates.assert_called_once_with(17,CURRENT,private_recall_intent(PROMPT,[])["terms"])
+            thread.assert_called_once_with(17,CURRENT,SOURCE,[2,3,4])
             self.assertEqual(engine.call_args.kwargs['private_history']['conversation_id'],SOURCE)
             self.assertNotIn('public_search',engine.call_args.kwargs)
             search.assert_not_called();notes.assert_not_called()
@@ -86,6 +88,32 @@ class RecallAPI(unittest.TestCase):
                 result=self.post();self.assertEqual(result.status_code,200)
                 search.assert_not_called();engine.assert_not_called()
                 if not enabled:candidates.assert_not_called()
+    def test_shared_reference_and_revoked_token(self):
+        token='A'*43
+        link='https://chat.freshcrackers.cz/share/'+token
+        snapshot={'title':'Dlouhý rozhovor','messages':[{'role':'assistant','content':'Předchozí téma'},{'role':'user','content':'Projekt: wellness a školka v Odolené Vodě.'}]}
+        with patch('chat_tools.chat_flags',return_value={'chat.share':True}),patch('chat_store.read_conversation_share',return_value=snapshot) as share,patch('chat_search.select_sources') as search,patch.object(chat,'_engine_request',return_value={'output':'Pokračování'}) as engine:
+            result=self.post('Navazujeme na wellness '+link)
+            self.assertEqual(result.status_code,200);share.assert_called_once_with(token);search.assert_not_called()
+            self.assertIn('Odolené Vodě',str(engine.call_args.kwargs['private_history']))
+            self.assertNotIn(token,str(engine.call_args.kwargs['private_history']))
+        with patch('chat_tools.chat_flags',return_value={'chat.share':True}),patch('chat_store.read_conversation_share',return_value=None),patch('chat_search.select_sources') as search,patch.object(chat,'_engine_request') as engine:
+            result=self.post(link);self.assertEqual(result.status_code,200)
+            self.assertIn('vypršel',result.json['reply']);search.assert_not_called();engine.assert_not_called()
+    def test_owned_reference_searches_only_selected_thread(self):
+        link='https://chat.freshcrackers.cz/?conversation='+SOURCE
+        with patch('chat_tools.chat_flags',return_value={'chat.memory':True}),patch('chat_store.owned_conversation',return_value={'title':'Stavba'}),patch('chat_store.private_recall_candidates',return_value=ROWS[1:]) as matches,patch('chat_store.private_recall_thread',return_value=ROWS[1:]),patch('chat_search.select_sources') as search,patch.object(chat,'_engine_request',return_value={'output':'Pokračování'}) as engine:
+            result=self.post('Navazujeme na wellness '+link)
+            self.assertEqual(result.status_code,200);search.assert_not_called()
+            self.assertEqual(matches.call_args.kwargs['selected_id'],SOURCE)
+            self.assertEqual(engine.call_args.kwargs['private_history']['conversation_id'],SOURCE)
+    def test_share_token_redacted_from_engine_payload(self):
+        token='B'*43;url='https://chat.freshcrackers.cz/share/'+token
+        response=MagicMock(status_code=200);response.is_error=False;response.json.return_value={'status':'completed','output':'ok'}
+        with patch.object(chat,'ENGINE_API_KEY','test-only'),patch('app.httpx.Client') as client:
+            remote=client.return_value.__enter__.return_value;remote.post.return_value=response
+            chat._engine_request(url,[{'role':'user','content':url}],private_history={'messages':[{'role':'user','excerpt':url}]})
+            self.assertNotIn(token,str(remote.post.call_args.kwargs['json']))
     def test_engine_payload_drops_public_search_even_if_supplied(self):
         response=MagicMock(status_code=200);response.is_error=False;response.json.return_value={'status':'completed','output':'ok'}
         evidence={'kind':'private_thread_evidence','messages':[{'role':'user','excerpt':'Private project'}]}
@@ -99,3 +127,4 @@ class RecallAPI(unittest.TestCase):
             self.assertNotIn('operation',body)
 
 if __name__=='__main__':unittest.main()
+

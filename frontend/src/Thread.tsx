@@ -1,10 +1,32 @@
 // Layout adapted from assistant-ui ChatGPT example (MIT); see THIRD_PARTY_NOTICES.md.
-import {useEffect,useRef,useState,useId,useSyncExternalStore,createContext,useContext,createElement,type ReactNode,type CSSProperties,type RefObject} from "react";
+import {useEffect,useRef,useState,useId,useMemo,useSyncExternalStore,createContext,useContext,createElement,type ReactNode,type CSSProperties,type RefObject} from "react";
 import {ActionBarPrimitive,AuiIf,useAui,useAuiState,ComposerPrimitive,MessagePrimitive,ThreadPrimitive} from "@assistant-ui/react";
 import {MarkdownTextPrimitive} from "@assistant-ui/react-markdown";
-import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download,Volume2,Square} from "lucide-react";
+import {ArrowUp,ArrowDown,Copy,Check,LoaderCircle,Paperclip,X,Download,Volume2,Square,Mic,AudioLines} from "lucide-react";
 import remarkGfm from "remark-gfm";
-import type {Persona,Attachment,SourceCard,ArticlePlayback} from "./api";
+import type {Persona,Attachment,SourceCard,ArticlePlayback,VoiceCaps} from "./api";
+import {createVoice,type VoiceState} from "./library/fresh-voice/v3/voice.mjs";
+type VoiceAPI={voiceCapabilities:()=>Promise<VoiceCaps>;transcribe:(blob:Blob,signal:AbortSignal)=>Promise<string>;synthesize:(text:string,signal:AbortSignal)=>Promise<Blob>};
+type VoiceCtx={caps:VoiceCaps;controller:ReturnType<typeof createVoice>;state:VoiceState;detail:string;active:string;setActive:(s:string)=>void;permit:()=>boolean;dialog:boolean;setDialog:(b:boolean)=>void;pending:React.MutableRefObject<boolean>};
+const VoiceContext=createContext<VoiceCtx|null>(null);
+function CloudRead({content}:{content:RefObject<HTMLDivElement|null>}) {
+  const voice=useContext(VoiceContext),id=useId();
+  const hasText=useAuiState(s=>s.message.content.some(p=>p.type==="text"&&Boolean(p.text.trim())));
+  const active=voice?.active===id&&voice.state!=="idle"&&voice.state!=="error";
+  if(!voice?.caps.tts||!hasText)return null;
+  return <button type="button" className="fc-icon" aria-label={active?"Zastavit předčítání":"Přečíst nahlas (kredity)"} title={active?"Zastavit předčítání":"Přečíst nahlas (kredity)"} disabled={!active&&["recording","permission","transcribing"].includes(voice.state)} onClick={()=>{if(active){voice.controller.stop();return;}if(!voice.permit())return;voice.setDialog(false);voice.pending.current=false;voice.setActive(id);void voice.controller.play(content.current?.innerText||"");}}>{active?<Square size={16}/>:<Volume2 size={17}/>}</button>;
+}
+function VoiceProvider({api,latest,busy,disabled,children}:{api?:VoiceAPI;latest?:string;busy:boolean;disabled:boolean;children:ReactNode}){
+  const [caps,setCaps]=useState<VoiceCaps>({stt:false,tts:false});
+  const [state,setState]=useState<VoiceState>("idle"),[detail,setDetail]=useState(""),[active,setActive]=useState(""),[dialog,setDialog]=useState(false);
+  const pending=useRef(false),consent=useRef(false),previous=useRef(latest);
+  const controller=useMemo(()=>api?createVoice({transcribe:api.transcribe,synthesize:api.synthesize,onState:(s,d)=>{setState(s);setDetail(d||"");}}):null,[api]);
+  const permit=()=>{if(consent.current)return true;consent.current=window.confirm("Hlas je placen kredity. Nahrávka nebo text se odešle prostřednictvím Fresh AI Engine ke zpracování poskytovateli. Fresh Chat audio neukládá. Pokračovat?");return consent.current;};
+  useEffect(()=>{if(!api||!controller)return;let live=true;void api.voiceCapabilities().then(c=>{if(live)setCaps(c);}).catch(()=>{});const stop=()=>{controller.stop();pending.current=false;setDialog(false);};const visibility=()=>{if(document.hidden)stop();};window.addEventListener("pagehide",stop);document.addEventListener("visibilitychange",visibility);return()=>{live=false;window.removeEventListener("pagehide",stop);document.removeEventListener("visibilitychange",visibility);controller.stop();};},[api,controller]);
+  useEffect(()=>{if(disabled&&controller){controller.stop();pending.current=false;setDialog(false);}},[disabled,controller]);
+  useEffect(()=>{if(busy)return;const changed=latest&&latest!==previous.current;previous.current=latest;if(changed&&pending.current&&dialog&&controller&&caps.tts){pending.current=false;setActive("dialog");void controller.play(latest);}else if(pending.current&&!busy){pending.current=false;}},[latest,busy,dialog,controller,caps.tts]);
+  return <VoiceContext.Provider value={controller?{caps,controller,state,detail,active,setActive,permit,dialog,setDialog,pending}:null}>{children}</VoiceContext.Provider>;
+}
 const DownloadContext=createContext<(a:Attachment)=>Promise<void>>(async()=>{});
 import {safeHref,linkDestination} from "./chat-links";
 const LinkContext=createContext({origin:location.origin,framed:window.parent!==window,articleVoice:false,advisor:false,busy:false});
@@ -76,7 +98,7 @@ function CopyAction({content}:{content:RefObject<HTMLDivElement|null>}){
       <AuiIf condition={s=>s.message.isCopied}><Check size={17}/></AuiIf>
       <AuiIf condition={s=>!s.message.isCopied}><Copy size={17}/></AuiIf>
     </ActionBarPrimitive.Copy>
-    {VOICE_ENABLED && <VoiceAction content={content}/>}
+    {VOICE_ENABLED && <VoiceAction content={content}/>}<CloudRead content={content}/>
   </ActionBarPrimitive.Root>;
 }
 function UserMessage(){
@@ -120,6 +142,23 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
   const aui=useAui();
   const text=useAuiState(s=>s.composer.text);
   const picker=useRef<HTMLInputElement>(null);
+  const voice=useContext(VoiceContext);const composerRef=useRef({text,files,busy,disabled,draftKey});composerRef.current={text,files,busy,disabled,draftKey};
+  const manualFinish=useRef(false);
+  const voiceStart=(dialogMode:boolean)=>{
+    if(!voice||!voice.caps.stt||!voice.controller.supported()||busy||disabled||!voice.permit())return;
+    if(voice.state==="recording"){manualFinish.current=true;voice.controller.finish();return;}
+    if(!["idle","error"].includes(voice.state))return;
+    manualFinish.current=false;voice.pending.current=false;voice.setDialog(dialogMode);voice.setActive(dialogMode?"dialog":"dictation");
+    void voice.controller.record(transcript=>{
+      const current=composerRef.current;const value=(current.text.trim()+" "+transcript.trim()).trim().slice(0,12000);
+      if(!value)return;aui.composer.setText(value);
+      try{sessionStorage.setItem("fc:draft:"+current.draftKey,value);}catch{}
+      if(dialogMode&&manualFinish.current&&!current.text.trim()&&!current.files.length&&!current.busy&&!current.disabled){voice.pending.current=true;aui.composer.send();}
+    });
+  };
+  const voiceRecording=voice?.state==="recording";
+  const voiceWorking=voice&&!["idle","error"].includes(voice.state);
+
   const [fileError,setFileError]=useState('');
   const add=(incoming:File[])=>{if(busy||disabled||!allowAttachments)return;const next=[...files,...incoming];if(next.length>8||next.some(f=>!f.size||f.size>2*1024*1024)||next.reduce((n,f)=>n+f.size,0)>6*1024*1024){setFileError('Nejvýše 8 příloh, 2 MB na soubor a 6 MB celkem.');return;}if(next.some(f=>!/[.](pdf|txt|csv|json|md|docx|xlsx|jpe?g|png|webp)$/i.test(f.name))){setFileError('Nepodporovaný typ přílohy.');return;}setFileError('');setFiles(next);};
   // A screenshot pasted anywhere inside the focused chat frame belongs to
@@ -153,13 +192,18 @@ function Composer({draftKey,busy,disabled,files,setFiles,allowAttachments}:{draf
     {allowAttachments&&!busy&&!disabled&&<small className="fc-file-hint">Přilož soubor nebo vlož screenshot Ctrl+V.</small>}
     {fileError&&<small role="alert" className="fc-error">{fileError}</small>}
     <ComposerPrimitive.Input addAttachmentOnPaste={false} onChange={e=>{try{if(e.currentTarget.value)sessionStorage.setItem("fc:draft:"+draftKey,e.currentTarget.value);else sessionStorage.removeItem("fc:draft:"+draftKey);}catch{}}} aria-label="Zpráva" placeholder="Napiš, co potřebuješ…" rows={1} maxLength={12000} className="fc-input"/>
+    {voice&&(voiceWorking||voice.state==="error"||voice.dialog)&&<div className="fc-voice-status" role="status">{voice.detail||({permission:"Čekám na mikrofon…",recording:"Nahrávám (max. 60 sekund)",transcribing:"Přepisuji…",preparing:"Připravuji zvuk…",playing:"Přehrávám…",blocked:"Přehrávání blokuje prohlížeč.",idle:voice.dialog?"Hlasový dialog – další tah zahájíš tlačítkem vlny.":"",error:"Hlas nedostupný."}[voice.state])}
+      {voice.state==="blocked"&&<button type="button" onClick={()=>voice.controller.resume()}>Přehrát zvuk</button>}
+      <button type="button" onClick={()=>{voice.controller.stop();voice.setDialog(false);voice.pending.current=false;}}>Ukončit</button>
+    </div>}
     <div className="fc-composer-actions">
       {allowAttachments&&<><input ref={picker} type="file" multiple hidden accept=".pdf,.txt,.csv,.json,.md,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={e=>{add(Array.from(e.currentTarget.files||[]));e.currentTarget.value="";}}/><button type="button" className="fc-icon" title="Přiložit soubory" aria-label="Přiložit soubory" disabled={busy||disabled} onClick={()=>picker.current?.click()}><Paperclip size={20}/></button></>}<span className="fc-composer-note">Enter odešle · Shift+Enter nový řádek</span>
-      {files.length>0&&!text.trim()?<button type="button" className="fc-send" aria-label="Odeslat přílohy" disabled={busy||disabled} onClick={()=>{aui.composer.setText("Zpracuj přiložené soubory.");aui.composer.send();}}><ArrowUp size={23}/></button>:<ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>}
+      {voice?.caps.stt&&voice.controller.supported()&&<button type="button" className="fc-icon" aria-label={voiceRecording?"Dokončit nahrávku":"Diktovat zprávu (kredity)"} title={voiceRecording?"Dokončit nahrávku":"Diktovat zprávu (kredity)"} disabled={busy||disabled||Boolean(voiceWorking&&!voiceRecording)||Boolean(voiceRecording&&voice.active==="dialog")} onClick={()=>voiceStart(false)}>{voiceRecording&&voice.active==="dictation"?<Square size={20}/>:<Mic size={20}/>}</button>}
+      {voiceRecording&&voice?.active==="dialog"?<button type="button" className="fc-send" aria-label="Dokončit hlasovou zprávu" onClick={()=>voiceStart(true)}><Square size={19}/></button>:voice?.caps.stt&&voice.caps.tts&&voice.controller.supported()&&!text.trim()&&!files.length?<button type="button" className="fc-send" aria-label="Hlasový dialog (kredity)" title="Hlasový dialog (kredity)" disabled={busy||disabled||Boolean(voiceWorking)} onClick={()=>voiceStart(true)}><AudioLines size={23}/></button>:files.length>0&&!text.trim()?<button type="button" className="fc-send" aria-label="Odeslat přílohy" disabled={busy||disabled} onClick={()=>{aui.composer.setText("Zpracuj přiložené soubory.");aui.composer.send();}}><ArrowUp size={23}/></button>:<ComposerPrimitive.Send className="fc-send" aria-label="Odeslat zprávu" title="Odeslat zprávu"><ArrowUp size={23}/></ComposerPrimitive.Send>}
     </div>
   </ComposerPrimitive.Root>;
 }
-export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false,articleVoice=false}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean;articleVoice?:boolean}){
+export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,download,allowAttachments=true,welcomeHtml,welcomeOrigin,webSearch=false,advisor=false,articleVoice=false,voiceApi,latestAssistant}:{persona:Persona;error:string;busy:boolean;disabled:boolean;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>;allowAttachments?:boolean;welcomeHtml?:string;welcomeOrigin?:string;webSearch?:boolean;advisor?:boolean;articleVoice?:boolean;voiceApi?:VoiceAPI;latestAssistant?:string}){
   // Warm only an open, usable chat. Public WordPress pages do not mount this iframe until opening the Advisor.
   useEffect(()=>{
     if(!freshVoice||disabled||!freshVoice.supported||(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData)return;
@@ -172,7 +216,7 @@ export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,
     return()=>{window.clearTimeout(timer);document.removeEventListener("visibilitychange",schedule);};
   },[disabled]);
   const composer=<><Composer draftKey={draftKey} busy={busy} disabled={disabled} files={files} setFiles={setFiles} allowAttachments={allowAttachments}/><p>Fresh AI může chybovat. Ověřuj důležité informace.{webSearch&&" Ve veřejném vyhledávání nesdílej osobní údaje."}</p></>;
-  return <LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window,articleVoice:advisor&&articleVoice,advisor,busy:busy||disabled}}><ThreadPrimitive.Root className="fc-thread">
+  return <VoiceProvider api={voiceApi} latest={latestAssistant} busy={busy} disabled={disabled}><LinkContext.Provider value={{origin:welcomeOrigin||location.origin,framed:window.parent!==window,articleVoice:advisor&&articleVoice,advisor,busy:busy||disabled}}><ThreadPrimitive.Root className="fc-thread">
     <ThreadPrimitive.Viewport className="fc-viewport">
       <AuiIf condition={s=>s.thread.isEmpty}>{!disabled&&<div className="fc-welcome">{welcomeHtml?<BrandWelcome html={welcomeHtml} origin={welcomeOrigin}/>:<h1>{persona.greeting||"S čím ti mohu pomoci?"}</h1>}</div>}</AuiIf>
       <DownloadContext.Provider value={download}><ThreadPrimitive.Messages components={{UserMessage,AssistantMessage}}/></DownloadContext.Provider>
@@ -184,5 +228,6 @@ export function ChatThread({persona,error,busy,disabled,draftKey,files,setFiles,
       </ThreadPrimitive.ViewportFooter>}
     </ThreadPrimitive.Viewport>
     {advisor&&<div className="fc-footer fc-advisor-composer-footer">{composer}</div>}
-  </ThreadPrimitive.Root></LinkContext.Provider>;
+  </ThreadPrimitive.Root></LinkContext.Provider></VoiceProvider>;
 }
+

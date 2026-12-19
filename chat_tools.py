@@ -58,7 +58,7 @@ CHAT=(
  ("chat.billing","Kredity, čerpání a účtování","pilot","AI Engine","Centrální účtování; ověřuje se samostatně.",False),
  ("chat.personality","Osobnost asistenta","hotovo","Samostatný Chat","Uživatelské nastavení.",False),
  ("chat.pwa","Instalace PWA a mobilní režim","pilot","Chat a Advisor","Vyžaduje přejímku na reálných zařízeních.",False),
- ("chat.speech","Diktování a předčítání","rozpracováno","Klient a AI Engine","Diktování a hlasový dialog nejsou implementovány; lokální předčítání Fresh Voice je nyní vypnuté.",False),
+ ("chat.speech","Diktování a předčítání","rozpracováno","Klient a AI Engine","Fresh Voice v3 – pilot přes AI Engine. Aktivace vyžaduje ověřený účet, povolení hlasu v Chat/Engine a nastavené tarify.",False),
  ("chat.news","Fresh News","pilot","Samostatný Chat","Zdroje a nastavení v samostatné sekci Fresh News.",False),
  ("chat.notifications","Oznámení","pilot","Samostatný Chat","Správa v sekci Oznámení.",False),
  ("chat.vision","Analýza screenshotů a obrázků","rozpracováno","Chat","Obrázky lze uložit, model je nyní neanalyzuje.",False),
@@ -121,3 +121,4 @@ def apply_policy(context):
         for key in ("projects","projects_truncated"):data.pop(key,None)
     ctx["scope_snapshot"]=data
     return ctx
+
