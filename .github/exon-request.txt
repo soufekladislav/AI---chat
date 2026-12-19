@@ -1,1 +1,1 @@
-Recovery drill: final read-only verification of Chat and Engine after bounded retry and automatic rollback; 2026-12-19
+Read-only probe before final 0.6.26.16 acceptance; verify active controller version and current production state; 2026-12-19
