@@ -41,7 +41,7 @@ class RecallLogic(unittest.TestCase):
         self.assertIsNone(private_recall_intent('Připomeň co jsme si řekli.',[dict(role='user',content='Jdeme na výlet.')]))
     def test_ambiguity_and_missing(self):
         q=private_recall_intent(PROMPT,[])['terms']
-        tied=ROWS+[row(OTHER,5,ROWS[1]['content'],title='Dotační projekt')]
+        tied=ROWS[1:]+[row(OTHER,5,ROWS[1]['content'],title='Dotační projekt')]
         self.assertEqual(rank_private_threads(q,tied)['status'],'ambiguous')
         self.assertEqual(rank_private_threads(['neexistujici'],ROWS)['status'],'not_found')
         self.assertEqual(rank_private_threads(q,[row(OTHER,6,'Stavební projekt v Brně')])['status'],'not_found')
@@ -56,7 +56,7 @@ class RecallLogic(unittest.TestCase):
 
 class RecallAPI(unittest.TestCase):
     def setUp(self):
-        chat.app.config.update(TESTING=True,SECRET_KEY='test-only-secret')
+        chat.app.config.update(TESTING=True)
         self.client=chat.app.test_client()
         with self.client.session_transaction() as sess:sess.update(chat_user_id=USER['id'],csrf='recall-test')
         self.addCleanup(patch.stopall)
