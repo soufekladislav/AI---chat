@@ -1,4 +1,4 @@
-name: EXON – kontrola a restart
+name: EXON – kontrola, restart a ověřené nasazení
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/ops/exon-control')
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     steps:
       - name: Proveď omezený SSH příkaz
         shell: bash
@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$REQUEST" in
-            probe|restart-chat|restart-engine) ;;
+            probe|restart-chat|restart-engine|deploy-engine-0828|deploy-chat-062615) ;;
             *) echo "Nepovolený příkaz."; exit 2 ;;
           esac
           # Allow accidental leading/trailing whitespace when copying secrets.
