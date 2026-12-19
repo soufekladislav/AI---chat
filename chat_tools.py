@@ -48,7 +48,7 @@ ADVISOR=(
 # No entry for a future feature is allowed to create an enabled runtime tool.
 CHAT=(
  ("chat.attachments","Přílohy a čtení dokumentů","pilot","Chat a vložené aplikace","PDF s textem, TXT, CSV, JSON, MD, DOCX, XLSX. Vypnutí zastaví nové nahrávání a předávání dřívějších příloh modelu; stahování z historie zachová.",True),
- ("chat.memory","Paměť napříč konverzacemi","pilot","Samostatný Chat","Explicitní poznámky; vypnutí zastaví nové zápisy i využití uložených poznámek, nemaže je.",True),
+ ("chat.memory","Paměť napříč konverzacemi","pilot","Samostatný Chat","Explicitní poznámky a výslovné dohledání vlastního dřívějšího chatu. Vypnutí zastaví ukládání a dohledání paměti, nemaže historii.",True),
  ("chat.share","Sdílení konverzace","pilot","Samostatný Chat","Veřejné odkazy na potvrzený snímek; vypnutí zastaví nové odkazy a znepřístupní existující do opětovného zapnutí, revokace zůstává.",True),
  ("chat.dialogue","Konverzace a návazné dotazy","hotovo","Chat a Advisor","Základ produktu; bez samostatného vypínače.",False),
  ("chat.routing","Automatická volba AI modelu a fallback","pilot","AI Engine","Konfigurace modelů, schopností a cen patří do Engine.",False),
@@ -58,7 +58,7 @@ CHAT=(
  ("chat.billing","Kredity, čerpání a účtování","pilot","AI Engine","Centrální účtování; ověřuje se samostatně.",False),
  ("chat.personality","Osobnost asistenta","hotovo","Samostatný Chat","Uživatelské nastavení.",False),
  ("chat.pwa","Instalace PWA a mobilní režim","pilot","Chat a Advisor","Vyžaduje přejímku na reálných zařízeních.",False),
- ("chat.speech","Diktování a předčítání","pilot","Klient","Závislé na zařízení a Fresh Voice; zde bez samostatného vypínače.",False),
+ ("chat.speech","Diktování a předčítání","rozpracováno","Klient a AI Engine","Diktování a hlasový dialog nejsou implementovány; lokální předčítání Fresh Voice je nyní vypnuté.",False),
  ("chat.news","Fresh News","pilot","Samostatný Chat","Zdroje a nastavení v samostatné sekci Fresh News.",False),
  ("chat.notifications","Oznámení","pilot","Samostatný Chat","Správa v sekci Oznámení.",False),
  ("chat.vision","Analýza screenshotů a obrázků","rozpracováno","Chat","Obrázky lze uložit, model je nyní neanalyzuje.",False),
