@@ -1,1 +1,1 @@
-Read-only probe before final 0.6.26.16 acceptance; verify active controller version and current production state; 2026-12-19
+Owner-approved deployment with controller 2.1 diagnostic results: verified Fresh Chat release 0.6.26.16; 2026-12-19
