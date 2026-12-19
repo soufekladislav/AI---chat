@@ -18,10 +18,17 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.18"
+APP_VERSION = "0.6.26.19"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 VOICE_ENABLED = os.getenv("FRESH_CHAT_VOICE_ENABLED", "").lower() in {"1","true","yes","on"}
+# Explicit Fresh account allowlist, independent of the existing billing rollout.
+_voice_ids = [value.strip() for value in os.getenv("FRESH_CHAT_VOICE_PILOT_FRESH_IDS", "").split(",") if value.strip()]
+VOICE_PILOT_IDS = frozenset(_voice_ids) if all(re.fullmatch(r"[1-9][0-9]{0,39}", value) for value in _voice_ids) else frozenset()
+
+def voice_pilot_allowed(user):
+    return bool(VOICE_ENABLED and user and str(user.get("fresh_user_id") or "") in VOICE_PILOT_IDS)
+
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
 CHAT_QUALITY = os.getenv("FRESH_CHAT_QUALITY", "balanced").strip().lower()
 if CHAT_QUALITY not in {"economy", "balanced", "high"}:
@@ -243,7 +250,7 @@ def security_headers(response):
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "no-referrer" if request.path.startswith("/share/") else "strict-origin-when-cross-origin"
     if request.path.startswith("/share/"):response.headers["X-Robots-Tag"]="noindex, nofollow, noarchive"
-    response.headers["Permissions-Policy"] = "camera=(), microphone="+("(self)" if VOICE_ENABLED and request.path=="/" and getattr(g,"user",None) and g.user.get("fresh_user_id") else "()")+", geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone="+("(self)" if request.path=="/" and voice_pilot_allowed(getattr(g,"user",None)) else "()")+", geolocation=()"
     response.headers["Cache-Control"] = "no-store" if not request.path.startswith("/static/") else "public, max-age=300"
     if request.path.startswith("/static/fresh-chat-ui/voice/2.0.0/") and response.status_code in (200,206,304):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -263,7 +270,7 @@ def index():
         "assistant.html",
         version=APP_VERSION,
         web_search=bool(chat_search.standalone_enabled()),
-        voice_enabled=bool(VOICE_ENABLED and g.user.get("fresh_user_id")),
+        voice_enabled=voice_pilot_allowed(g.user),
         show_model_meta=SHOW_MODEL_META,
         csrf=token(), current_user=g.user, persona=persona,
         persona_revision=hashlib.sha256(json.dumps(persona,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:12],
@@ -524,7 +531,7 @@ def api_status():
 @app.get("/api/voice/capabilities")
 @connector.access()
 def voice_capabilities():
-    if not VOICE_ENABLED or g.chat_scope or not g.user.get("fresh_user_id") or not ENGINE_API_KEY:
+    if not voice_pilot_allowed(g.user) or g.chat_scope or not ENGINE_API_KEY:
         return jsonify(ok=True,stt=False,tts=False)
     try:
         with httpx.Client(timeout=8,follow_redirects=False,trust_env=False) as client:
@@ -538,7 +545,7 @@ def voice_capabilities():
 @app.post("/api/voice/<kind>")
 @connector.access(write=True)
 def voice_request(kind):
-    if not VOICE_ENABLED or g.chat_scope or not g.user.get("fresh_user_id") or not ENGINE_API_KEY:
+    if not voice_pilot_allowed(g.user) or g.chat_scope or not ENGINE_API_KEY:
         return jsonify(ok=False,error="Hlas není aktivní pro tento účet."),403
     if kind not in ("stt","tts") or request.content_length is None or request.content_length>2100000:
         return jsonify(ok=False,error="Neplatný hlasový požadavek."),400

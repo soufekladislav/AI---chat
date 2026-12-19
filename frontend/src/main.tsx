@@ -209,7 +209,8 @@ function App(){
       else try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{setError("Odpověď dorazila, ale historii se nepodařilo obnovit. Obnov stránku.");}
     }catch(e){
       setUnsent(text);
-      setError((e instanceof Error?e.message:String(e))+" Zkontroluj historii před případným opakováním; požadavek mohl být zpracován.");
+      const detail=e instanceof Error?e.message:String(e);
+      setError(/zkontroluj historii|automaticky neopakujeme/i.test(detail)?detail:detail+" Zkontroluj historii před případným opakováním; požadavek mohl být zpracován.");
       if(threadId){try{const detail=await api.open(threadId);setMessages(detail.messages.map(toMessage));}catch{/* preserve displayed content */}}
     }finally{
       // Advisor response already contains the authoritative saved history.
