@@ -1,1 +1,1 @@
-Full recovery drill: verified successful rollback to 0.6.26.15; restoring approved release 0.6.26.16; 2026-12-19
+Recovery drill: read-only production probe following automatic rollback after acceptance failure; 2026-12-19
