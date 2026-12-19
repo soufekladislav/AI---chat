@@ -21,16 +21,49 @@ def run(args,cwd=ROOT,env=None):
 def child(name,*args,env=None,cwd=ROOT):
     run([sys.executable,str(cwd/name),*args],cwd,env)
 
-def atomic_copy(src,dest):
-    dest.parent.mkdir(parents=True,exist_ok=True)
+def is_public_release_file(name):
+    # Only package-declared web assets; never .env, source, templates or backups.
+    path=Path(name)
+    parts=path.parts
+    if path.is_absolute() or ".." in parts or "\\" in name:return False
+    return bool(len(parts)>1 and (parts[0]=="static" or name in (
+        "download/fresh-advisor/fresh-advisor.zip","download/fresh-advisor/update.json"
+    )))
+
+
+def atomic_copy(src,dest,*,public_root=None):
     if dest.is_symlink() or any(p.is_symlink() for p in dest.parents):raise RuntimeError("Symlink v cílové cestě.")
+    if public_root is not None:
+        if dest.resolve()!=dest.absolute() or public_root not in dest.parents or not is_public_release_file(dest.relative_to(public_root).as_posix()):
+            raise RuntimeError("Nepovolená veřejná cesta.")
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    if public_root is not None:
+        # The staging ZIP is intentionally private (umask 077). LiteSpeed may
+        # serve public assets as a different user, unlike Flask's test client.
+        for parent in dest.parents:
+            if parent==public_root:break
+            parent.chmod(0o755)
     fd,tmp=tempfile.mkstemp(prefix=".fc-deploy-",dir=dest.parent)
     os.close(fd)
     try:
         shutil.copy2(src,tmp)
+        if public_root is not None:os.chmod(tmp,0o644)
         os.replace(tmp,dest)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
+
+
+def verify_public_permissions(target,manifest):
+    public_names=[n for n in manifest["files"] if is_public_release_file(n)]
+    if not public_names:raise RuntimeError("Balíček nemá veřejné soubory.")
+    for name in public_names:
+        path=target/name
+        if not path.is_file() or path.is_symlink() or not path.is_relative_to(target) or path.stat().st_mode & 0o777 != 0o644:
+            raise RuntimeError("Neplatná veřejná oprávnění: "+name)
+        for parent in path.parents:
+            if parent==target:break
+            if parent.is_symlink() or parent.stat().st_mode & 0o777 != 0o755:
+                raise RuntimeError("Neplatná veřejná oprávnění adresáře: "+str(parent.relative_to(target)))
 
 def quote_option(value):
     if "\n" in value or "\r" in value:raise RuntimeError("Nepodporovaný formát DB konfigurace.")
@@ -64,6 +97,7 @@ def main():
     p.add_argument("--backup-dir",required=True,type=Path)
     p.add_argument("--apply",action="store_true")
     p.add_argument("--maintenance-confirmed",action="store_true")
+    p.add_argument("--public-origin",help="Po restartu ověřit veřejné HTTPS health/ready a statické soubory.")
     args=p.parse_args()
     target=args.target.resolve();backups=args.backup_dir.resolve()
     if ROOT==target or ROOT.is_relative_to(target) or target.is_relative_to(ROOT):raise RuntimeError("Rozbal balíček mimo cílovou aplikaci.")
@@ -111,7 +145,8 @@ def main():
         child("deploy_check.py",env=env)
         try:
             for name in names:
-                atomic_copy(ROOT/name,target/name);copied.append(name)
+                atomic_copy(ROOT/name,target/name,public_root=target if is_public_release_file(name) else None);copied.append(name)
+            verify_public_permissions(target,manifest)
             child("deploy_check.py",env=env,cwd=target)
         except Exception:
             for name in reversed(copied):
@@ -121,7 +156,11 @@ def main():
             raise
         (target/"tmp").mkdir(exist_ok=True)
         (target/"tmp"/"restart.txt").touch()
-        print("DEPLOY OK: "+manifest["version"]+"; Passenger restart vyžádán. Ověř /ready a /health přes HTTPS.",flush=True)
+        if args.public_origin:
+            child("deploy_check.py","--public-files","--public-origin",args.public_origin,env=env,cwd=target)
+            print("DEPLOY OK: "+manifest["version"]+"; HTTPS statické soubory, health a ready ověřeny.",flush=True)
+        else:
+            print("DEPLOY LOCAL OK: "+manifest["version"]+"; Passenger restart vyžádán. Produkční přejímka vyžaduje deploy_check.py --public-origin.",flush=True)
 if __name__=="__main__":
     try:main()
     except Exception as exc:

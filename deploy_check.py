@@ -5,7 +5,54 @@ from pathlib import Path
 import sys
 import os
 import importlib
+import hashlib
+import time
+from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parent
+
+def live_public_check(origin,manifest,*,client=None,attempts=8):
+    """External LiteSpeed check; never authenticate or send private data."""
+    import httpx
+    parsed=urlsplit(origin)
+    if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ("","/") or parsed.query or parsed.fragment:
+        raise RuntimeError("Požadován samotný HTTPS origin.")
+    base=origin.rstrip("/")
+    version=manifest["version"]
+    assets={
+        "static/account.css":"text/css",
+        "static/fresh-chat-ui/entry-"+version+".js":"javascript",
+        "static/fresh-chat-ui/style-"+version+".css":"text/css",
+        "static/brand/fresh-crackers-logo.png":"image/png",
+        "static/pwa.js":"javascript",
+    }
+    for path in assets:
+        if path not in manifest["files"]:raise RuntimeError("Chybí očekávaný veřejný soubor v manifestu: "+path)
+    def once(connection):
+        for endpoint in ("/health","/ready"):
+            response=connection.get(base+endpoint)
+            if response.status_code!=200:raise RuntimeError(endpoint+" HTTP "+str(response.status_code))
+            status=response.json()
+            if status.get("ok") is not True or status.get("service")!="fresh-ai-chat" or status.get("version")!=version:
+                raise RuntimeError("Nesprávná verze nebo stav: "+endpoint)
+        for path,mime in assets.items():
+            response=connection.get(base+"/"+path,params={"v":version})
+            if response.status_code!=200:raise RuntimeError(path+" HTTP "+str(response.status_code))
+            if mime not in response.headers.get("content-type","").lower():raise RuntimeError("Neplatný Content-Type: "+path)
+            if hashlib.sha256(response.content).hexdigest()!=manifest["files"][path]:
+                raise RuntimeError("Nesprávný nebo zastaralý soubor: "+path)
+    def run(connection):
+        for i in range(attempts):
+            try:
+                once(connection)
+                print("HTTPS OK: "+version+" / health / ready / CSS / JS / logo")
+                return
+            except (RuntimeError,httpx.HTTPError,ValueError) as exc:
+                if i+1==attempts:raise RuntimeError("HTTPS přejímka selhala: "+str(exc)) from exc
+                time.sleep(3)
+    if client is not None:run(client)
+    else:
+        with httpx.Client(timeout=12,follow_redirects=False,trust_env=False) as connection:run(connection)
+
 
 def check(database=True):
     if sys.version_info[:2]!=(3,11):raise RuntimeError("Požadován Python 3.11 (Passenger).")
@@ -52,5 +99,12 @@ def check(database=True):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--skip-db",action="store_true")
+    p.add_argument("--public-files",action="store_true",help="Ověřit oprávnění publikovaných souborů.")
+    p.add_argument("--public-origin",help="Ověřit skutečnou HTTPS dostupnost, verzi a obsah veřejných assetů.")
     args=p.parse_args()
     check(not args.skip_db)
+    if args.public_files or args.public_origin:
+        from deploy import verify_public_permissions
+        manifest=json.loads((ROOT/"release-manifest.json").read_text())
+        verify_public_permissions(ROOT,manifest)
+    if args.public_origin:live_public_check(args.public_origin,manifest)
