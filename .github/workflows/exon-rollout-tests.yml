@@ -1,0 +1,28 @@
+name: EXON release controller tests
+on:
+  pull_request:
+    paths:
+      - 'scripts/exon-release-control.*'
+      - 'scripts/tests/test_exon_release_control.py'
+      - '.github/workflows/exon-control.yml'
+      - '.github/workflows/exon-rollout-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/exon-release-control.*'
+      - 'scripts/tests/test_exon_release_control.py'
+      - '.github/workflows/exon-control.yml'
+      - '.github/workflows/exon-rollout-tests.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: bash -n scripts/exon-release-control.sh
+      - run: python -m py_compile scripts/exon-release-control.py
+      - run: python -m unittest discover -s scripts/tests -p test_exon_release_control.py -v
