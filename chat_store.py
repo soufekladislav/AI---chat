@@ -209,6 +209,35 @@ def history_for_engine(user_id, conversation_id, scope=''):
     return list(reversed(rows))
 
 
+
+def private_recall_candidates(user_id, current_id):
+    """Only explicitly requested private history: bound candidates and snippets.
+    No hosted scopes, archived threads, other users or current thread.
+    """
+    return fetchall("""WITH candidates AS (
+        SELECT id,title,updated_at FROM chat_conversations
+        WHERE user_id=%s AND scope_key='' AND id<>%s AND archived_at IS NULL
+        ORDER BY updated_at DESC,id DESC LIMIT 80
+    ), ranked AS (
+        SELECT c.id AS conversation_id,c.title,c.updated_at,m.id,m.role,LEFT(m.content,1200) AS content,
+           ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY m.id DESC) AS recent_n,
+           ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY m.id ASC) AS first_n
+        FROM candidates c JOIN chat_messages m ON m.conversation_id=c.id AND m.role='user'
+    ) SELECT conversation_id,title,updated_at,id,role,content FROM ranked
+      WHERE recent_n<=14 OR first_n<=4 ORDER BY updated_at DESC,conversation_id DESC,id ASC""",(user_id,current_id))
+
+
+def private_recall_thread(user_id, current_id, selected_id):
+    """Recheck authorization on the selected source at the moment of reading."""
+    return fetchall("""WITH ranked AS (
+        SELECT m.id,m.role,LEFT(m.content,1200) AS content,
+           ROW_NUMBER() OVER (ORDER BY m.id DESC) AS recent_n,
+           ROW_NUMBER() OVER (ORDER BY m.id ASC) AS first_n
+        FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
+        WHERE c.user_id=%s AND c.scope_key='' AND c.id=%s AND c.id<>%s AND c.archived_at IS NULL
+          AND m.role IN ('user','assistant')
+    ) SELECT id,role,content FROM ranked WHERE recent_n<=22 OR first_n<=4 ORDER BY id ASC""",(user_id,selected_id,current_id))
+
 def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachments=None, page_context_key=None):
     """Atomically persist one user message and claim a request before any external call."""
     attachments=attachments or []
