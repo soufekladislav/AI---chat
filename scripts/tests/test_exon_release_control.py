@@ -1,5 +1,8 @@
 """Offline failure injection for the restricted EXON controller."""
 import hashlib
+import contextlib
+import io
+import subprocess
 import importlib.util
 import json
 import os
@@ -154,6 +157,69 @@ class ControllerTests(unittest.TestCase):
         with patch.object(c,'fetch_json',side_effect=replies[:3]),patch.object(c,'curl') as download:
             with self.assertRaisesRegex(RuntimeError,'úspěšný'): c.verified_manifest('chat',self.new,self.commit,self.sha,self.work)
             download.assert_not_called()
+
+
+    def events(self, stream):
+        return [json.loads(line[len('FRESH_EXON_EVENT '):]) for line in stream.getvalue().splitlines()
+                if line.startswith('FRESH_EXON_EVENT ')]
+
+    def test_http_error_is_classified_without_body_or_url(self):
+        output = subprocess.CompletedProcess(['curl'], 22, stdout=b'403\ntext/html\n')
+        with patch.object(c.subprocess, 'run', return_value=output):
+            with self.assertRaises(c.AcceptanceError) as raised:
+                c.live_read('asset', '/static/test.css', lambda: c.curl('https://fixed.example/static/test.css?secret=hidden', self.work / 'response', 1000))
+        self.assertEqual(c.failure(raised.exception), dict(code='http_status', stage='asset', path='/static/test.css', http_status=403, curl_exit=22))
+        self.assertNotIn('secret', str(c.failure(raised.exception)))
+
+    def test_acceptance_distinguishes_stale_version_and_bad_hash(self):
+        health = dict(service='fresh-ai-chat', ok=True, version=self.old)
+        with patch.object(c, 'fetch_json', return_value=health):
+            with self.assertRaises(c.AcceptanceError) as raised:
+                c.verify_live('chat', self.root, self.work, self.new)
+        self.assertEqual(c.failure(raised.exception), dict(code='version_mismatch', stage='health', path='/health', expected_version=self.new, observed_version=self.old))
+        health['version'] = self.new
+        def cached_asset(url, dest, limit):
+            dest.write_bytes(b'wrong public cache')
+            return 'text/css'
+        with patch.object(c, 'fetch_json', return_value=health), patch.object(c, 'curl', side_effect=cached_asset):
+            with self.assertRaises(c.AcceptanceError) as raised:
+                c.verify_live('chat', self.root, self.work, self.new)
+        self.assertEqual(c.failure(raised.exception), dict(code='asset_hash_mismatch', stage='asset', path='/static/account.css'))
+
+    def test_attempt_events_are_versioned_and_safe(self):
+        out = io.StringIO()
+        err = c.AcceptanceError('not_ready', stage='ready', path='/ready')
+        with contextlib.redirect_stdout(out), patch.object(c, 'verify_live', side_effect=[err, RuntimeError('TOKEN=secret'), self.new]), patch.object(c.time, 'sleep'):
+            self.assertEqual(c.wait_live('chat', self.root, self.work, self.new), self.new)
+        events = self.events(out)
+        self.assertEqual([x['passed'] for x in events], [False, False, True])
+        self.assertEqual([x['attempt'] for x in events], [1, 2, 3])
+        self.assertEqual(events[0]['error']['code'], 'not_ready')
+        self.assertEqual(events[1]['error']['code'], 'unclassified_error')
+        self.assertEqual(events[2]['observed_version'], self.new)
+        self.assertTrue(all(x['schema'] == 1 and x['controller'] == '2.1.0' for x in events))
+        self.assertNotIn('TOKEN', out.getvalue())
+
+    def test_structured_outcome_distinguishes_rollback_and_unavailable(self):
+        out = io.StringIO()
+        err = c.AcceptanceError('asset_mime_mismatch', stage='asset', path='/static/account.css')
+        with contextlib.redirect_stdout(out), self.assertRaisesRegex(RuntimeError, 'předchozí verze obnovena'):
+            self.run_deploy(waits=[err, self.old])
+        result = [x for x in self.events(out) if x['event'] == 'result'][-1]
+        self.assertEqual(result['status'], 'rolled_back')
+        self.assertEqual(result['requested_version'], self.new)
+        self.assertEqual(result['observed_version'], self.old)
+        self.assertEqual(result['error']['code'], 'asset_mime_mismatch')
+        self.assertFalse(result['authenticated_test'])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory(dir=self.home) as next_work:
+            self.work = Path(next_work)
+            with contextlib.redirect_stdout(out), self.assertRaisesRegex(RuntimeError, 'old unavailable'):
+                self.run_deploy(waits=[err, RuntimeError('old unavailable')])
+        result = [x for x in self.events(out) if x['event'] == 'result'][-1]
+        self.assertEqual(result['status'], 'recovery_required')
+        self.assertNotIn('observed_version', result)
+        self.assertEqual(c.current_backup(self.state)[1]['state'], 'pending')
 
 
 if __name__ == '__main__': unittest.main()
