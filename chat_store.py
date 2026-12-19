@@ -149,14 +149,30 @@ def create_local_user(email, password_hash, max_accounts):
         return uid
 
 
-def list_conversations(user_id, limit=300, scope='', archived=False, search=''):
-    sql='SELECT id,title,created_at,updated_at,archived_at FROM chat_conversations WHERE user_id=%s AND scope_key=%s'
+def _conversation_filter(user_id, scope, archived, search):
+    sql=" FROM chat_conversations c WHERE c.user_id=%s AND c.scope_key=%s"
     args=[user_id,scope]
-    sql+=' AND archived_at IS NOT NULL' if archived else ' AND archived_at IS NULL'
+    sql+=' AND c.archived_at IS NOT NULL' if archived else ' AND c.archived_at IS NULL'
+    search=str(search or '').strip()[:180]
     if search:
-        sql+=' AND LOCATE(%s,title)>0'
-        args.append(search[:180])
-    return list(fetchall(sql+' ORDER BY updated_at DESC,id DESC LIMIT %s',tuple(args+[min(limit,300)])))
+        # Literal, accent/case-insensitive match over the authoritative source.
+        sql+=""" AND (LOCATE(%s,c.title)>0 OR EXISTS (SELECT 1 FROM chat_messages m
+            WHERE m.conversation_id=c.id AND m.role IN ('user','assistant') AND LOCATE(%s,m.content)>0))"""
+        args.extend([search,search])
+    return sql,args
+
+
+def list_conversations(user_id, limit=300, scope='', archived=False, search='', offset=0):
+    sql,args=_conversation_filter(user_id,scope,archived,search)
+    return list(fetchall('SELECT c.id,c.title,c.created_at,c.updated_at,c.archived_at'+sql+
+            ' ORDER BY c.updated_at DESC,c.id DESC LIMIT %s OFFSET %s',tuple(args+[min(limit,300),max(0,offset)])))
+
+
+def search_conversations(user_id, scope='', archived=False, search='', offset=0, limit=50):
+    sql,args=_conversation_filter(user_id,scope,archived,search)
+    count=fetchone('SELECT COUNT(*) AS n'+sql,tuple(args))['n']
+    rows=list_conversations(user_id,limit,scope,archived,search,offset)
+    return rows,int(count)
 
 
 def change_conversation(user_id, conversation_id, scope, title=None, archived=None):
@@ -210,33 +226,58 @@ def history_for_engine(user_id, conversation_id, scope=''):
 
 
 
-def private_recall_candidates(user_id, current_id):
-    """Only explicitly requested private history: bound candidates and snippets.
-    No hosted scopes, archived threads, other users or current thread.
+def private_recall_candidates(user_id, current_id, terms=(), selected_id=None):
+    """Search all active authorized threads, including assistant text and middle/long messages.
+    SQL filters before returning bounded candidate evidence; no copied history/index.
     """
-    return fetchall("""WITH candidates AS (
-        SELECT id,title,updated_at FROM chat_conversations
-        WHERE user_id=%s AND scope_key='' AND id<>%s AND archived_at IS NULL
-        ORDER BY updated_at DESC,id DESC LIMIT 80
+    terms=[str(t)[:80] for t in terms[:16] if len(t)>=4]
+    if not terms:
+        return fetchall("""SELECT c.id AS conversation_id,c.title,c.updated_at,m.id,m.role,LEFT(m.content,1200) AS content
+            FROM chat_conversations c JOIN chat_messages m ON m.conversation_id=c.id
+            WHERE c.user_id=%s AND c.scope_key='' AND c.id<>%s AND c.archived_at IS NULL
+            AND m.role IN ('user','assistant') ORDER BY c.updated_at DESC,c.id DESC,m.id DESC LIMIT 26""",(user_id,current_id))
+    # Use Czech inflection prefixes for candidate generation; Python ranks actual words.
+    stems=[t[:max(5,len(t)-1)] if len(t)>=5 else t for t in terms]
+    pos=['LOCATE(%s,m.content)' for _ in stems]
+    hits=' + '.join('IF('+z+'>0,1,0)' for z in pos)
+    title_hits=' + '.join('IF(LOCATE(%s,c.title)>0,1,0)' for _ in stems)
+    # Choose the last matching term location, rather than truncating the message head.
+    point='GREATEST('+','.join(['0']+pos)+')'
+    constraint=' AND c.id=%s' if selected_id else ' AND c.archived_at IS NULL'
+    sql=f"""WITH matches AS (
+        SELECT c.id AS conversation_id,c.title,c.updated_at,m.id,m.role,
+            ({hits}) AS content_score,({title_hits}) AS title_score,
+            SUBSTRING(m.content,GREATEST(1,{point}-300),1200) AS content
+        FROM chat_conversations c JOIN chat_messages m ON m.conversation_id=c.id
+        WHERE c.user_id=%s AND c.scope_key='' AND c.id<>%s{constraint}
+          AND m.role IN ('user','assistant')
     ), ranked AS (
-        SELECT c.id AS conversation_id,c.title,c.updated_at,m.id,m.role,LEFT(m.content,1200) AS content,
-           ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY m.id DESC) AS recent_n,
-           ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY m.id ASC) AS first_n
-        FROM candidates c JOIN chat_messages m ON m.conversation_id=c.id AND m.role='user'
-    ) SELECT conversation_id,title,updated_at,id,role,content FROM ranked
-      WHERE recent_n<=14 OR first_n<=4 ORDER BY updated_at DESC,conversation_id DESC,id ASC""",(user_id,current_id))
+        SELECT *,ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY content_score DESC,id DESC) AS rn
+        FROM matches WHERE content_score>0 OR title_score>0
+    ) SELECT conversation_id,title,updated_at,id,role,content FROM ranked WHERE rn<=12
+      ORDER BY (content_score+title_score) DESC,updated_at DESC,conversation_id DESC,id DESC LIMIT 800"""
+    return fetchall(sql,tuple(stems+stems+stems+[user_id,current_id]+([selected_id] if selected_id else [])))
 
 
-def private_recall_thread(user_id, current_id, selected_id):
-    """Recheck authorization on the selected source at the moment of reading."""
-    return fetchall("""WITH ranked AS (
+def private_recall_thread(user_id, current_id, selected_id, anchors=(), explicit=False):
+    """Recheck authorization and select nearby messages around the matching passages."""
+    ids=[int(i) for i in anchors[:5] if str(i).isdigit()]
+    params=[]
+    near='m.id * 0'
+    if ids:
+        near='ABS(CAST(m.id AS SIGNED)-%s)' if len(ids)==1 else 'LEAST('+','.join('ABS(CAST(m.id AS SIGNED)-%s)' for _ in ids)+')'
+        params.extend(ids)
+    params.extend([user_id,selected_id,current_id])
+    archive='' if explicit else ' AND c.archived_at IS NULL'
+    return fetchall(f"""WITH ranked AS (
         SELECT m.id,m.role,LEFT(m.content,1200) AS content,
            ROW_NUMBER() OVER (ORDER BY m.id DESC) AS recent_n,
-           ROW_NUMBER() OVER (ORDER BY m.id ASC) AS first_n
+           ROW_NUMBER() OVER (ORDER BY {near},m.id DESC) AS nearby_n
         FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
-        WHERE c.user_id=%s AND c.scope_key='' AND c.id=%s AND c.id<>%s AND c.archived_at IS NULL
+        WHERE c.user_id=%s AND c.scope_key='' AND c.id=%s AND c.id<>%s{archive}
           AND m.role IN ('user','assistant')
-    ) SELECT id,role,content FROM ranked WHERE recent_n<=22 OR first_n<=4 ORDER BY id ASC""",(user_id,selected_id,current_id))
+    ) SELECT id,role,content FROM ranked WHERE recent_n<=12 OR nearby_n<=16 ORDER BY id ASC""",tuple(params))
+
 
 def begin_turn(user_id, conversation_id, request_id, prompt, scope='', attachments=None, page_context_key=None):
     """Atomically persist one user message and claim a request before any external call."""
@@ -622,3 +663,4 @@ def revoke_browser_session(uid,raw):
     digest=hashlib.sha256(raw.encode()).hexdigest()
     with transaction() as cur:
         cur.execute("DELETE FROM chat_browser_sessions WHERE token_hash=%s AND user_id=%s",(digest,uid))
+

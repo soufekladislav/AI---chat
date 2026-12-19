@@ -2,7 +2,8 @@ export type Persona = {assistant_name:string;avatar_key:string;greeting:string};
 export type SourceCard={type:"product"|"post"|"page";title:string;url:string;image?:string;excerpt?:string;price?:string;in_stock?:boolean;source_origin:string;source_kind?:"core"|"web"|"directory";source_date?:string};
 export type Credit = {state:"ready"|"unlinked"|"unavailable";credits?:number;billing_enabled?:boolean};
 export type ArticlePlayback={title:string;text?:string;lang?:string;error?:string};
-export type Config = {articleVoice?:boolean;articleVoiceOneClick?:boolean;initial?:{conversations:Thread[];latest:Detail|null};isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;expiresIn?:number;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
+export type VoiceCaps={stt:boolean;tts:boolean};
+export type Config = {voiceEnabled?:boolean;articleVoice?:boolean;articleVoiceOneClick?:boolean;initial?:{conversations:Thread[];latest:Detail|null};isAdmin?:boolean;advisor?:boolean;webSearch?:boolean;guest?:boolean;canClaimGuest?:boolean;brand?:{name:string;claim:string;color:string;theme?:"light"|"dark";avatar:string;origin?:string;welcomeHtml?:string;headerHtml?:string;launcherHtml?:string};loginUrl?:string;csrf:string;persona:Persona;displayName:string;showModelMeta:boolean;version:string;draftNamespace:string;mode?:"embedded"|"drawer";accessToken?:string;expiresIn?:number;localPage?:string|null;context?:{organization_label?:string;project_label?:string;module_label?:string}|null};
 export type Thread = {id:string;title:string;updated_at:string;archived?:boolean};
 export type Attachment={id:string;name:string;mime_type:string;size_bytes:number;status:string};
 export type WorkProposal={request_id:string;label:string;operation:string;arguments:Record<string,string|number|null>;state:"pending"|"executing"|"executed"|"unknown"};
@@ -97,7 +98,10 @@ export function makeApi(config:Config) {
     return body as T;
   }
   return {
-    list:(archived=false,q="")=>request<{conversations:Thread[]}>("/api/conversations?"+new URLSearchParams({archived:archived?"1":"0",q})),
+    voiceCapabilities:()=>request<VoiceCaps>("/api/voice/capabilities"),
+    transcribe:async(blob:Blob,signal:AbortSignal)=>{const body=new FormData();body.append("request_id",crypto.randomUUID());body.append("audio",blob,"speech.wav");return (await request<{text:string}>("/api/voice/stt",{method:"POST",body,signal},false)).text;},
+    synthesize:async(text:string,signal:AbortSignal)=>{const data=await request<{audio:string;mime:string}>("/api/voice/tts",{method:"POST",body:JSON.stringify({request_id:crypto.randomUUID(),text}),signal},false);if(data.mime!=="audio/mpeg")throw Error("Neplatný formát zvuku.");return new Blob([Uint8Array.from(atob(data.audio),c=>c.charCodeAt(0))],{type:data.mime});},
+    list:(archived=false,q="",offset=0)=>request<{conversations:Thread[];total?:number;has_more?:boolean}>("/api/conversations?"+new URLSearchParams({archived:archived?"1":"0",q,offset:String(offset)})),
     change:(id:string,data:{title?:string;archived?:boolean})=>request("/api/conversations/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(data)}),
     open:(id:string)=>request<Detail>("/api/conversations/"+encodeURIComponent(id)),
     create:()=>request<{id:string;persona:Persona}>("/api/conversations",{method:"POST"}),
@@ -133,3 +137,4 @@ export function makeApi(config:Config) {
     claimGuest:()=>request<{moved:number}>("/api/advisor/claim",{method:"POST",body:JSON.stringify({confirmed:true})}),
   };
 }
+

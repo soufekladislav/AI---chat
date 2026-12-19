@@ -95,6 +95,9 @@ function App(){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("");
+  const [historyTotal,setHistoryTotal]=useState<number|null>(null);
+  const [historyMore,setHistoryMore]=useState(false);
+  const [historySearching,setHistorySearching]=useState(false);
   const [archived,setArchived]=useState(false);
   const [currentArchived,setCurrentArchived]=useState(false);
   const [historyMenu,setHistoryMenu]=useState<HistoryMenu|null>(null);
@@ -115,7 +118,8 @@ function App(){
   const locked=useRef(false);
   const pending=useRef(false);
   const remember=(next:string|null,isArchived=false)=>{if(!config.advisor)return;try{sessionStorage.setItem("fc:advisor-thread:"+config.draftNamespace,JSON.stringify({id:next,archived:isArchived}));}catch{}};
-  const refresh=useCallback(async()=>{const serial=++listRevision.current;const data=await api.list(archived,filter);if(serial===listRevision.current)setThreads(data.conversations);return data.conversations;},[archived,filter]);
+  const refresh=useCallback(async()=>{const serial=++listRevision.current;setHistorySearching(Boolean(filter.trim()));try{const data=await api.list(archived,filter);if(serial===listRevision.current){setThreads(data.conversations);setHistoryTotal(data.total??null);setHistoryMore(Boolean(data.has_more));}return data.conversations;}finally{if(serial===listRevision.current)setHistorySearching(false);}},[archived,filter]);
+  const loadMoreHistory=async()=>{if(historySearching||!historyMore)return;const serial=++listRevision.current;setHistorySearching(true);try{const data=await api.list(archived,filter,threads.length);if(serial===listRevision.current){setThreads(previous=>[...previous,...data.conversations.filter(t=>!previous.some(p=>p.id===t.id))]);setHistoryTotal(data.total??null);setHistoryMore(Boolean(data.has_more));}}catch(e){if(serial===listRevision.current)setError(String(e));}finally{if(serial===listRevision.current)setHistorySearching(false);}};
   const select=useCallback(async(next:string|null,isArchived=false)=>{
     if(locked.current||pending.current)return;
     pending.current=true;setLoading(true);setError("");setUnsent("");setFiles([]);
@@ -268,8 +272,8 @@ function App(){
       {!embedded&&!localPanel&&<div className="fc-account-top"><button type="button" className="fc-install fc-app-install" data-fc-install hidden><Download size={19}/> Nainstalovat aplikaci</button> </div>}
       {!embedded&&!localPanel&&<a className="fc-nav fc-news-nav fc-app-news" href="/news"><Newspaper size={19}/><strong><span className="fc-wordmark-fresh">Fresh</span> <span>News</span></strong></a>}
       <button className={"fc-nav"+(!embedded&&!localPanel?" fc-app-primary":"")} disabled={busy||loading} onClick={newChat}><SquarePen size={19}/> Nový chat</button>
-      <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat podle názvu" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&<p>Žádné konverzace.</p>}</div>
+      <label className="fc-search"><Search size={17}/><input aria-label="Hledat konverzace" placeholder="Hledat v konverzacích" maxLength={180} value={filter} onChange={e=>{listRevision.current++;setHistoryMore(false);setHistoryTotal(null);setHistorySearching(Boolean(e.target.value.trim()));setFilter(e.target.value);}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void refresh().catch(err=>setError(String(err)));}}}/></label>
+      <div className="fc-history"><button className="fc-history-filter" type="button" onClick={()=>{setHistoryMenu(null);setArchived(v=>!v);}}>{archived?"Archivované – zobrazit aktivní":"Aktivní – zobrazit archiv"}</button><small>{historySearching?"Hledám…":filter&&historyTotal!==null?`Nalezeno ${historyTotal} konverzací`:archived?"Archiv":"Konverzace"}</small>{shown.map(t=><HistoryRow key={t.id} thread={t} selected={id===t.id} disabled={busy||loading} onSelect={()=>{setHistoryMenu(null);void select(t.id,!!t.archived);}} onMenu={setHistoryMenu}/>)}{!shown.length&&!historySearching&&<p>Žádné konverzace.</p>}{historyMore&&<button type="button" className="fc-history-filter" disabled={historySearching} onClick={()=>void loadMoreHistory()}>Zobrazit další výsledky</button>}</div>
       {!embedded&&!localPanel&&<nav className="fc-account fc-account-controls fc-app-account" aria-label="Můj účet"><a href="/account/profile" title="Můj účet"><UserRound size={17}/><span className="fc-account-name">{config.displayName||"Můj účet"}</span></a>
       {credit?.state==="ready"&&typeof credit.credits==="number"?<a className="fc-credit-link" href="https://aiengine.freshcrackers.cz/account/login?next=%2Faccount%23buy-credits" target="_blank" rel="noopener noreferrer" title="Dobít kredity"><Wallet size={17}/><span>{credit.credits.toLocaleString("cs-CZ",{maximumFractionDigits:2})} kr. <small>Dobít</small></span></a>:<a href="/account/profile"><Wallet size={17}/>{credit?.state==="unlinked"?"Propojit účet":credit?.state==="unavailable"?"Kredit nedostupný":"Kredity"}</a>}
       {config.isAdmin&&<a href="/admin"><Shield size={17}/> Superadmin</a>}<form method="post" action="/account/logout"><input type="hidden" name="csrf" value={config.csrf}/><button type="submit"><LogOut size={17}/> Odhlásit se</button></form></nav>}
@@ -304,6 +308,7 @@ function App(){
 }
 function RuntimeThread({messages,busy,loading,send,error,draftKey,files,setFiles,download}:{messages:ThreadMessageLike[];busy:boolean;loading:boolean;send:(message:AppendMessage)=>Promise<void>;error:string;draftKey:string;files:File[];setFiles:(f:File[])=>void;download:(a:Attachment)=>Promise<void>}){
   const runtime=useExternalStoreRuntime({messages,convertMessage:(message:ThreadMessageLike)=>message,isRunning:busy,isDisabled:loading,onNew:send});
-  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor} welcomeHtml={config.advisor?config.brand?.welcomeHtml:undefined} welcomeOrigin={config.brand?.origin} webSearch={Boolean(config.webSearch)} advisor={Boolean(config.advisor)} articleVoice={Boolean(config.articleVoice&&config.articleVoiceOneClick)}/></AssistantRuntimeProvider>;
+  return <AssistantRuntimeProvider runtime={runtime}><ChatThread persona={config.persona} busy={busy} disabled={loading} error={error} draftKey={draftKey} files={files} setFiles={setFiles} download={download} allowAttachments={!config.advisor} welcomeHtml={config.advisor?config.brand?.welcomeHtml:undefined} welcomeOrigin={config.brand?.origin} webSearch={Boolean(config.webSearch)} advisor={Boolean(config.advisor)} articleVoice={Boolean(config.articleVoice&&config.articleVoiceOneClick)} voiceApi={config.voiceEnabled&&!embedded&&!localPanel&&!config.advisor?api:undefined} latestAssistant={(()=>{const m=messages[messages.length-1];if(m?.role!=="assistant")return undefined;return typeof m.content==="string"?m.content:(m.content||[]).map(part=>part.type==="text"?part.text:"").join("\n");})()}/></AssistantRuntimeProvider>;
 }
 createRoot(document.getElementById("fresh-chat-root")!).render(<App/>);
+

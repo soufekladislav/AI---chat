@@ -168,3 +168,6 @@ html[data-advisor-frame],html[data-advisor-frame] body,html[data-advisor-frame] 
 .fc-voice[aria-pressed=true]{color:inherit;outline:1px solid currentColor}.fc-voice-error{max-width:220px;white-space:normal;overflow-wrap:anywhere;font-size:11px;align-self:center;color:inherit}.fc-actions:has(.fc-voice-error){flex-wrap:wrap}
 
 .fc-source-item{display:grid;gap:4px}.fc-article-listen{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:1px solid var(--fa-line,var(--fc-line));border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}.fc-article-listen:disabled{opacity:.55;cursor:default}.fc-article-voice{flex:0 0 auto;display:grid;gap:5px;padding:8px 12px;border-bottom:1px solid var(--fa-line,var(--fc-line));overflow-wrap:anywhere}.fc-article-voice strong{font-size:14px}.fc-article-voice small{font-size:11px}
+
+
+.fc-voice-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding:4px 8px}.fc-voice-status button{font:inherit;background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;padding:4px 8px;cursor:pointer}

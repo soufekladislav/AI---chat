@@ -18,9 +18,10 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.17"
+APP_VERSION = "0.6.26.18"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
+VOICE_ENABLED = os.getenv("FRESH_CHAT_VOICE_ENABLED", "").lower() in {"1","true","yes","on"}
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
 CHAT_QUALITY = os.getenv("FRESH_CHAT_QUALITY", "balanced").strip().lower()
 if CHAT_QUALITY not in {"economy", "balanced", "high"}:
@@ -50,7 +51,7 @@ import chat_advisor
 import chat_diagnostics
 import chat_search
 import chat_tools
-from chat_dialogue import chat_instruction, context_bundle, private_recall_intent, rank_private_threads, recall_evidence
+from chat_dialogue import chat_instruction, context_bundle, private_recall_intent, rank_private_threads, recall_evidence, chat_reference, redact_chat_reference, shared_evidence, reference_terms
 import chat_attachments as attachment_service
 from chat_auth import bp as account_bp, login_required, admin_required, csrf_required, token, credit_summary
 
@@ -106,6 +107,8 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
         raise RuntimeError("FRESH_ENGINE_API_KEY není nastavený.")
 
     request_id = request_id or str(uuid.uuid4())
+    message=redact_chat_reference(message)
+    history=[dict(row,content=redact_chat_reference(row.get('content',''))) for row in history]
     recent,working=context_bundle(message,history)
     payload = {
         "source": "fresh-chat",
@@ -127,8 +130,9 @@ def _engine_request(message: str, history: list[dict], system_instruction: str |
     if private_history is not None:
         # Deliberately separate private evidence from prompt, note storage and
         # web operation. Engine frames application context as untrusted DATA.
+        private_history=dict(private_history,messages=[dict(row,excerpt=redact_chat_reference(row.get('excerpt',''))) for row in private_history.get('messages',[])])
         payload["context"]["private_history"]=private_history
-        payload["context"]["system_instruction"] = ("Odpověz na výslovný požadavek navázat na vlastní starší chat. "
+        payload["context"]["system_instruction"] = ("Odpověz na výslovný požadavek navázat na starší nebo sdílený chat. "
             "Použij pouze skutečně předaný private_history a aktuální konverzaci jako podklady; "
             "historická tvrzení asistenta nejsou ověřená fakta. Shrň, co už uživatel uvedl, "
             "kde skončil a navrhni další krok. Nehledej na internetu a nedoplňuj chybějící údaje domněnkou. "
@@ -239,7 +243,7 @@ def security_headers(response):
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "no-referrer" if request.path.startswith("/share/") else "strict-origin-when-cross-origin"
     if request.path.startswith("/share/"):response.headers["X-Robots-Tag"]="noindex, nofollow, noarchive"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone="+("(self)" if VOICE_ENABLED and request.path=="/" and getattr(g,"user",None) and g.user.get("fresh_user_id") else "()")+", geolocation=()"
     response.headers["Cache-Control"] = "no-store" if not request.path.startswith("/static/") else "public, max-age=300"
     if request.path.startswith("/static/fresh-chat-ui/voice/2.0.0/") and response.status_code in (200,206,304):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -259,6 +263,7 @@ def index():
         "assistant.html",
         version=APP_VERSION,
         web_search=bool(chat_search.standalone_enabled()),
+        voice_enabled=bool(VOICE_ENABLED and g.user.get("fresh_user_id")),
         show_model_meta=SHOW_MODEL_META,
         csrf=token(), current_user=g.user, persona=persona,
         persona_revision=hashlib.sha256(json.dumps(persona,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:12],
@@ -406,6 +411,10 @@ def fresh_manifest():
             "personality": True,
             "explicit_cross_thread_memory": True,
             "private_history_recall": True,
+            "conversation_content_search": True,
+            "shared_chat_reference": True,
+            "fresh_voice_version": "3.0.0",
+            "fresh_voice_pilot_enabled": VOICE_ENABLED,
             "share_app_links": True,
             "attachments": True,
             "image_understanding": False,
@@ -511,12 +520,65 @@ def api_status():
                     "authorization_verified":verified,"credits_verified":bool(credit and credit.get('state')=='ready' and credit.get('billing_enabled')),"credit":credit})
 
 
+# Fresh Voice – only verified, standalone Chat identity; no browser provider secrets.
+@app.get("/api/voice/capabilities")
+@connector.access()
+def voice_capabilities():
+    if not VOICE_ENABLED or g.chat_scope or not g.user.get("fresh_user_id") or not ENGINE_API_KEY:
+        return jsonify(ok=True,stt=False,tts=False)
+    try:
+        with httpx.Client(timeout=8,follow_redirects=False,trust_env=False) as client:
+            response=client.get(ENGINE_URL+"/v1/internal/voice/capabilities",headers={"Authorization":"Bearer "+ENGINE_API_KEY})
+            data=response.json()
+        ready=response.is_success and data.get("ok")
+        return jsonify(ok=True,stt=bool(ready and data.get("stt")),tts=bool(ready and data.get("tts")))
+    except Exception:return jsonify(ok=True,stt=False,tts=False)
+
+
+@app.post("/api/voice/<kind>")
+@connector.access(write=True)
+def voice_request(kind):
+    if not VOICE_ENABLED or g.chat_scope or not g.user.get("fresh_user_id") or not ENGINE_API_KEY:
+        return jsonify(ok=False,error="Hlas není aktivní pro tento účet."),403
+    if kind not in ("stt","tts") or request.content_length is None or request.content_length>2100000:
+        return jsonify(ok=False,error="Neplatný hlasový požadavek."),400
+    identity={"chat_user_id":int(g.user["id"]),"fresh_user_id":int(g.user["fresh_user_id"]),"account_kind":"central"}
+    try:
+        if kind=="stt":
+            rid=str(uuid.UUID(str(request.form.get("request_id"))));audio=request.files.get("audio")
+            if not audio:raise ValueError()
+            value=audio.stream.read(1920045)
+            if not 44<len(value)<=1920044:raise ValueError()
+            payload={"data":{"identity":json.dumps(identity),"request_id":rid},"files":{"audio":("speech.wav",value,"audio/wav")}}
+        else:
+            data=request.get_json(silent=True) or {};rid=str(uuid.UUID(str(data.get("request_id"))));value=data.get("text")
+            if not isinstance(value,str) or not value.strip() or len(value)>1000:raise ValueError()
+            payload={"json":{"identity":identity,"request_id":rid,"text":value}}
+    except (ValueError,TypeError,AttributeError):return jsonify(ok=False,error="Neplatná nahrávka nebo text."),400
+    try:
+        with httpx.Client(timeout=65,follow_redirects=False,trust_env=False) as client:
+            remote=client.post(ENGINE_URL+"/v1/internal/voice/"+kind,headers={"Authorization":"Bearer "+ENGINE_API_KEY},**payload)
+            data=remote.json()
+        if not remote.is_success or not data.get("ok"):
+            error={402:"Nedostatek kreditů.",403:"Účet není ověřen pro hlas.",409:"Požadavek již byl zpracován; ověř stav kreditů.",429:"Hlas dosáhl provozního limitu."}.get(remote.status_code,"Hlas není nyní dostupný. Pokračuj textem.")
+            return jsonify(ok=False,error=error),remote.status_code if 400<=remote.status_code<600 else 502
+        return jsonify(ok=True,credits_charged=data.get("credits_charged"),**({"text":data["text"]} if kind=="stt" else {"audio":data["audio"],"mime":data["mime"]}))
+    except Exception:return jsonify(ok=False,error="Výsledek hlasové operace není potvrzen. Před opakováním ověř kredity."),502
+
+
 @app.get("/api/conversations")
 @app.get("/api/embed/conversations")
 @connector.access()
 def conversations():
-    rows=store.list_conversations(g.user['id'],scope=g.chat_scope,archived=request.args.get('archived')=='1',search=request.args.get('q',''))
-    return jsonify(ok=True, conversations=[dict(id=r['id'],title=r['title'],updated_at=r['updated_at'].isoformat(),archived=bool(r.get('archived_at'))) for r in rows])
+    archived=request.args.get('archived')=='1';query=request.args.get('q','').strip()[:180]
+    try:offset=max(0,min(100000,int(request.args.get('offset','0'))))
+    except ValueError:return jsonify(ok=False,error='Neplatná stránka.'),400
+    if query:
+        rows,total=store.search_conversations(g.user['id'],scope=g.chat_scope,archived=archived,search=query,offset=offset)
+    else:
+        rows=store.list_conversations(g.user['id'],scope=g.chat_scope,archived=archived);total=len(rows)
+    return jsonify(ok=True, conversations=[dict(id=r['id'],title=r['title'],updated_at=r['updated_at'].isoformat(),archived=bool(r.get('archived_at'))) for r in rows],total=total,has_more=bool(query and offset+len(rows)<total))
+
 
 
 @app.post("/api/conversations")
@@ -609,7 +671,7 @@ def remove_conversation(conversation_id):
 
 def recall_source_label(source):
     cid=str(uuid.UUID(str(source['conversation_id'])))
-    title=str(source.get('title') or 'Nový chat')[:180]
+    title=redact_chat_reference(source.get('title') or 'Nový chat')[:180]
     title=re.sub(r'[\r\n]+',' ',title)
     title=re.sub(r'([\\`*_{}\[\]()<>&~#!|])',r'\\\1',title)
     date=str(source.get('updated_at') or '')[:10]
@@ -682,23 +744,41 @@ def api_chat():
         if feature_flags.get('chat.memory') and not attachments and not g.chat_scope and match and message[match.end():].strip():
             note_id=store.store_explicit_note(g.user['id'],conversation_id,message[match.end():].strip())
             receipt={'action':'stored','id':note_id}
+        reference=chat_reference(message)
         recall=private_recall_intent(message,history) if not g.chat_scope and not local_page and not attachments and not receipt else None
         private_history=None
         recall_reply=None
-        if recall is not None:
+        if reference is not None:
+            recall={'terms':[]}
+            if g.chat_scope or local_page or attachments or receipt:
+                recall_reply='Odkazy na osobní konverzace lze načíst pouze v samostatném Chatu.'
+            elif reference['kind']=='share' and feature_flags.get('chat.share'):
+                shared=store.read_conversation_share(reference['value'])
+                if shared:private_history=shared_evidence(shared,message)
+                else:recall_reply='Sdílený chat není dostupný nebo odkaz vypršel.'
+            elif reference['kind']=='owned' and feature_flags.get('chat.memory'):
+                cid=reference['value'];owned=store.owned_conversation(g.user['id'],cid)
+                terms=reference_terms(message)
+                matched=store.private_recall_candidates(g.user['id'],conversation_id,terms,selected_id=cid) if owned and terms else []
+                rows=store.private_recall_thread(g.user['id'],conversation_id,cid,[r['id'] for r in matched],explicit=True) if owned else []
+                if rows:
+                    group={'conversation_id':cid,'title':owned['title'],'updated_at':'','rows':matched}
+                    private_history=recall_evidence(group,rows,terms)
+                else:recall_reply='Odkazovaná vlastní konverzace není dostupná.'
+            else:recall_reply='Odkaz na chat není platný nebo je tato funkce vypnutá.'
+        elif recall is not None:
             if not feature_flags.get('chat.memory'):
                 recall_reply='Soukromá paměť je nyní vypnutá. Starší konverzaci můžeš otevřít ručně v historii.'
             else:
-                selected=rank_private_threads(recall['terms'],store.private_recall_candidates(g.user['id'],conversation_id))
+                selected=rank_private_threads(recall['terms'],store.private_recall_candidates(g.user['id'],conversation_id,recall['terms']))
                 if selected['status']=='matched':
                     group=selected['threads'][0]
-                    source=store.private_recall_thread(g.user['id'],conversation_id,group['conversation_id'])
-                    if source:
-                        private_history=recall_evidence(group,source,recall['terms'])
+                    source=store.private_recall_thread(g.user['id'],conversation_id,group['conversation_id'],[r['id'] for r in group['rows']])
+                    if source:private_history=recall_evidence(group,source,recall['terms'])
                 elif selected['status']=='ambiguous':
                     recall_reply='Našel jsem několik podobných konverzací. Kterou máš na mysli?\n'+ '\n'.join('- '+recall_source_label(row) for row in selected['threads'])
                 if not private_history and not recall_reply:
-                    recall_reply='V prohledané části tvých nedávných aktivních konverzací jsem nenašel jednoznačnou shodu. Zkus název nebo konkrétní údaj; případně otevři původní chat.'
+                    recall_reply='V aktivní historii jsem nenašel jednoznačnou shodu. Zkus název nebo konkrétní údaj; případně otevři původní chat.'
         notes=[] if recall is not None or g.chat_scope or not feature_flags.get('chat.memory') else store.relevant_notes(g.user['id'],message)
         # Identity data is returned by our own app, not guessed by the LLM.
         model_question = re.search(r'\b(jak[yý]\s+(?:model|modelu)|kter[yý]\s+model|na\s+jak[eé]m\s+modelu|jakou\s+verzi\s+modelu)\b',message,re.I)
@@ -710,7 +790,7 @@ def api_chat():
         elif private_history is not None:
             result=_engine_request(message,history,personas.system_instruction(chat_instruction(SYSTEM_INSTRUCTION,message,history),persona),
                                    chat_user=g.user,request_id=request_id,private_history=private_history)
-            result['output']=str(result.get('output') or '')+'\n\n**Zdroj v tvé historii:** '+recall_source_label(private_history)
+            result['output']=str(result.get('output') or '')+'\n\n'+('**Zdroj v tvé historii:** '+recall_source_label(private_history) if private_history.get('conversation_id') else '**Zdroj:** sdílený snímek Fresh Chatu (předaný odkaz).')
         elif match and not g.chat_scope and not feature_flags.get('chat.memory'):
             result={'output':'Paměť napříč konverzacemi je nyní vypnutá. Poznámku jsem neuložil.','provider':'local-info','model':'memory-disabled','latency_ms':0,'estimated_cost_usd':0.0}
         elif command:
@@ -742,7 +822,7 @@ def api_chat():
             # No automatic third-party query from private attachments, host snapshots,
             # account panels or explicit memory writes.
             if not private_attachment_context and not context_attachments and not local_page and not g.chat_scope and not receipt:
-                public_search=chat_search.select_sources(message,history)
+                public_search=chat_search.select_sources(redact_chat_reference(message),[dict(row,content=redact_chat_reference(row.get("content",""))) for row in history])
                 if public_search["results"] or public_search["profiles"] or public_search["search_requested"] or public_search["internet_configured"]:
                     base_instruction=chat_search.SEARCH_INSTRUCTION+"\n"+base_instruction
             else:
@@ -1016,3 +1096,4 @@ def admin_features_save():
             chat_tools.change("chat",code,value=="1")
     except ValueError:abort(400)
     return redirect(url_for("admin_features"))
+

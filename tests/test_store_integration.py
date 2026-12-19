@@ -126,6 +126,23 @@ class StoreTests(unittest.TestCase):
         finally:
             with store.transaction() as cur:cur.execute('DELETE FROM chat_users WHERE id=%s',(other,))
 
+    def test_search_middle_of_assistant_text_and_scope(self):
+        cid=store.new_conversation(self.uid,self.persona)
+        current=store.new_conversation(self.uid,self.persona)
+        scoped=store.new_conversation(self.uid,self.persona,scope='d'*64)
+        with store.transaction() as cur:
+            cur.execute("INSERT INTO chat_messages(conversation_id,role,content) VALUES(%s,'assistant',%s)",(cid,'A'*4000+' Odolená Voda '+ 'B'*4000))
+            mid=cur.lastrowid
+            for _ in range(24):cur.execute("INSERT INTO chat_messages(conversation_id,role,content) VALUES(%s,'user','Jiné téma')",(cid,))
+            cur.execute("INSERT INTO chat_messages(conversation_id,role,content) VALUES(%s,'assistant','Odolená Voda')",(scoped,))
+        rows,total=store.search_conversations(self.uid,search='Odolená Voda')
+        self.assertEqual(total,1);self.assertEqual([r['id'] for r in rows],[cid])
+        hits=store.private_recall_candidates(self.uid,current,['odolena','voda'])
+        self.assertEqual({r['conversation_id'] for r in hits},{cid})
+        self.assertEqual(hits[0]['id'],mid);self.assertIn('Odolená Voda',hits[0]['content'])
+        self.assertTrue(any(r['id']==mid for r in store.private_recall_thread(self.uid,current,cid,[mid])))
+        self.assertEqual(store.search_conversations(self.uid,search='Odolená Voda',offset=1)[0],[])
+
     def test_history_display_limit_does_not_delete_saved_data(self):
         cid=store.new_conversation(self.uid,self.persona)
         with store.transaction() as cur:
@@ -288,3 +305,4 @@ class DiagnosticsStoreTests(unittest.TestCase):
             self.assertIn("TEST_QUESTION",json.dumps(rows))
         finally:
             with store.transaction() as cur:cur.execute("DELETE FROM chat_diagnostic_events WHERE request_id IN (%s,%s)",(one,two))
+
