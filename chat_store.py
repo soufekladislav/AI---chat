@@ -265,7 +265,7 @@ def private_recall_thread(user_id, current_id, selected_id, anchors=(), explicit
     params=[]
     near='m.id * 0'
     if ids:
-        near='LEAST('+','.join('ABS(CAST(m.id AS SIGNED)-%s)' for _ in ids)+')'
+        near='ABS(CAST(m.id AS SIGNED)-%s)' if len(ids)==1 else 'LEAST('+','.join('ABS(CAST(m.id AS SIGNED)-%s)' for _ in ids)+')'
         params.extend(ids)
     params.extend([user_id,selected_id,current_id])
     archive='' if explicit else ' AND c.archived_at IS NULL'
