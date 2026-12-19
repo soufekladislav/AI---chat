@@ -1,1 +1,1 @@
-Independent post-deployment probe of live 0.6.26.16 and unchanged Engine, controller 2.1; 2026-12-19
+Read-only release preflight for 0.6.26.17 – 2026-12-19T13:53:11.120Z
