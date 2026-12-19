@@ -235,13 +235,18 @@ jobs:
           printf 'CHAT_DB_HOST=127.0.0.1\nCHAT_DB_NAME=fresh_chat_test\nCHAT_DB_USER=fresh_test\nCHAT_DB_PASSWORD=fresh-test-password\nCHAT_SESSION_SECRET=test-only-secret-do-not-use-in-production\n' > /tmp/fc-deploy-target/.env
           sha256sum /tmp/fc-deploy-target/.env /tmp/fc-deploy-target/.htaccess > /tmp/fc-config.sha
           cd /tmp/fresh-chat-release
+          # Actual EXON ZIP staging is private; simulate it before installation.
+          find static -type f -exec chmod 600 {} +
+          find static -type d -exec chmod 700 {} +
           "$PY" deploy.py --target /tmp/fc-deploy-target --backup-dir /tmp/fc-deploy-backups
           "$PY" deploy.py --target /tmp/fc-deploy-target --backup-dir /tmp/fc-deploy-backups --apply --maintenance-confirmed
           sha256sum -c /tmp/fc-config.sha
           test -f /tmp/fc-deploy-target/tmp/restart.txt
           test -n "$(find /tmp/fc-deploy-backups -name database.sql -size +0c -print -quit)"
           cd /tmp/fc-deploy-target
-          "$PY" deploy_check.py
+          "$PY" deploy_check.py --public-files
+          test "$(stat -c '%a' static/account.css)" = 644
+          test "$(stat -c '%a' static/fresh-chat-ui)" = 755
       - name: Package staging overlay (no hosting config or secrets)
         run: |
           test -s static/fresh-chat-ui/entry.js

@@ -80,3 +80,18 @@ V existující .env doplnit CHAT_PUSH_VAPID_KEY_FILE=/home2/lauhannq/fresh-chat-
 
 ## 0.6.26.4 – standalone frontend
 Hlavní Chat používá fyzické soubory entry-<verze>.js a style-<verze>.css, aby CDN nebo prohlížeč nemohl zaměnit aktualizaci za dřívější URL. Stabilní entry.js/style.css zůstávají pro Advisor a vložené aplikace. Build vytváří obě identické varianty; release a deploy kontrolují shodu a přítomnost zvonku. Browser test nad skutečným rozbaleným ZIP ověřuje horní lištu, nepřečtený počet, nepřítomnost velkého tlačítka a mobilní režim. Bez nové migrace nebo konfigurace.
+
+## 0.6.26.16: veřejná data a skutečná produkční přejímka
+Instalátor rozbaluje balíček v soukromém režimu (umask 077); pro manifestem
+deklarované veřejné soubory v static/ a dva veřejné instalační soubory Advisoru
+nastaví explicitně 0644 a jejich adresáře 0755. Konfigurace, Python kód, šablony,
+ostatní soubory ani zálohy se tím nestávají veřejnými. Kontrola oprávnění je
+součástí publikace. Při nasazení na EXON používejte také
+`--public-origin https://chat.freshcrackers.cz`; přejímka po restartu ověřuje
+health, ready, HTTP 200, MIME typ a SHA-256 veřejného CSS, JS, loga a PWA JS.
+Případně samostatně z nasazeného kořene spusťte
+`python deploy_check.py --public-files --public-origin https://chat.freshcrackers.cz`.
+Lokální Flask test není důkazem dostupnosti LiteSpeed assetů. Při neúspěšné HTTPS
+přejímce nevydávejte verzi za produkčně ověřenou; zkontrolujte stav a zálohu.
+SQL migrace mají pevný LF formát v .gitattributes, aby se neměnily jejich
+historické byte-for-byte součty. Žádné historické SQL se nemění.

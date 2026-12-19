@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Migration ledger uses byte-stable hashes across platforms.
+*.sql text eol=lf
