@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EXON controller v2. Code-only releases, independent of application code.
+"""EXON controller v2.1. Code-only releases, independent of application code.
 Runs as the existing restricted hosting account, never as root. Stdlib only.
 """
 import fcntl
@@ -17,6 +17,31 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
+
+CONTROLLER_VERSION = '2.1.0'
+EVENT_SCHEMA = 1
+
+
+class AcceptanceError(RuntimeError):
+    """Only controlled diagnostic fields; never include HTTP bodies or exception text."""
+
+    def __init__(self, code, **details):
+        super().__init__('Přejímka: ' + code)
+        self.code = code
+        self.details = details
+
+
+def event(kind, **fields):
+    print('FRESH_EXON_EVENT ' + json.dumps(dict(schema=EVENT_SCHEMA, controller=CONTROLLER_VERSION,
+          event=kind, **fields), ensure_ascii=True, sort_keys=True), flush=True)
+
+
+def failure(exc):
+    if isinstance(exc, AcceptanceError):
+        return dict(code=exc.code, **exc.details)
+    # Unexpected exception strings may contain secrets, filesystem paths or content.
+    return dict(code='unclassified_error', exception_type=type(exc).__name__)
+
 
 MAX_ARCHIVE = 100 * 1024 * 1024
 MAX_UNPACKED = 180 * 1024 * 1024
@@ -61,13 +86,17 @@ def curl(url, dest, limit, timeout=20):
     # Never follow redirects or accept another protocol. No user-controlled URLs.
     proc = subprocess.run(['curl', '--proto', '=https', '--connect-timeout', '10',
                            '--max-time', str(timeout), '--max-filesize', str(limit),
-                           '-fsS', '-H', 'User-Agent: Fresh-EXON-Release-Control/2',
+                           '-fsS', '-H', 'User-Agent: Fresh-EXON-Release-Control/2.1',
                            '-H', 'Cache-Control: no-cache', '-w', '%{http_code}\n%{content_type}',
                            '-o', str(dest), url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    require(proc.returncode == 0 and dest.is_file() and dest.stat().st_size <= limit,
-            'HTTPS přenos selhal: ' + url.split('/')[2])
     lines = proc.stdout.decode('utf-8', 'replace').splitlines()
-    require(lines and lines[0] == '200', 'HTTPS nevrátil 200: ' + url.split('/')[2])
+    status = int(lines[0]) if lines and re.fullmatch(r'[0-9]{3}', lines[0]) else None
+    if status not in (None, 0, 200):
+        raise AcceptanceError('http_status', http_status=status, curl_exit=proc.returncode)
+    if proc.returncode != 0 or not dest.is_file() or dest.stat().st_size > limit:
+        raise AcceptanceError('https_transfer', http_status=status, curl_exit=proc.returncode)
+    if status != 200:
+        raise AcceptanceError('http_status', http_status=status, curl_exit=proc.returncode)
     return lines[1].lower() if len(lines) > 1 else ''
 
 
@@ -240,35 +269,64 @@ def asset_paths(app, version):
     return [('app/static/style.css', 'text/css'), ('app/static/customer-ux.css', 'text/css'), ('app/static/support.css', 'text/css')]
 
 
+def live_read(stage, path, read):
+    try:
+        return read()
+    except AcceptanceError as exc:
+        raise AcceptanceError(exc.code, stage=stage, path=path, **exc.details) from None
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise AcceptanceError('read_failed', stage=stage, path=path,
+                              exception_type=type(exc).__name__) from None
+
+
 def verify_live(app, root, work, expected=None):
     a = APPS[app]
     origin = 'https://' + a['domain']
-    health = fetch_json(origin + a['health'], work)
+    health = live_read('health', a['health'], lambda: fetch_json(origin + a['health'], work))
     reported = health.get('version')
-    require(health.get('service') == a['service'] and health.get('ok') is True and isinstance(reported, str), 'Aplikace není zdravá.')
+    if health.get('service') != a['service'] or health.get('ok') is not True or not isinstance(reported, str):
+        raise AcceptanceError('health_unhealthy', stage='health', path=a['health'])
     ver = reported.replace('-cpanel-wsgi', '') if app == 'engine' else reported
-    require(VERSION.fullmatch(ver) and (expected is None or expected == ver), 'Neočekávaná živá verze.')
+    if not VERSION.fullmatch(ver):
+        raise AcceptanceError('invalid_version', stage='health', path=a['health'])
+    if expected is not None and expected != ver:
+        raise AcceptanceError('version_mismatch', stage='health', path=a['health'],
+                              expected_version=expected, observed_version=ver)
     if app == 'chat':
-        ready = fetch_json(origin + '/ready', work)
-        require(ready.get('ok') is True and ready.get('version') == ver and ready.get('service') == a['service'], 'Chat není připraven.')
+        ready = live_read('ready', '/ready', lambda: fetch_json(origin + '/ready', work))
+        if ready.get('ok') is not True or ready.get('version') != ver or ready.get('service') != a['service']:
+            raise AcceptanceError('not_ready', stage='ready', path='/ready', expected_version=ver)
     for name, mime in asset_paths(app, ver):
         path = safe_path(root, name)
         urlpath = name[4:] if app == 'engine' else name
         p = work / 'asset'
-        actual = curl(origin + '/' + urlpath + '?v=' + ver, p, 8 * 1024 * 1024)
-        require(path.is_file() and mime in actual and digest(p) == digest(path), 'Veřejný soubor nedostupný nebo chybný: ' + name)
+        actual = live_read('asset', '/' + urlpath,
+                           lambda: curl(origin + '/' + urlpath + '?v=' + ver, p, 8 * 1024 * 1024))
+        if not path.is_file():
+            raise AcceptanceError('asset_missing_local', stage='asset', path='/' + urlpath)
+        if mime not in actual:
+            raise AcceptanceError('asset_mime_mismatch', stage='asset', path='/' + urlpath)
+        if digest(p) != digest(path):
+            raise AcceptanceError('asset_hash_mismatch', stage='asset', path='/' + urlpath)
     p = work / 'login'
-    actual = curl(origin + '/account/login', p, 2 * 1024 * 1024)
+    actual = live_read('login', '/account/login', lambda: curl(origin + '/account/login', p, 2 * 1024 * 1024))
     html = p.read_text(encoding='utf-8', errors='replace')
-    require('text/html' in actual and 'password' in html and ('Fresh Chat' if app == 'chat' else 'Fresh AI Engine') in html, 'Přihlašovací stránka se nenačetla.')
+    if 'text/html' not in actual or 'password' not in html or ('Fresh Chat' if app == 'chat' else 'Fresh AI Engine') not in html:
+        raise AcceptanceError('login_invalid', stage='login', path='/account/login')
     return ver
 
 
 def wait_live(app, root, work, version):
+    started = time.monotonic()
     for index in range(8):
         try:
-            return verify_live(app, root, work, version)
-        except (RuntimeError, ValueError, OSError):
+            observed = verify_live(app, root, work, version)
+            event('acceptance_attempt', app=app, attempt=index + 1, expected_version=version,
+                  observed_version=observed, passed=True, elapsed_ms=int((time.monotonic() - started) * 1000))
+            return observed
+        except (RuntimeError, ValueError, OSError) as exc:
+            event('acceptance_attempt', app=app, attempt=index + 1, expected_version=version,
+                  passed=False, elapsed_ms=int((time.monotonic() - started) * 1000), error=failure(exc))
             if index == 7:
                 raise
             time.sleep(3)
@@ -372,6 +430,8 @@ def deploy(app, version, commit, sha, root, state, work):
     journal = dict(state='pending', app=app, old=old, new=version, publication=commit, archive_sha=sha, changes=changes)
     atomic_json(backup / 'journal.json', journal)
     atomic_json(state / 'current.json', {'backup': backup.name})
+    event('backup_verified', app=app, previous_version=old, requested_version=version,
+          publication_sha=commit, archive_sha=sha, changed_files=len(changes))
     print('Záloha ověřena; nasazuji ' + app + ' ' + version + ' z ' + old, flush=True)
     try:
         for row in changes:
@@ -380,19 +440,32 @@ def deploy(app, version, commit, sha, root, state, work):
             require((digest(dst) if dst.is_file() else None) == row['old_sha'], 'Cíl změněn souběžně: ' + name)
             atomic_copy(stage / name, dst, row['mode'], root, public(app, name))
         restart(root)
+        event('restart_requested', app=app, requested_version=version)
         wait_live(app, root, work, version)
         journal['state'] = 'verified_public'
         atomic_json(backup / 'journal.json', journal)
-    except BaseException:
+    except BaseException as exc:
+        event('deploy_failed', app=app, requested_version=version, error=failure(exc))
         print('Přejímka selhala; obnovuji předchozí verzi.', flush=True)
-        restore(app, root, backup, journal, work)
+        event('rollback_started', app=app, requested_version=old, automatic=True)
+        try:
+            restore(app, root, backup, journal, work)
+        except BaseException as rollback_exc:
+            event('result', app=app, operation='deploy', status='recovery_required',
+                  requested_version=version, error=failure(rollback_exc), authenticated_test=False)
+            raise
         print('ROLLBACK OK: ' + old, flush=True)
+        event('result', app=app, operation='deploy', status='rolled_back', requested_version=version,
+              observed_version=old, automatic=True, authenticated_test=False, error=failure(exc))
         raise RuntimeError('Nasazení neprošlo; předchozí verze obnovena.')
+    event('result', app=app, operation='deploy', status='verified_public', requested_version=version,
+          observed_version=version, publication_sha=commit, archive_sha=sha, authenticated_test=False)
     print('DEPLOY PUBLIC OK: ' + app + ' ' + version + '; přihlášený AI dotaz nebyl součástí tohoto testu.', flush=True)
 
 
 def main():
     request = parse(os.environ.get('SSH_ORIGINAL_COMMAND', ''))
+    event('command_started', operation=request[0], app=request[1])
     home = Path.home().resolve()
     ops = home / '.fresh-ops'
     require(ops.is_dir() and not ops.is_symlink() and stat.S_IMODE(ops.stat().st_mode) == 0o700, 'Provozní adresář musí být neveřejný 0700.')
@@ -413,17 +486,27 @@ def main():
                     ver = verify_live(app, root, work)
                     print(app + ': ' + ver + ' – HTTPS/asset/přihlášení OK; ' + (journal['state'] if journal else 'bez žurnálu'), flush=True)
                     require(not journal or journal['state'] != 'pending', 'Předchozí nasazení není dokončené.')
+                    event('result', app=app, operation='probe', status='verified_public', observed_version=ver,
+                          journal_state=journal['state'] if journal else 'none', authenticated_test=False)
                 elif request[0] == 'restart':
                     require(not journal or journal['state'] != 'pending', 'Nedokončený deploy; použij rollback.')
                     restart(root)
-                    print(app + ': ' + wait_live(app, root, work, None) + ' – veřejně dostupný.', flush=True)
+                    event('restart_requested', app=app)
+                    ver = wait_live(app, root, work, None)
+                    print(app + ': ' + ver + ' – veřejně dostupný.', flush=True)
+                    event('result', app=app, operation='restart', status='verified_public', observed_version=ver, authenticated_test=False)
                 elif request[0] == 'rollback':
                     require(journal and journal['app'] == app and journal['state'] in ('pending', 'verified_public'), 'Není dostupná záloha k návratu.')
+                    event('rollback_started', app=app, requested_version=journal['old'], automatic=False)
                     restore(app, root, backup, journal, work)
                     print('ROLLBACK OK: ' + app + ' ' + journal['old'], flush=True)
+                    event('result', app=app, operation='rollback', status='rolled_back',
+                          observed_version=journal['old'], automatic=False, authenticated_test=False)
                 elif request[0] == 'check':
                     old, _, changes = prepare(app, *request[2:], root, state, work)
                     print('CHECK OK: ' + app + ' ' + old + ' → ' + request[2] + '; ' + str(len(changes)) + ' souborů ke změně; bez publikace.', flush=True)
+                    event('result', app=app, operation='check', status='preflight_ok', observed_version=old,
+                          requested_version=request[2], publication_sha=request[3], archive_sha=request[4], changed_files=len(changes))
                 else:
                     deploy(app, *request[2:], root, state, work)
 
@@ -437,5 +520,6 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as exc:
+        event('command_failed', error=failure(exc))
         print('CONTROL STOP: ' + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__), file=sys.stderr, flush=True)
         sys.exit(1)
