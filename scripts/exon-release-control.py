@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EXON controller v2.1. Code-only releases, independent of application code.
+"""EXON controller v2.2. Code-only releases, independent of application code.
 Runs as the existing restricted hosting account, never as root. Stdlib only.
 """
 import fcntl
@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
 
-CONTROLLER_VERSION = '2.1.0'
+CONTROLLER_VERSION = '2.2.0'
 EVENT_SCHEMA = 1
 
 
@@ -50,7 +50,27 @@ APPS = {
                  service='fresh-ai-chat', health='/health', workflow='Assistant UI preview'),
     'engine': dict(domain='aiengine.freshcrackers.cz', repo='AI-engine', archive='fresh-ai-engine.zip',
                    service='fresh-ai-engine', health='/v1/health', workflow='Central search regression'),
+    'karel': dict(domain='ai-coder.freshcrackers.cz', repo='Karel', archive='karel.zip',
+                  service='karel', health='/healthz', workflow='Karel sanity and connector tests'),
 }
+# Inventory aligns with the Engine's existing fixed internal application catalog.
+# Inventory-only entries are never valid write targets. No filesystem discovery.
+INVENTORY = {**{k: (v['domain'], v['repo'], 'python') for k, v in APPS.items()},
+    'ema': ('hub.freshcrackers.cz', 'Ema', 'python'),
+    'linda': ('socialmedia.freshcrackers.cz', 'Linda', 'python'),
+    'boban': ('webbooster.freshcrackers.cz', 'Boban', 'python'),
+    'eda': ('finance.freshcrackers.cz', 'Eda', 'python'),
+    'viki': ('e-commerce.freshcrackers.cz', 'Viki', 'php'),
+}
+TARGETS = '|'.join(APPS)
+KAREL_REQUIRED = {'app/main.py', 'app/models.py', 'app/database.py', 'app/bootstrap.py',
+                  'app/config.py', 'scripts/schema_migration.py', 'requirements.txt',
+                  'passenger_wsgi.py', 'startup.py'}
+KAREL_PROTECTED = KAREL_REQUIRED - {'app/main.py'}
+KAREL_SUFFIXES = {'.py','.html','.css','.js','.mjs','.mts','.json','.md','.txt','.svg','.png',
+                  '.jpg','.jpeg','.webp','.ico','.woff','.woff2','.ttf','.sql','.webmanifest'}
+KAREL_DENIED = {'storage','uploads','outputs','workspaces','logs','backup','backups','__pycache__',
+                'venv','node_modules','tmp','download'}
 VERSION = re.compile(r'\d{1,4}(?:\.\d{1,4}){2,3}\Z')
 COMMIT = re.compile(r'[0-9a-f]{40}\Z')
 SHA = re.compile(r'[0-9a-f]{64}\Z')
@@ -63,12 +83,12 @@ def require(ok, message):
 
 def parse(command):
     # No shell interpolation, arbitrary paths/URLs, options or commands.
-    if command == 'probe':
-        return ('probe', None)
-    m = re.fullmatch(r'(restart|rollback)-(chat|engine)', command)
+    if command in ('probe', 'inventory'):
+        return (command, None)
+    m = re.fullmatch(r'(probe|restart|rollback)-(' + TARGETS + r')', command)
     if m:
         return m.groups()
-    m = re.fullmatch(r'(deploy|check)-(chat|engine) (\d{1,4}(?:\.\d{1,4}){2,3}) ([0-9a-f]{40}) ([0-9a-f]{64})', command)
+    m = re.fullmatch(r'(deploy|check)-(' + TARGETS + r') (\d{1,4}(?:\.\d{1,4}){2,3}) ([0-9a-f]{40}) ([0-9a-f]{64})', command)
     if m:
         return m.groups()
     raise RuntimeError('Nepovolený provozní příkaz.')
@@ -86,7 +106,7 @@ def curl(url, dest, limit, timeout=20):
     # Never follow redirects or accept another protocol. No user-controlled URLs.
     proc = subprocess.run(['curl', '--proto', '=https', '--connect-timeout', '10',
                            '--max-time', str(timeout), '--max-filesize', str(limit),
-                           '-fsS', '-H', 'User-Agent: Fresh-EXON-Release-Control/2.1',
+                           '-fsS', '-H', 'User-Agent: Fresh-EXON-Release-Control/' + CONTROLLER_VERSION,
                            '-H', 'Cache-Control: no-cache', '-w', '%{http_code}\n%{content_type}',
                            '-o', str(dest), url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     lines = proc.stdout.decode('utf-8', 'replace').splitlines()
@@ -130,8 +150,10 @@ def verified_manifest(app, version, commit, sha, work):
     manifest = fetch_json(raw + 'manifest.json', work)
     require(manifest.get('version') == version and manifest.get('archive') == a['archive'] and manifest.get('sha256') == sha,
             'Manifest neodpovídá schválenému release.')
-    if app == 'engine':
-        require(manifest.get('source_commit') == source, 'Engine manifest neodpovídá zdrojovému commitu.')
+    if app in ('engine', 'karel'):
+        require(manifest.get('source_commit') == source, 'Manifest neodpovídá zdrojovému commitu.')
+    if app == 'karel':
+        require(manifest.get('kind') == 'source-overlay', 'Neplatný typ balíčku Karla.')
     archive = work / 'release.zip'
     curl(raw + a['archive'], archive, MAX_ARCHIVE, timeout=180)
     require(digest(archive) == sha, 'SHA-256 balíčku nesouhlasí.')
@@ -143,7 +165,7 @@ def permitted(app, name):
     if p.is_absolute() or str(p) != name or '\\' in name or '..' in p.parts or not p.parts:
         return False
     if name == '.env.example':
-        return True
+        return app in ('chat', 'engine')
     if any(part.startswith('.') for part in p.parts):
         return False
     if app == 'chat':
@@ -152,6 +174,13 @@ def permitted(app, name):
                          'frontend/THIRD_PARTY_NOTICES.md', 'download/fresh-advisor/fresh-advisor.zip', 'download/fresh-advisor/update.json')
                 or bool(re.fullmatch(r'(?:chat_[a-z0-9_]+\.py|upgrade-[0-9.]+\.sql)', name))
                 or (len(p.parts) > 1 and p.parts[0] in ('static', 'templates', 'docs')))
+    if app == 'karel':
+        if any(part in KAREL_DENIED for part in p.parts) or p.name.lower() in {'secrets.json','credentials.json','auth_state.json','config.json'}:
+            return False
+        return (name in {'startup.py','passenger_wsgi.py','requirements.txt','README.md'}
+                or (len(p.parts) > 1 and p.parts[0] in ('app','scripts','docs') and p.suffix.lower() in KAREL_SUFFIXES))
+    if app != 'engine':
+        return False
     return (name in ('flask_app.py', 'requirements.txt', 'fresh-ai-engine-schema.sql', 'developer_api.md', 'fresh-account-integration.md',
                      'fresh-key-project-linking-api.md', 'ops-collect.example.json')
             or bool(re.fullmatch(r'docs-[A-Za-z0-9_.-]+\.md', name))
@@ -163,7 +192,7 @@ def protected(app, name):
     # Automatic lane never changes schema, migration implementation,
     # dependencies, startup adapter, or explicitly model-mapping modules.
     basename = PurePosixPath(name).name
-    return (basename.endswith('.sql') or basename in ('requirements.txt', 'chat_migrations.py', 'passenger_wsgi.py',
+    return (app == 'karel' and (name in KAREL_PROTECTED or any(word in basename.lower() for word in ('migration','schema')))) or (basename.endswith('.sql') or basename in ('requirements.txt', 'chat_migrations.py', 'passenger_wsgi.py',
             'models.py', 'cost_models.py', 'schema_upgrade.py', 'db.py'))
 
 
@@ -187,6 +216,12 @@ def unpack(app, archive, manifest, stage):
             inner = json.loads(z.read('release-manifest.json').decode('utf-8'))
             files = inner['files']
             require(inner.get('version') == manifest['version'] and isinstance(files, dict) and set(names) == set(files) | {'release-manifest.json'}, 'Vnitřní manifest nesouhlasí.')
+        elif app == 'karel':
+            files = manifest.get('file_sha256')
+            require(isinstance(files, dict) and isinstance(manifest.get('files'), list)
+                    and set(names) == set(files) == set(manifest['files']) and len(names) == len(manifest['files'])
+                    and all(isinstance(h, str) and SHA.fullmatch(h) for h in files.values()),
+                    'Karel seznam souborů nebo SHA nesouhlasí.')
         else:
             files = None
             require(set(names) == set(manifest['files']), 'Engine seznam souborů nesouhlasí.')
@@ -195,7 +230,7 @@ def unpack(app, archive, manifest, stage):
             p.parent.mkdir(parents=True, exist_ok=True)
             with z.open(i) as src, p.open('xb') as dst:
                 shutil.copyfileobj(src, dst, 1024 * 1024)
-            if files is not None and i.filename != 'release-manifest.json':
+            if files is not None and (app != 'chat' or i.filename != 'release-manifest.json'):
                 require(digest(p) == files[i.filename], 'Vnitřní SHA nesouhlasí: ' + i.filename)
     return names
 
@@ -266,6 +301,9 @@ def asset_paths(app, version):
                 ('static/account-feedback-v11.css','text/css'), ('static/fresh-chat-ui/entry-' + version + '.js', 'javascript'),
                 ('static/fresh-chat-ui/style-' + version + '.css', 'text/css'), ('static/brand/fresh-crackers-logo.png','image/png'),
                 ('static/pwa.js', 'javascript')]
+    if app == 'karel':
+        return [('app/static/workspace.css', 'text/css'), ('app/static/karel-kanban.js', 'javascript'),
+                ('app/static/karel-fresh-chat.js', 'javascript')]
     return [('app/static/style.css', 'text/css'), ('app/static/customer-ux.css', 'text/css'), ('app/static/support.css', 'text/css')]
 
 
@@ -292,13 +330,15 @@ def verify_live(app, root, work, expected=None):
     if expected is not None and expected != ver:
         raise AcceptanceError('version_mismatch', stage='health', path=a['health'],
                               expected_version=expected, observed_version=ver)
+    if app == 'karel' and health.get('status') != 'ready':
+        raise AcceptanceError('not_ready', stage='health', path=a['health'])
     if app == 'chat':
         ready = live_read('ready', '/ready', lambda: fetch_json(origin + '/ready', work))
         if ready.get('ok') is not True or ready.get('version') != ver or ready.get('service') != a['service']:
             raise AcceptanceError('not_ready', stage='ready', path='/ready', expected_version=ver)
     for name, mime in asset_paths(app, ver):
         path = safe_path(root, name)
-        urlpath = name[4:] if app == 'engine' else name
+        urlpath = name[4:] if app in ('engine', 'karel') else name
         p = work / 'asset'
         actual = live_read('asset', '/' + urlpath,
                            lambda: curl(origin + '/' + urlpath + '?v=' + ver, p, 8 * 1024 * 1024))
@@ -309,10 +349,12 @@ def verify_live(app, root, work, expected=None):
         if digest(p) != digest(path):
             raise AcceptanceError('asset_hash_mismatch', stage='asset', path='/' + urlpath)
     p = work / 'login'
-    actual = live_read('login', '/account/login', lambda: curl(origin + '/account/login', p, 2 * 1024 * 1024))
+    login = '/login' if app == 'karel' else '/account/login'
+    brand = {'chat': 'Fresh Chat', 'engine': 'Fresh AI Engine', 'karel': 'Karel'}[app]
+    actual = live_read('login', login, lambda: curl(origin + login, p, 2 * 1024 * 1024))
     html = p.read_text(encoding='utf-8', errors='replace')
-    if 'text/html' not in actual or 'password' not in html or ('Fresh Chat' if app == 'chat' else 'Fresh AI Engine') not in html:
-        raise AcceptanceError('login_invalid', stage='login', path='/account/login')
+    if 'text/html' not in actual or 'password' not in html or brand not in html:
+        raise AcceptanceError('login_invalid', stage='login', path=login)
     return ver
 
 
@@ -342,6 +384,8 @@ def plan_changes(app, root, stage, names):
     result = []
     # Reject all schema/dependency changes BEFORE any write or restart.
     required = {'requirements.txt', 'chat_migrations.py', 'schema.sql'} if app == 'chat' else {'requirements.txt', 'app/models.py', 'app/cost_models.py', 'app/schema_upgrade.py', 'fresh-ai-engine-schema.sql'}
+    if app == 'karel':
+        required = KAREL_REQUIRED
     require(required.issubset(names), 'Balíček neobsahuje podklady k ověření kompatibility.')
     if app == 'chat':
         require({p.name for p in root.glob('upgrade-*.sql')}.issubset(names), 'Nový release vynechává historickou migraci.')
@@ -463,6 +507,17 @@ def deploy(app, version, commit, sha, root, state, work):
     print('DEPLOY PUBLIC OK: ' + app + ' ' + version + '; přihlášený AI dotaz nebyl součástí tohoto testu.', flush=True)
 
 
+def inventory(home):
+    # Only known root presence and runtime marker; no secrets, DB, logs or arbitrary paths.
+    for key, (domain, repo, runtime) in INVENTORY.items():
+        root = home / domain
+        present = root.is_dir() and not root.is_symlink()
+        marker = '.htaccess' if runtime == 'python' else 'api.php'
+        configured = present and (root / marker).is_file() and not (root / marker).is_symlink()
+        event('inventory', app=key, domain=domain, repository=repo, runtime=runtime,
+              root_present=present, runtime_marker_present=configured, deployment_enabled=key in APPS)
+
+
 def main():
     request = parse(os.environ.get('SSH_ORIGINAL_COMMAND', ''))
     event('command_started', operation=request[0], app=request[1])
@@ -475,7 +530,10 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryDirectory(prefix='control-', dir=str(ops)) as tmp:
             work = Path(tmp)
-            for app in APPS if request[0] == 'probe' else [request[1]]:
+            if request[0] == 'inventory':
+                inventory(home)
+                return
+            for app in APPS if request == ('probe', None) else [request[1]]:
                 root = home / APPS[app]['domain']
                 require(root.is_dir() and not root.is_symlink() and (root / '.htaccess').is_file(), 'Neplatný kořen aplikace.')
                 state = ops / ('rollout-v2-' + app)

@@ -139,6 +139,74 @@ class ControllerTests(unittest.TestCase):
         (stage/'app/models.py').write_bytes(b'changed db model')
         with self.assertRaisesRegex(RuntimeError,'schématu/závislostí'): c.plan_changes('engine',root,stage,names)
 
+    def test_inventory_and_karel_grammar_are_fixed(self):
+        self.assertEqual(c.parse('inventory'), ('inventory', None))
+        self.assertEqual(c.parse('probe-karel'), ('probe', 'karel'))
+        self.assertEqual(c.parse('deploy-karel 2.0.61 ' + self.commit + ' ' + self.sha)[1], 'karel')
+        for app in ('ema', 'linda', 'boban', 'eda', 'viki', 'wordpress'):
+            with self.assertRaises(RuntimeError): c.parse('restart-' + app)
+            with self.assertRaises(RuntimeError): c.parse('deploy-' + app + ' 2.0.61 ' + self.commit + ' ' + self.sha)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): c.inventory(self.home)
+        entries = self.events(out)
+        self.assertEqual({e['app'] for e in entries}, set(c.INVENTORY))
+        self.assertEqual({e['app'] for e in entries if e['deployment_enabled']}, set(c.APPS))
+
+    def test_karel_package_protection_and_rollback(self):
+        root = self.home/'karel'; root.mkdir()
+        version = '2.0.61'; old = '2.0.59'
+        payload = {name: b'unchanged' for name in c.KAREL_REQUIRED}
+        payload.update({'app/main.py': b'new', 'app/static/workspace.css': b'new css', 'app/static/karel-kanban.js': b'new js'})
+        for name, data in payload.items():
+            if name == 'app/static/karel-kanban.js': continue
+            path = root/name; path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'old' if name in ('app/main.py', 'app/static/workspace.css') else data)
+        (root/'.env').write_text('KEEP ME')
+        (root/'storage').mkdir(); (root/'storage/data.db').write_bytes(b'database')
+        archive = self.work/'karel.zip'
+        with zipfile.ZipFile(archive, 'w') as z:
+            for name, data in payload.items(): z.writestr(name, data)
+        manifest = {'version': version, 'files': list(payload), 'file_sha256': {name: hashlib.sha256(data).hexdigest() for name,data in payload.items()}}
+        for name in ('.env', '.htaccess', 'app/storage/a.db', 'scripts/../.env', 'app/config.json', 'app/.git/x', 'storage/file.py', 'tmp/restart.txt'):
+            self.assertFalse(c.permitted('karel', name), name)
+        with patch.object(c, 'verified_manifest', return_value=(manifest, archive)), patch.object(c, 'verify_live', return_value=old), patch.object(c, 'check_syntax'), patch.object(c, 'wait_live', side_effect=[RuntimeError('failed'), old]):
+            with self.assertRaisesRegex(RuntimeError, 'předchozí verze obnovena'):
+                c.deploy('karel', version, self.commit, self.sha, root, self.state, self.work)
+        self.assertEqual((root/'app/main.py').read_bytes(), b'old')
+        self.assertFalse((root/'app/static/karel-kanban.js').exists())
+        self.assertEqual((root/'.env').read_text(), 'KEEP ME')
+        self.assertEqual((root/'storage/data.db').read_bytes(), b'database')
+        stage = self.work/'stage'
+        (stage/'app/bootstrap.py').write_bytes(b'changed migration behavior')
+        with self.assertRaisesRegex(RuntimeError, 'schématu/závislostí'): c.plan_changes('karel', root, stage, list(payload))
+        manifest['file_sha256']['app/main.py'] = '0'*64
+        second = self.work/'second'; second.mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'Vnitřní SHA nesouhlasí'): c.unpack('karel', archive, manifest, second)
+
+    def test_karel_live_checks_exact_paths_version_and_assets(self):
+        root = self.home/'karel-live'; root.mkdir()
+        version = '2.0.61'
+        for name, mime in c.asset_paths('karel', version):
+            path = root/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(name.encode())
+        health = dict(service='karel', ok=True, status='ready', version=version)
+        urls = []
+        def curl(url, dest, limit):
+            urls.append(url)
+            if url.endswith('/login'):
+                dest.write_text('<html>Karel<input type="password"></html>'); return 'text/html'
+            for name, mime in c.asset_paths('karel', version):
+                if url.endswith('/'+name[4:]+'?v='+version):
+                    dest.write_bytes(name.encode()); return mime
+            raise AssertionError(url)
+        with patch.object(c, 'fetch_json', return_value=health) as get, patch.object(c, 'curl', side_effect=curl):
+            self.assertEqual(c.verify_live('karel', root, self.work, version), version)
+        get.assert_called_once_with('https://ai-coder.freshcrackers.cz/healthz', self.work)
+        self.assertIn('https://ai-coder.freshcrackers.cz/login', urls)
+        health['status']='unavailable'
+        with patch.object(c, 'fetch_json', return_value=health):
+            with self.assertRaises(c.AcceptanceError) as err: c.verify_live('karel', root, self.work, version)
+        self.assertEqual(err.exception.code, 'not_ready')
+
     def test_wrong_ancestry_stops_before_download(self):
         with patch.object(c, 'fetch_json', return_value={'status': 'diverged', 'merge_base_commit': {'sha': self.commit}}), patch.object(c, 'curl') as download:
             with self.assertRaisesRegex(RuntimeError, 'předkem'): c.verified_manifest('chat', self.new, self.commit, self.sha, self.work)
@@ -197,7 +265,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(events[0]['error']['code'], 'not_ready')
         self.assertEqual(events[1]['error']['code'], 'unclassified_error')
         self.assertEqual(events[2]['observed_version'], self.new)
-        self.assertTrue(all(x['schema'] == 1 and x['controller'] == '2.1.0' for x in events))
+        self.assertTrue(all(x['schema'] == 1 and x['controller'] == '2.2.0' for x in events))
         self.assertNotIn('TOKEN', out.getvalue())
 
     def test_structured_outcome_distinguishes_rollback_and_unavailable(self):
