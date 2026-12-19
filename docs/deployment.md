@@ -95,3 +95,9 @@ Lokální Flask test není důkazem dostupnosti LiteSpeed assetů. Při neúspě
 přejímce nevydávejte verzi za produkčně ověřenou; zkontrolujte stav a zálohu.
 SQL migrace mají pevný LF formát v .gitattributes, aby se neměnily jejich
 historické byte-for-byte součty. Žádné historické SQL se nemění.
+
+## 0.6.26.17 – výslovné dohledání vlastního předchozího chatu (P0)
+
+Při výslovném požadavku na návaznost v samostatném Chatu se využívá stávající DB, identita a nastavení `chat.memory`. Vyhledává se nejvýše v 80 posledních aktivních jiných konverzacích uživatele (první 4 a posledních 14 uživatelských zpráv); omezené úryvky, normalizace diakritiky a jednoduchá tolerance překlepů/koncovek. Při shodném skóre nabídne volbu, při chybějících důkazech se nedoplňuje z internetu. Vybraná konverzace se znovu autorizuje a omezené výňatky jsou předány jako DATA `private_history` v jednom běžném Engine požadavku bez opt-in web operace; bez doplňkových placených požadavků. Zdrojem je odkaz a datum skutečného původního vlákna, jehož detail dále ověřuje vlastnictví. Archivované/smazané konverzace, cizí účty a Advisor/host scope se automaticky nezahrnují. Nejde o úplné sémantické prohledávání veškeré historie. Při vypnuté paměti není přístup k jiným vláknům; ruční historie funguje. Bez DB migrace, změny dependencies, Engine release či změn hlasového runtime.
+
+Přejímka: ze samostatného nového chatu požádat o návaznost na dřívější konkrétní projekt; ověřit správný obsah, odkaz a neprovedení web hledání; dva podobné projekty, vypnutá paměť, izolovaný druhý účet, návrat do původního vlákna. Superadmin zobrazuje hlas jako rozpracovaný, ne jako funkční: diktování a dialog dosud nejsou zapojené; předčítání Fresh Voice zůstává vypnuté.

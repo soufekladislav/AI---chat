@@ -102,6 +102,30 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.begin_turn(self.uid,cid,rid,'Dotaz',scope=scope)['response'],response)
         self.assertEqual(len(store.get_messages(self.uid,cid,scope=scope)),2)
         self.assertEqual(store.request_status(self.uid,cid,rid,scope=scope)['state'],'completed')
+    def test_private_recall_sql_isolation_and_deleted_archived_source(self):
+        own=store.new_conversation(self.uid,self.persona)
+        current=store.new_conversation(self.uid,self.persona)
+        embed=store.new_conversation(self.uid,self.persona,scope='b'*64)
+        archived=store.new_conversation(self.uid,self.persona)
+        with store.transaction() as cur:
+            other_id=uuid.uuid4().int % (2**62)
+            cur.execute("INSERT INTO chat_users(fresh_user_id,email,display_name,privacy_ack_at) VALUES(%s,%s,'Other',UTC_TIMESTAMP())",(other_id,'other-'+str(other_id)+'@example.test'))
+            other=cur.lastrowid
+        try:
+            foreign=store.new_conversation(other,self.persona)
+            with store.transaction() as cur:
+                for cid,text in [(own,'owned source'),(current,'current source'),(embed,'embed source'),(archived,'archived source'),(foreign,'other source')]:
+                    cur.execute("INSERT INTO chat_messages(conversation_id,role,content) VALUES(%s,'user',%s)",(cid,text))
+                cur.execute('UPDATE chat_conversations SET archived_at=UTC_TIMESTAMP() WHERE id=%s',(archived,))
+            results=store.private_recall_candidates(self.uid,current)
+            self.assertEqual({r['conversation_id'] for r in results},{own})
+            self.assertEqual([r['content'] for r in store.private_recall_thread(self.uid,current,own)],['owned source'])
+            for blocked in (current,embed,archived,foreign):self.assertFalse(store.private_recall_thread(self.uid,current,blocked))
+            self.assertEqual(store.delete_conversation(self.uid,own),1)
+            self.assertFalse(store.private_recall_thread(self.uid,current,own))
+        finally:
+            with store.transaction() as cur:cur.execute('DELETE FROM chat_users WHERE id=%s',(other,))
+
     def test_history_display_limit_does_not_delete_saved_data(self):
         cid=store.new_conversation(self.uid,self.persona)
         with store.transaction() as cur:
