@@ -1,1 +1,1 @@
-Owner-approved full production recovery drill: roll back Fresh Chat to last verified version and then redeploy 0.6.26.16; 2026-12-19
+Full recovery drill: verified successful rollback to 0.6.26.15; restoring approved release 0.6.26.16; 2026-12-19
