@@ -23,17 +23,42 @@ class PreviewTests(unittest.TestCase):
         patch("chat_store.get_persona",return_value=PERSONA).start()
         patch("personality.public",side_effect=lambda p:p).start()
     def test_voice_pilot_requires_explicit_fresh_account(self):
-        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_PILOT_IDS",frozenset({"11"})):
+        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_ALL_FRESH_ACCOUNTS",False),patch.object(chat,"VOICE_PILOT_IDS",frozenset({"11"})):
             self.assertTrue(chat.voice_pilot_allowed(USER))
             self.assertFalse(chat.voice_pilot_allowed({"fresh_user_id":12}))
             self.assertFalse(chat.voice_pilot_allowed({"fresh_user_id":None}))
-        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_PILOT_IDS",frozenset()):
+        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_ALL_FRESH_ACCOUNTS",False),patch.object(chat,"VOICE_PILOT_IDS",frozenset()):
             self.assertFalse(chat.voice_pilot_allowed(USER))
             with patch.object(chat.httpx,"Client") as provider:
                 self.assertEqual(self.client.get("/api/voice/capabilities").json,{"ok":True,"stt":False,"tts":False})
                 with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
                 self.assertEqual(self.client.post("/api/voice/tts",json={},headers={"X-CSRF-Token":"test-csrf"}).status_code,403)
                 provider.assert_not_called()
+
+    def test_voice_production_rollout_keeps_identity_boundary(self):
+        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_ALL_FRESH_ACCOUNTS",True),patch.object(chat,"VOICE_PILOT_IDS",frozenset()),patch.object(chat,"ENGINE_API_KEY","mock-engine-key"):
+            self.assertTrue(chat.voice_pilot_allowed(USER))
+            self.assertTrue(chat.voice_pilot_allowed({"fresh_user_id":12}))
+            for invalid in (None, {}, {"fresh_user_id":None}, {"fresh_user_id":0}, {"fresh_user_id":"bad"}):
+                self.assertFalse(chat.voice_pilot_allowed(invalid))
+            with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
+            with patch.object(chat.httpx,"Client") as provider:
+                engine=provider.return_value.__enter__.return_value
+                engine.get.return_value.is_success=True
+                engine.get.return_value.json.return_value={"ok":True,"stt":True,"tts":True}
+                self.assertEqual(self.client.get("/api/voice/capabilities").json,{"ok":True,"stt":True,"tts":True})
+                engine.post.return_value.is_success=False
+                engine.post.return_value.status_code=403
+                engine.post.return_value.json.return_value={"ok":False}
+                result=self.client.post("/api/voice/tts",json={"text":"Ahoj","request_id":"12345678-1234-1234-1234-123456789abc","fresh_user_id":999},headers={"X-CSRF-Token":"test-csrf"})
+                self.assertEqual(result.status_code,403)
+                self.assertEqual(engine.post.call_args.kwargs["json"]["identity"],{"chat_user_id":1,"fresh_user_id":11,"account_kind":"central"})
+            with patch("chat_store.user_by_id",return_value={**USER,"fresh_user_id":None}),patch.object(chat.httpx,"Client") as provider:
+                self.assertEqual(self.client.get("/api/voice/capabilities").json,{"ok":True,"stt":False,"tts":False})
+                self.assertEqual(self.client.post("/api/voice/tts",json={},headers={"X-CSRF-Token":"test-csrf"}).status_code,403)
+                provider.assert_not_called()
+        with patch.object(chat,"VOICE_ENABLED",False),patch.object(chat,"VOICE_ALL_FRESH_ACCOUNTS",True):
+            self.assertFalse(chat.voice_pilot_allowed(USER))
 
     def test_missing_build_returns_503(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(chat,"BASE_DIR",Path(tmp)):

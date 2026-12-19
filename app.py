@@ -18,16 +18,20 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
-APP_VERSION = "0.6.26.19"
+APP_VERSION = "0.6.26.20"
 ENGINE_URL = os.getenv("FRESH_ENGINE_URL", "https://aiengine.freshcrackers.cz").rstrip("/")
 ENGINE_API_KEY = os.getenv("FRESH_ENGINE_API_KEY", "").strip()
 VOICE_ENABLED = os.getenv("FRESH_CHAT_VOICE_ENABLED", "").lower() in {"1","true","yes","on"}
-# Explicit Fresh account allowlist, independent of the existing billing rollout.
+# Production rollout is explicit; billing and verified identity remain enforced by Engine.
+VOICE_ALL_FRESH_ACCOUNTS = os.getenv("FRESH_CHAT_VOICE_ALL_FRESH_ACCOUNTS", "").lower() in {"1","true","yes","on"}
+# Optional scoped pilot, independent of the existing billing rollout.
 _voice_ids = [value.strip() for value in os.getenv("FRESH_CHAT_VOICE_PILOT_FRESH_IDS", "").split(",") if value.strip()]
 VOICE_PILOT_IDS = frozenset(_voice_ids) if all(re.fullmatch(r"[1-9][0-9]{0,39}", value) for value in _voice_ids) else frozenset()
 
 def voice_pilot_allowed(user):
-    return bool(VOICE_ENABLED and user and str(user.get("fresh_user_id") or "") in VOICE_PILOT_IDS)
+    fresh_id = str((user or {}).get("fresh_user_id") or "")
+    return bool(VOICE_ENABLED and re.fullmatch(r"[1-9][0-9]{0,39}", fresh_id)
+                and (VOICE_ALL_FRESH_ACCOUNTS or fresh_id in VOICE_PILOT_IDS))
 
 CHAT_REPORTING_SECRET = os.getenv("CHAT_REPORTING_SECRET", "").strip()
 CHAT_QUALITY = os.getenv("FRESH_CHAT_QUALITY", "balanced").strip().lower()
@@ -422,6 +426,7 @@ def fresh_manifest():
             "shared_chat_reference": True,
             "fresh_voice_version": "3.0.0",
             "fresh_voice_pilot_enabled": VOICE_ENABLED,
+            "fresh_voice_all_fresh_accounts": VOICE_ALL_FRESH_ACCOUNTS,
             "share_app_links": True,
             "attachments": True,
             "image_understanding": False,
