@@ -1,1 +1,1 @@
-Owner-approved deployment with controller 2.1 diagnostic results: verified Fresh Chat release 0.6.26.16; 2026-12-19
+Independent post-deployment probe of live 0.6.26.16 and unchanged Engine, controller 2.1; 2026-12-19
