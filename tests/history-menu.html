@@ -16,7 +16,7 @@ const reply=(path,method="GET",body=null)=>{
  if(!item)throw Error("unexpected request "+path);
  if(method==="PATCH"){changed.push({id,...body});if(body.title)item.title=body.title;if(typeof body.archived==="boolean"){list.splice(list.indexOf(item),1);item.archived=body.archived;(item.archived?archived:active).push(item);}return {ok:true};}
  if(method==="DELETE"){removed.push(id);list.splice(list.indexOf(item),1);return {ok:true};}
- opened.push(id);return {ok:true,id,persona,messages:[{id:"msg-"+id,role:"user",content:"Obsah "+id,created_at:"2026-12-06T12:00:00Z"},{id:"answer-"+id,role:"assistant",content:"**Odpověď** "+id,meta:{cards:advisor?[{title:"Článek A",type:"post",url:location.origin+"/clanek",source_origin:location.origin}]:[]},created_at:"2026-12-06T12:00:01Z"}]};
+ opened.push(id);return {ok:true,id,persona,messages:[{id:"msg-"+id,role:"user",content:"Obsah "+id+(id==="a"?"\n\n1. První bod\n2. Druhý bod\n3. Třetí bod\n\nDalší odstavec\nDruhý řádek":""),created_at:"2026-12-06T12:00:00Z"},{id:"answer-"+id,role:"assistant",content:"**Odpověď** "+id,meta:{cards:advisor?[{title:"Článek A",type:"post",url:location.origin+"/clanek",source_origin:location.origin}]:[]},created_at:"2026-12-06T12:00:01Z"}]};
 };
 window.fetch=async(path,init={})=>new Response(JSON.stringify(reply(typeof path==="string"?path:path.url,init.method||"GET",typeof init.body==="string"?JSON.parse(init.body):null)),{headers:{"Content-Type":"application/json"}});
 window.FreshAdvisorRpc=async(_op,data)=>reply(data.path,data.method,data.body);
@@ -36,6 +36,12 @@ function context(button){button.dispatchEvent(new MouseEvent("contextmenu",{bubb
 async function run(){
  await wait(()=>opened.includes("a")&&!$(".fc-loading"),"initial thread not loaded");
  await wait(()=>$(".fc-user")&&$(".fc-assistant"),"text messages missing");
+ const list=await wait(()=>$(".fc-user-markdown ol"),"user list missing");
+ const items=[...list.querySelectorAll(":scope > li")];assert(items.length===3,"numbered list was lost");
+ assert(getComputedStyle(list).whiteSpace==="normal","structural whitespace inflates list");
+ assert(items.slice(1).every((item,i)=>item.getBoundingClientRect().top-items[i].getBoundingClientRect().bottom<=6),"user list spacing too large");
+ assert($(".fc-user-markdown").textContent.includes("Další odstavec"),"user paragraph lost");
+
  await sleep(900); // Beyond the previous 650 ms warmup, including on visibility changes.
  document.dispatchEvent(new Event("visibilitychange"));
  await sleep(750);

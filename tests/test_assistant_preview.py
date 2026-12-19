@@ -22,6 +22,19 @@ class PreviewTests(unittest.TestCase):
         patch("chat_store.user_by_id",return_value=USER).start()
         patch("chat_store.get_persona",return_value=PERSONA).start()
         patch("personality.public",side_effect=lambda p:p).start()
+    def test_voice_pilot_requires_explicit_fresh_account(self):
+        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_PILOT_IDS",frozenset({"11"})):
+            self.assertTrue(chat.voice_pilot_allowed(USER))
+            self.assertFalse(chat.voice_pilot_allowed({"fresh_user_id":12}))
+            self.assertFalse(chat.voice_pilot_allowed({"fresh_user_id":None}))
+        with patch.object(chat,"VOICE_ENABLED",True),patch.object(chat,"VOICE_PILOT_IDS",frozenset()):
+            self.assertFalse(chat.voice_pilot_allowed(USER))
+            with patch.object(chat.httpx,"Client") as provider:
+                self.assertEqual(self.client.get("/api/voice/capabilities").json,{"ok":True,"stt":False,"tts":False})
+                with self.client.session_transaction() as sess:sess["csrf"]="test-csrf"
+                self.assertEqual(self.client.post("/api/voice/tts",json={},headers={"X-CSRF-Token":"test-csrf"}).status_code,403)
+                provider.assert_not_called()
+
     def test_missing_build_returns_503(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(chat,"BASE_DIR",Path(tmp)):
             self.assertEqual(self.client.get("/").status_code,503)
