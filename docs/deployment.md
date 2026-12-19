@@ -113,3 +113,7 @@ Přejímka: CI MariaDB + UI, EXON /ready, reálné Android/iOS PWA, Safari/Chrom
 
 ## 0.6.26.19: čitelné vlastní zprávy a vymezený hlasový pilot
 Vlastní Markdown zprávy používají kompaktní seznamy, odstupy a zachovávají zalomení textu; styl odpovědí asistenta se nemění. Nepotvrzený výsledek má jednu výzvu ke kontrole historie bez automatického opakování. Voice v3 je nadále volitelný: `FRESH_CHAT_VOICE_ENABLED=true` má účinek pouze pro explicitní kladná Fresh account ID v `FRESH_CHAT_VOICE_PILOT_FRESH_IDS` (odděleno od billing rollout). Prázdný/neplatný seznam skryje ovládání, mikrofon a odmítne přímé hlasové požadavky. Dostupnost poskytovatele se stále ověřuje přes Engine.
+
+
+## 0.6.26.20: plošné zpřístupnění Fresh Voice
+Po konfiguraci poskytovatelů a ověření Engine nastav současně `FRESH_CHAT_VOICE_ENABLED=true` a `FRESH_CHAT_VOICE_ALL_FRESH_ACCOUNTS=true`. Platí pro všechny přihlášené uživatele s kladným Fresh account ID, bez povinného seznamu pilotních účtů. Engine nadále odmítá neověřený/nezpůsobilý kreditový účet a uplatňuje limity i zaúčtování. Lokální účty bez propojení, hostované kontexty a Advisor nejsou touto změnou přepojeny na osobní účet. Advisor vyžaduje samostatnou integraci s kreditovým konektorem webu (včetně hostů) a oprávnění iframe. Výchozí stav obou přepínačů je vypnutý. Pokud se hlas nedaří, vypni globální přepínač a zachovej textový chat.
