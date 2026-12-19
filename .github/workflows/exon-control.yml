@@ -1,4 +1,4 @@
-name: EXON – kontrola, restart a ověřené nasazení
+name: EXON – bezpečné nasazení a návrat
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +11,24 @@ on:
           - probe
           - restart-chat
           - restart-engine
+          - rollback-chat
+          - rollback-engine
+          - check-chat
+          - check-engine
+          - deploy-chat
+          - deploy-engine
+      release_version:
+        description: Verze (check nebo deploy)
+        required: false
+        type: string
+      publication_sha:
+        description: SHA publikačního commitu z main (check nebo deploy)
+        required: false
+        type: string
+      archive_sha:
+        description: SHA-256 ověřeného ZIPu (check nebo deploy)
+        required: false
+        type: string
   push:
     branches: [ops/exon-control]
     paths: ['.github/exon-request.txt']
@@ -26,11 +44,15 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/ops/exon-control')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Proveď omezený SSH příkaz
         shell: bash
         env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          PUBLICATION_SHA: ${{ inputs.publication_sha }}
+          ARCHIVE_SHA: ${{ inputs.archive_sha }}
           REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || github.event.head_commit.message }}
           DEPLOY_KEY: ${{ secrets.EXON_SSH_KEY }}
           TARGET: ${{ secrets.EXON_SSH_TARGET }}
@@ -38,9 +60,15 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.EXON_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT" == workflow_dispatch && ( "$REQUEST" == deploy-chat || "$REQUEST" == deploy-engine || "$REQUEST" == check-chat || "$REQUEST" == check-engine ) ]]; then
+            REQUEST="$REQUEST $RELEASE_VERSION $PUBLICATION_SHA $ARCHIVE_SHA"
+          fi
           case "$REQUEST" in
-            probe|restart-chat|restart-engine|deploy-engine-0828|deploy-chat-062615) ;;
-            *) echo "Nepovolený příkaz."; exit 2 ;;
+            probe|restart-chat|restart-engine|rollback-chat|rollback-engine) ;;
+            *)
+              if [[ ! "$REQUEST" =~ ^(deploy|check)-(chat|engine)\ [0-9]{1,4}(\.[0-9]{1,4}){2,3}\ [0-9a-f]{40}\ [0-9a-f]{64}$ ]]; then
+                echo "Nepovolený příkaz nebo neplatná identita release."; exit 2
+              fi ;;
           esac
           # Allow accidental leading/trailing whitespace when copying secrets.
           TARGET="${TARGET#"${TARGET%%[![:space:]]*}"}"
