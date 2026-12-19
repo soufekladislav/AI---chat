@@ -9,14 +9,22 @@ on:
         type: choice
         options:
           - probe
+          - inventory
+          - probe-chat
+          - probe-engine
+          - probe-karel
           - restart-chat
           - restart-engine
+          - restart-karel
           - rollback-chat
           - rollback-engine
+          - rollback-karel
           - check-chat
           - check-engine
+          - check-karel
           - deploy-chat
           - deploy-engine
+          - deploy-karel
       release_version:
         description: Verze (check nebo deploy)
         required: false
@@ -60,13 +68,13 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.EXON_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT" == workflow_dispatch && ( "$REQUEST" == deploy-chat || "$REQUEST" == deploy-engine || "$REQUEST" == check-chat || "$REQUEST" == check-engine ) ]]; then
+          if [[ "$EVENT" == workflow_dispatch && "$REQUEST" =~ ^(deploy|check)-(chat|engine|karel)$ ]]; then
             REQUEST="$REQUEST $RELEASE_VERSION $PUBLICATION_SHA $ARCHIVE_SHA"
           fi
           case "$REQUEST" in
-            probe|restart-chat|restart-engine|rollback-chat|rollback-engine) ;;
+            probe|inventory|probe-chat|probe-engine|probe-karel|restart-chat|restart-engine|restart-karel|rollback-chat|rollback-engine|rollback-karel) ;;
             *)
-              if [[ ! "$REQUEST" =~ ^(deploy|check)-(chat|engine)\ [0-9]{1,4}(\.[0-9]{1,4}){2,3}\ [0-9a-f]{40}\ [0-9a-f]{64}$ ]]; then
+              if [[ ! "$REQUEST" =~ ^(deploy|check)-(chat|engine|karel)\ [0-9]{1,4}(\.[0-9]{1,4}){2,3}\ [0-9a-f]{40}\ [0-9a-f]{64}$ ]]; then
                 echo "Nepovolený příkaz nebo neplatná identita release."; exit 2
               fi ;;
           esac
