@@ -1,1 +1,1 @@
-Owner-approved production deployment of verified Fresh Chat 0.6.26.16 after successful preflight; 2026-12-19
+Owner-approved full production recovery drill: roll back Fresh Chat to last verified version and then redeploy 0.6.26.16; 2026-12-19
