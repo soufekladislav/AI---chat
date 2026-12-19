@@ -127,7 +127,9 @@ function App(){
   },[]);
   useEffect(()=>{
     let live=true;
-    (config.initial?Promise.resolve(config.initial):api.list()).then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;let saved:{id:string|null;archived:boolean}|null=null;if(config.advisor){try{const raw=sessionStorage.getItem("fc:advisor-thread:"+config.draftNamespace);if(raw){const value=JSON.parse(raw);if((value.id===null&&config.guest)||typeof value.id==="string"&&items.some(t=>t.id===value.id))saved=value;}}catch{}}const next=saved?saved.id:new URLSearchParams(location.search).get("new")==="1"?null:items[0]?.id||null;
+    (config.initial?Promise.resolve(config.initial):api.list()).then(data=>{if(live){setThreads(data.conversations);const items=data.conversations;let saved:{id:string|null;archived:boolean}|null=null;if(config.advisor){try{const raw=sessionStorage.getItem("fc:advisor-thread:"+config.draftNamespace);if(raw){const value=JSON.parse(raw);if((value.id===null&&config.guest)||typeof value.id==="string"&&items.some(t=>t.id===value.id))saved=value;}}catch{}}const params=new URLSearchParams(location.search);const source=params.get("conversation");
+      const privateSource=!embedded&&!localPanel&&!config.advisor&&source&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(source)?source:null;
+      const next=saved?saved.id:privateSource|| (params.get("new")==="1"?null:items[0]?.id||null);
       if(config.initial&&(next===null||config.initial.latest?.id===next)){
         active.current=next;remember(next);setId(next);setMessages(next&&config.initial.latest?config.initial.latest.messages.map(toMessage):[]);setLoading(false);
       }else void select(next,!!saved?.archived);}}).catch(e=>{if(live){setError(String(e));setLoading(false);}});
