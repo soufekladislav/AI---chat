@@ -1,1 +1,1 @@
-Recovery drill: one bounded retry after confirmed automatic rollback, healthy probe and successful standalone restart; restore 0.6.26.16; 2026-12-19
+Recovery drill: final read-only verification of Chat and Engine after bounded retry and automatic rollback; 2026-12-19
